@@ -1,0 +1,25 @@
+{
+  "name": "lhu-mini-mart",
+  "version": "0.1.0",
+  "private": true,
+  "description": "LHU Mini Mart — Nền tảng thương mại điện tử đa ngành nội bộ Đại học Lạc Hồng (100% mã nguồn mở)",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "build:packages": "npm run build --workspace=@lhu-mini-mart/shared-types",
+    "test": "npm run test --workspaces --if-present",
+    "sync:context": "node scripts/sync-context.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2",
+    "vitest": "^5.1.2"
+  }
+}

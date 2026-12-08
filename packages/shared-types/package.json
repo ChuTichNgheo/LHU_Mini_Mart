@@ -1,0 +1,28 @@
+{
+  "name": "@lhu-mini-mart/shared-types",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Hợp đồng dữ liệu (Enums, Zod Schemas & TypeScript DTOs) dùng chung cho LHU Mini Mart",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  }
+}

@@ -1,0 +1,47 @@
+# Environment & Secrets (NEVER commit secrets/API keys/DB passwords!)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# WordPress safety (if any test files ever exist)
+wp-config.php
+
+# Node / Next.js / Vite
+node_modules/
+.next/
+out/
+dist/
+build/
+.turbo/
+.vercel/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Python / FastAPI
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Database dumps & local backups (store backups securely outside Git)
+*.sql
+*.dump
+*.sqlite
+*.db
+backups/
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
