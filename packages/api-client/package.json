@@ -1,0 +1,23 @@
+{
+  "name": "@lhu-mini-mart/api-client",
+  "version": "0.1.0",
+  "private": true,
+  "description": "TypeScript API Client dùng chung cho Customer PWA & Management Portal (khớp OpenAPI FastAPI)",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@lhu-mini-mart/shared-types": "0.1.0"
+  }
+}

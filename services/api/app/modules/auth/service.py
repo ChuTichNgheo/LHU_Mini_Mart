@@ -1,0 +1,322 @@
+"""Nghiệp vụ xác thực: Đăng ký, Đăng nhập chống brute-force, Google OAuth & Xác minh LHU."""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+
+import httpx
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.audit import record_audit_log
+from app.core.config import Settings, get_settings
+from app.core.errors import (
+    BadRequestError,
+    ConflictError,
+    NotFoundError,
+    TooManyRequestsError,
+    UnauthorizedError,
+)
+from app.core.rbac import CurrentUser, UserRole
+from app.core.security import create_access_token, hash_password, verify_password
+from app.modules.auth.models import LhuVerifiedStatus, User
+from app.modules.auth.schemas import (
+    AuthTokenResponse,
+    PasswordLoginRequest,
+    RegisterRequest,
+    UpdateProfileRequest,
+    UserProfileOut,
+    VerifyMemberRequest,
+)
+
+MAX_FAILED_LOGIN_ATTEMPTS = 5
+ACCOUNT_LOCKOUT_MINUTES = 15
+
+# Hash giả dùng khi không tìm thấy email để chống timing attack dò tài khoản
+_DUMMY_ARGON2_HASH = hash_password("Dummy#LhuTimingGuard2026!")
+
+
+@dataclass(frozen=True, slots=True)
+class GoogleIdentity:
+    sub: str
+    email: str
+    full_name: str
+    email_verified: bool
+
+
+async def verify_google_id_token(id_token: str, settings: Settings | None = None) -> GoogleIdentity:
+    """Xác thực Google OAuth ID token trực tiếp với Google tokeninfo endpoint."""
+    cfg = settings or get_settings()
+    if not cfg.GOOGLE_CLIENT_ID:
+        raise BadRequestError(
+            message="Đăng nhập Google OAuth chưa được cấu hình GOOGLE_CLIENT_ID ở server",
+            code="GOOGLE_OAUTH_NOT_CONFIGURED",
+        )
+
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            resp = await client.get(
+                "https://oauth2.googleapis.com/tokeninfo",
+                params={"id_token": id_token},
+            )
+    except httpx.HTTPError as exc:
+        raise UnauthorizedError(
+            message="Không thể kết nối máy chủ xác thực Google",
+            code="GOOGLE_VERIFY_FAILED",
+        ) from exc
+
+    if resp.status_code != 200:
+        raise UnauthorizedError(
+            message="Google ID token không hợp lệ hoặc đã hết hạn",
+            code="INVALID_GOOGLE_TOKEN",
+        )
+
+    data = resp.json()
+    if data.get("aud") != cfg.GOOGLE_CLIENT_ID:
+        raise UnauthorizedError(
+            message="Google ID token không thuộc ứng dụng LHU Mini Mart",
+            code="GOOGLE_AUDIENCE_MISMATCH",
+        )
+
+    email_verified = str(data.get("email_verified", "")).lower() == "true"
+    if not email_verified or not data.get("email") or not data.get("sub"):
+        raise UnauthorizedError(
+            message="Tài khoản Google chưa xác minh email",
+            code="GOOGLE_EMAIL_UNVERIFIED",
+        )
+
+    email = str(data["email"]).strip().lower()
+    full_name = str(data.get("name") or email.split("@")[0]).strip()[:120]
+    return GoogleIdentity(
+        sub=str(data["sub"]),
+        email=email,
+        full_name=full_name,
+        email_verified=True,
+    )
+
+
+def _issue_token_response(user: User, settings: Settings | None = None) -> AuthTokenResponse:
+    token, expires_in = create_access_token(
+        subject=user.id,
+        role=user.role,
+        email=user.email,
+        settings=settings,
+    )
+    return AuthTokenResponse(
+        access_token=token,
+        expires_in_seconds=expires_in,
+        user=UserProfileOut.model_validate(user),
+    )
+
+
+def _as_utc(dt: datetime) -> datetime:
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
+
+
+async def register_user(db: AsyncSession, payload: RegisterRequest) -> AuthTokenResponse:
+    existing = await db.execute(select(User).where(User.email == payload.email))
+    if existing.scalar_one_or_none() is not None:
+        raise ConflictError(
+            message="Email này đã được đăng ký tài khoản",
+            code="EMAIL_ALREADY_EXISTS",
+        )
+
+    # Tự đăng ký luôn gán vai trò CUSTOMER (chống leo thang đặc quyền)
+    initial_verified = (
+        LhuVerifiedStatus.PENDING.value
+        if payload.member_code or payload.email.endswith("@lhu.edu.vn")
+        else LhuVerifiedStatus.UNVERIFIED.value
+    )
+    user = User(
+        email=payload.email,
+        password_hash=hash_password(payload.password),
+        full_name=payload.full_name,
+        member_code=payload.member_code,
+        phone=payload.phone,
+        role=UserRole.CUSTOMER.value,
+        lhu_verified_status=initial_verified,
+    )
+    db.add(user)
+    await db.flush()
+
+    await record_audit_log(
+        db,
+        actor_id=user.id,
+        actor_role=user.role,
+        action="USER_REGISTERED",
+        target_table="users",
+        target_id=user.id,
+        payload_json={"email": user.email},
+    )
+    await db.commit()
+    await db.refresh(user)
+    return _issue_token_response(user)
+
+
+async def login_with_password(db: AsyncSession, payload: PasswordLoginRequest) -> AuthTokenResponse:
+    result = await db.execute(select(User).where(User.email == payload.email))
+    user = result.scalar_one_or_none()
+
+    if user is None:
+        # Chạy verify giả để giữ thời gian phản hồi đồng nhất
+        verify_password(payload.password, _DUMMY_ARGON2_HASH)
+        raise UnauthorizedError(
+            message="Email hoặc mật khẩu không chính xác",
+            code="INVALID_CREDENTIALS",
+        )
+
+    if not user.is_active:
+        raise UnauthorizedError(
+            message="Tài khoản đã bị vô hiệu hóa, vui lòng liên hệ quản trị viên",
+            code="ACCOUNT_DISABLED",
+        )
+
+    now = datetime.now(UTC)
+    if user.locked_until is not None and _as_utc(user.locked_until) > now:
+        remaining = max(1, int((_as_utc(user.locked_until) - now).total_seconds()))
+        raise TooManyRequestsError(
+            retry_after_seconds=remaining,
+            message="Tài khoản tạm khóa do đăng nhập sai nhiều lần, vui lòng thử lại sau",
+            code="ACCOUNT_LOCKED",
+        )
+
+    if not user.password_hash or not verify_password(payload.password, user.password_hash):
+        user.failed_login_attempts += 1
+        if user.failed_login_attempts >= MAX_FAILED_LOGIN_ATTEMPTS:
+            user.locked_until = now + timedelta(minutes=ACCOUNT_LOCKOUT_MINUTES)
+            await record_audit_log(
+                db,
+                actor_id=user.id,
+                actor_role=user.role,
+                action="ACCOUNT_LOCKED_BRUTE_FORCE",
+                target_table="users",
+                target_id=user.id,
+                payload_json={"failed_attempts": user.failed_login_attempts},
+            )
+        await db.commit()
+        raise UnauthorizedError(
+            message="Email hoặc mật khẩu không chính xác",
+            code="INVALID_CREDENTIALS",
+        )
+
+    # Đăng nhập thành công -> reset bộ đếm sai
+    if user.failed_login_attempts > 0 or user.locked_until is not None:
+        user.failed_login_attempts = 0
+        user.locked_until = None
+        await db.commit()
+        await db.refresh(user)
+
+    return _issue_token_response(user)
+
+
+async def login_with_google(
+    db: AsyncSession, id_token: str, settings: Settings | None = None
+) -> AuthTokenResponse:
+    identity = await verify_google_id_token(id_token, settings=settings)
+
+    result = await db.execute(select(User).where(User.google_sub == identity.sub))
+    user = result.scalar_one_or_none()
+
+    if user is None:
+        by_email = await db.execute(select(User).where(User.email == identity.email))
+        user = by_email.scalar_one_or_none()
+        if user is not None:
+            user.google_sub = identity.sub
+        else:
+            initial_verified = (
+                LhuVerifiedStatus.PENDING.value
+                if identity.email.endswith("@lhu.edu.vn")
+                else LhuVerifiedStatus.UNVERIFIED.value
+            )
+            user = User(
+                google_sub=identity.sub,
+                email=identity.email,
+                full_name=identity.full_name,
+                role=UserRole.CUSTOMER.value,
+                lhu_verified_status=initial_verified,
+            )
+            db.add(user)
+            await db.flush()
+            await record_audit_log(
+                db,
+                actor_id=user.id,
+                actor_role=user.role,
+                action="USER_REGISTERED_GOOGLE",
+                target_table="users",
+                target_id=user.id,
+                payload_json={"email": user.email},
+            )
+
+    if not user.is_active:
+        raise UnauthorizedError(
+            message="Tài khoản đã bị vô hiệu hóa",
+            code="ACCOUNT_DISABLED",
+        )
+
+    await db.commit()
+    await db.refresh(user)
+    return _issue_token_response(user, settings=settings)
+
+
+async def get_user_profile(db: AsyncSession, user_id: uuid.UUID) -> UserProfileOut:
+    user = await db.get(User, user_id)
+    if user is None:
+        raise NotFoundError(message="Không tìm thấy người dùng", code="USER_NOT_FOUND")
+    return UserProfileOut.model_validate(user)
+
+
+async def update_user_profile(
+    db: AsyncSession, user_id: uuid.UUID, payload: UpdateProfileRequest
+) -> UserProfileOut:
+    user = await db.get(User, user_id)
+    if user is None:
+        raise NotFoundError(message="Không tìm thấy người dùng", code="USER_NOT_FOUND")
+
+    updates = payload.model_dump(exclude_unset=True)
+    for field, value in updates.items():
+        setattr(user, field, value)
+
+    if (
+        "member_code" in updates
+        and updates["member_code"]
+        and user.lhu_verified_status == LhuVerifiedStatus.UNVERIFIED.value
+    ):
+        user.lhu_verified_status = LhuVerifiedStatus.PENDING.value
+
+    await db.commit()
+    await db.refresh(user)
+    return UserProfileOut.model_validate(user)
+
+
+async def verify_lhu_member(
+    db: AsyncSession,
+    *,
+    admin: CurrentUser,
+    target_user_id: uuid.UUID,
+    payload: VerifyMemberRequest,
+) -> UserProfileOut:
+    user = await db.get(User, target_user_id)
+    if user is None:
+        raise NotFoundError(message="Không tìm thấy người dùng", code="USER_NOT_FOUND")
+
+    previous_status = user.lhu_verified_status
+    user.lhu_verified_status = payload.lhu_verified_status.value
+
+    await record_audit_log(
+        db,
+        actor_id=admin.id,
+        actor_role=admin.role.value,
+        action="USER_LHU_VERIFICATION_UPDATED",
+        target_table="users",
+        target_id=user.id,
+        payload_json={
+            "from": previous_status,
+            "to": user.lhu_verified_status,
+            "note": payload.note,
+        },
+    )
+    await db.commit()
+    await db.refresh(user)
+    return UserProfileOut.model_validate(user)

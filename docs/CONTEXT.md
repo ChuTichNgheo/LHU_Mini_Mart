@@ -7,8 +7,8 @@
 
 ## 1. Trạng thái Hiện tại (Current State)
 
-- **Giai đoạn đang chạy:** `Hoàn tất Phase 1 (T01 & T02)` → **Sẵn sàng bước vào `Phase 2–4` (có thể chạy song song Backend `T03`, Customer `T08`, Management `T11`)**
-- **Bước tiếp theo:** Thực hiện **`T03`** (`services/api` — Khung FastAPI Core, PostgreSQL, Alembic, Redis, RBAC & Rate-Limit) hoặc **`T08`** / **`T11`** theo [docs/TASKS.md](TASKS.md).
+- **Giai đoạn đang chạy:** `Hoàn tất 100% Phase 1 (T01–T02) & Phase 2 Backend (T03–T07)` → **Sẵn sàng đẩy 1 lần toàn bộ 5 migration (29 bảng) lên Supabase và chuyển sang `Phase 3` (`T08` Customer PWA) hoặc `Phase 4` (`T11` Management Web)**
+- **Bước tiếp theo:** Thực hiện **`T08`** (`apps/customer` — Khung Next.js PWA, Design System & SEO Core) hoặc **`T11`** (`apps/management` — Khung RBAC & Giao diện Quán 2 nút) theo [docs/TASKS.md](TASKS.md).
 - **Tiêu chuẩn Kỹ thuật & Teamwork:** Code theo chuẩn **hiệu năng tối ưu & bảo mật production** (Pydantic/Zod validation, RBAC server-side, rate-limit, chống SQLi/XSS/CSRF, idempotency, caching — không hạ chuẩn sang code đơn giản). Chủ dự án điều phối AI xây toàn bộ hệ thống và xuất kèm bản giải thích ngắn từng phần để thành viên tải đẩy commit đều các tuần & tự tin vấn đáp/sửa 10 phút.
 - **Stack đã chốt (100% Mã nguồn mở — GV đã duyệt thay WordPress):** `Next.js PWA` (`apps/customer`) · `React + Vite` (`apps/management`) · `MapLibre GL JS` (bản đồ ẩn POI + link chỉ đường Google Maps 0đ) · `FastAPI + PostgreSQL + Redis` (`services/api`) · `FastMCP + Gemini Vision/Pillow` · `packages/lhu-delivery-engine`.
 - **Cổng local dự kiến:** Customer `3000` · Management `5173` · API `8000` · PostgreSQL `5432` · Redis `6379`.
@@ -32,19 +32,20 @@
 ## 3. Bản đồ Code Thực tế (Tự động cập nhật — Không sửa tay bên trong thẻ)
 
 <!-- AUTO_SYNC:START -->
-_Tự động đồng bộ lúc: `2026-12-08 15:22 UTC` bởi `scripts/sync-context.mjs`_
+_Tự động đồng bộ lúc: `2026-12-09 02:02 UTC` bởi `scripts/sync-context.mjs`_
 
 | Khu vực | Số file | Trạng thái | Phân bổ chính |
 | :--- | :---: | :--- | :--- |
 | `apps/customer` | `0` | Khung rỗng | Chưa có file thực thi |
 | `apps/management` | `0` | Khung rỗng | Chưa có file thực thi |
-| `services/api` | `0` | Khung rỗng | Chưa có file thực thi |
-| `packages/` | `24` | Đang hoạt động | `lhu-delivery-engine` (2), `lhu-delivery-engine/src` (7), `lhu-delivery-engine/tests` (2), `shared-types` (2), `shared-types/src` (10), +1 mục khác |
+| `services/api` | `98` | Đang hoạt động | 3 file gốc, `alembic` (2), `alembic/versions` (5), `app` (2), `app/core` (10), +3 mục khác |
+| `packages/` | `29` | Đang hoạt động | `api-client` (2), `api-client/src` (2), `api-client/tests` (1), `lhu-delivery-engine` (2), `lhu-delivery-engine/src` (7), +4 mục khác |
 | `scripts/` | `1` | Đang hoạt động | 1 file gốc |
 | `docs/` | `11` | Đang hoạt động | 10 file gốc, `modules` (1) |
 
 **File code/script hiện có (tóm tắt gọn):**
-- **packages:** `packages/lhu-delivery-engine/package.json`, `packages/lhu-delivery-engine/src/constants.ts`, `packages/lhu-delivery-engine/src/index.ts`, `packages/lhu-delivery-engine/src/plugin-a/basket-capacity.ts`, `packages/lhu-delivery-engine/src/plugin-a/campus-validator.ts`, `packages/lhu-delivery-engine/src/plugin-a/pickup-locker.ts` *(+18 file khác)*
+- **services/api:** `services/api/.env.example`, `services/api/alembic/env.py`, `services/api/alembic/script.py.mako`, `services/api/alembic/versions/0001_init_audit_logs.py`, `services/api/alembic/versions/0002_auth_campuses_vendors.py`, `services/api/alembic/versions/0003_catalog_inventory_promotions.py` *(+92 file khác)*
+- **packages:** `packages/api-client/package.json`, `packages/api-client/src/client.ts`, `packages/api-client/src/index.ts`, `packages/api-client/tests/client.test.ts`, `packages/api-client/tsconfig.json`, `packages/lhu-delivery-engine/package.json` *(+23 file khác)*
 - **scripts:** `scripts/sync-context.mjs`
 <!-- AUTO_SYNC:END -->
 
@@ -52,6 +53,6 @@ _Tự động đồng bộ lúc: `2026-12-08 15:22 UTC` bởi `scripts/sync-cont
 
 ## 4. Tối đa 3 Thay đổi Gần nhất (Rolling Window — Xóa dòng cũ nhất khi thêm mới)
 
-1. `2026-12-08`: Hoàn tất **T02** — 2 Plugin tự viết `@lhu-mini-mart/lhu-delivery-engine` (Plugin A: 9 điểm LHU, 2 lớp trạng thái, phí ship `3k/+2k/+3k` & `EXPRESS` ceil, giỏ xe 85%/100%, mã `A-F` CSPRNG chống trùng & Tem giấy 4 ô; Plugin C: Smart Combo đa ngành; 14/14 tests pass, 0 vulnerabilities).
-2. `2026-12-08`: Hoàn tất **T01** — Khởi tạo Monorepo (`npm workspaces`) & `@lhu-mini-mart/shared-types` (9 module Zod v4 + TS strict, khóa Privacy-by-Design tem giấy & Guardrail `DRAFT`, 9/9 unit tests pass, `tsc --noEmit` 0 lỗi, `npm audit` 0 lỗ hổng).
-3. `2026-12-08`: Hoàn tất Phiên 3, 4 & 5 Co-Design (Vendor 2 tab + AI chụp menu, Admin Map-First dùng MapLibre GL JS ẩn POI + link Google Maps 0đ, Shipper 3 bước, danh mục tiện ích sinh viên mở + 4×5 bài SEO, chuẩn code tối ưu & bảo mật production).
+1. `2026-12-09`: Hoàn tất **T07** (chốt 100% Backend Phase 2) — API `blog` & `contact` chống spam, `ai_assistant` (FastMCP mini 6 tools + Guardrail 4 lớp & cách ly `vendor_dish_memory` ra `DRAFT`), `notifications`, migration `0005` & SDK `@lhu-mini-mart/api-client`; `ruff` 0 lỗi, `pytest` 17/17 pass, `alembic 0001↔0005` sạch, `tsc` 0 lỗi, Vitest 25/25 pass.
+2. `2026-12-09`: Hoàn tất **T06** — API `allocation` (trạm A–F, đợt giao, shipper, khóa `AllocationSnapshot`), `orders` (đơn đa nguồn idempotent tách `vendor_orders` + snapshot hoa hồng + tem giấy 4 ô cấm PII + Hybrid confirm chống trùng), `deliveries` (mã `B482` CSPRNG + PIN + giỏ xe Shipper) & `payments` (SePay Sandbox webhook idempotent + COD + đối soát `95%/5%` chống chi trả 2 lần) + migration `0004`; `ruff` 0 lỗi, `pytest` 15/15 pass, `alembic` `0001↔0004` sạch.
+3. `2026-12-09`: Hoàn tất **T05** — API `catalog` (seed 4 ngành cốt lõi + tiện ích mở, sản phẩm tách 2 nguồn `LHU_RETAIL`/`PARTNER_FOOD`, lọc túi tiền `<20k`/`20k–35k`), `inventory` (giữ/nhả/chốt tồn kho SKU & suất quán nguyên tử chống oversell, mở thêm suất không reset `sold_portions`) & `promotions` (mã cố định/% có trần giảm, kiểm tra xác minh LHU & giới hạn lượt dùng) + migration `0003`; `ruff` 0 lỗi, `pytest` 14/14 pass, `alembic` `0001↔0003` sạch.

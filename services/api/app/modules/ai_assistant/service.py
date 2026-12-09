@@ -1,0 +1,143 @@
+"""Nghiệp vụ AI Assistant: điều phối FastMCP tools, chat sinh viên & bản nháp menu quán."""
+
+from __future__ import annotations
+
+import uuid
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.audit import record_audit_log
+from app.core.errors import ForbiddenError, NotFoundError
+from app.core.rbac import CurrentUser, UserRole
+from app.modules.ai_assistant.mcp_tools import (
+    normalize_dish_name,
+    tool_check_delivery_slot,
+    tool_parse_daily_menu_photo,
+    tool_search_products,
+    tool_suggest_combo_by_budget,
+)
+from app.modules.ai_assistant.models import VendorDishMemory
+from app.modules.ai_assistant.schemas import (
+    AiChatRequest,
+    AiChatResponse,
+    AiMenuDraftItemOut,
+    UpsertDishMemoryRequest,
+    VendorDishMemoryOut,
+    VendorMenuDraftRequest,
+)
+from app.modules.vendors.models import Vendor
+
+
+def _ensure_vendor_owner_or_admin(vendor: Vendor, actor: CurrentUser) -> None:
+    if actor.role == UserRole.ADMIN:
+        return
+    if actor.role == UserRole.VENDOR and vendor.owner_user_id == actor.id:
+        return
+    raise ForbiddenError(
+        message="Bạn không có quyền truy cập trí nhớ món ăn của quán này",
+        code="VENDOR_AI_ACCESS_DENIED",
+    )
+
+
+async def handle_customer_chat(db: AsyncSession, payload: AiChatRequest) -> AiChatResponse:
+    """Trợ lý AI sinh viên đọc dữ liệu thật qua FastMCP tools (không bịa sản phẩm/giá)."""
+    tools_used: list[str] = []
+    suggested = []
+
+    if payload.budget_vnd is not None:
+        tools_used.append("suggest_combo_by_budget")
+        suggested = await tool_suggest_combo_by_budget(db, budget_vnd=payload.budget_vnd)
+    else:
+        tools_used.append("search_products")
+        suggested = await tool_search_products(db, query=None, max_price_vnd=35000)
+
+    tools_used.append("check_delivery_slot")
+    slots = await tool_check_delivery_slot(db)
+
+    if suggested:
+        total = sum(i.base_price for i in suggested)
+        names = ", ".join(f"{i.name} ({i.base_price:,}đ)" for i in suggested)
+        reply = f"Gợi ý từ dữ liệu đang mở bán tại LHU Mini Mart: {names} — Tổng {total:,}đ."
+    else:
+        reply = "Hiện chưa có sản phẩm phù hợp với mức ngân sách bạn yêu cầu trong đợt này."
+
+    if slots:
+        slot_txt = ", ".join(f"{s['label']} (khóa đơn {s['order_cutoff_at']})" for s in slots[:2])
+        reply = f"{reply} Khung giờ đang mở: {slot_txt}."
+
+    return AiChatResponse(
+        reply=reply,
+        mode="REAL_DB_TOOLS",
+        tools_used=tools_used,
+        suggested_items=suggested,
+    )
+
+
+async def generate_vendor_menu_draft(
+    db: AsyncSession, payload: VendorMenuDraftRequest, actor: CurrentUser
+) -> list[AiMenuDraftItemOut]:
+    vendor = await db.get(Vendor, payload.vendor_id)
+    if vendor is None:
+        raise NotFoundError(message="Không tìm thấy quán đối tác", code="VENDOR_NOT_FOUND")
+    _ensure_vendor_owner_or_admin(vendor, actor)
+
+    drafts = await tool_parse_daily_menu_photo(
+        db,
+        vendor_id=payload.vendor_id,
+        detected_dishes=payload.detected_dishes,
+    )
+    await record_audit_log(
+        db,
+        actor_id=actor.id,
+        actor_role=actor.role.value,
+        action="AI_VENDOR_MENU_DRAFT_GENERATED",
+        target_table="vendor_dish_memory",
+        target_id=payload.vendor_id,
+        payload_json={"draft_count": len(drafts)},
+    )
+    await db.commit()
+    return drafts
+
+
+async def upsert_vendor_dish_memory(
+    db: AsyncSession,
+    vendor_id: uuid.UUID,
+    payload: UpsertDishMemoryRequest,
+    actor: CurrentUser,
+) -> VendorDishMemoryOut:
+    """Lưu giá món đã được chủ quán xác nhận mở bán vào trí nhớ riêng của quán."""
+    vendor = await db.get(Vendor, vendor_id)
+    if vendor is None:
+        raise NotFoundError(message="Không tìm thấy quán đối tác", code="VENDOR_NOT_FOUND")
+    _ensure_vendor_owner_or_admin(vendor, actor)
+
+    normalized = normalize_dish_name(payload.display_name)
+    existing = (
+        await db.execute(
+            select(VendorDishMemory).where(
+                VendorDishMemory.vendor_id == vendor_id,
+                VendorDishMemory.dish_name_normalized == normalized,
+            )
+        )
+    ).scalar_one_or_none()
+
+    if existing is None:
+        mem = VendorDishMemory(
+            vendor_id=vendor_id,
+            dish_name_normalized=normalized,
+            display_name=payload.display_name.strip(),
+            last_confirmed_price=payload.last_confirmed_price,
+            sample_image_url=payload.sample_image_url,
+        )
+        db.add(mem)
+    else:
+        existing.display_name = payload.display_name.strip()
+        existing.last_confirmed_price = payload.last_confirmed_price
+        if payload.sample_image_url is not None:
+            existing.sample_image_url = payload.sample_image_url
+        mem = existing
+
+    await db.commit()
+    await db.refresh(mem)
+    return VendorDishMemoryOut.model_validate(mem)

@@ -21,6 +21,9 @@
 | Ngôn ngữ & Kiểm tra kiểu | TypeScript | Kiểm tra kiểu tĩnh strict cho Monorepo | Apache-2.0 | https://github.com/microsoft/TypeScript |
 | Runtime Validation | Zod | Xác thực schema & suy diễn DTO dùng chung | MIT | https://github.com/colinhacks/zod |
 | Unit Testing | Vitest | Chạy kiểm thử đơn vị cho packages & frontend | MIT | https://github.com/vitest-dev/vitest |
+| ORM & Migration | SQLAlchemy 2.0 + Alembic + asyncpg | ORM bất đồng bộ, quản lý schema PostgreSQL | MIT / Apache-2.0 | https://github.com/sqlalchemy/sqlalchemy |
+| Auth & Crypto (API) | pwdlib (Argon2id) + PyJWT | Băm mật khẩu an toàn & cấp/xác thực JWT | MIT | https://github.com/frankie567/pwdlib |
+| Lint & Test (API) | Ruff + pytest + httpx | Kiểm tra chuẩn code & kiểm thử bất đồng bộ API | MIT / BSD-3-Clause | https://github.com/astral-sh/ruff |
 
 *(Cập nhật bổ sung ngay mỗi khi nhóm cài thêm thư viện npm/pip mới.)*
 
