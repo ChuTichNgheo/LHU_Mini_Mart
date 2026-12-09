@@ -13,7 +13,7 @@
 | ID | Tên Task | Phụ thuộc | Phạm vi file (`Allowed Paths`) | Tiêu chí hoàn thành (`DoD`) | Trạng thái |
 | :---: | :--- | :---: | :--- | :--- | :---: |
 | **T01** | Khởi tạo Monorepo & Shared Types | — | `package.json`, `packages/shared-types/**` | Định nghĩa đầy đủ enums & DTOs (4 vai trò, 2 nguồn hàng, 9 cơ sở `1-6/D/K/T`, trạng thái 2 lớp, đơn đa nguồn, mã giảm giá, Blog). `tsc --noEmit` đạt 0 lỗi. | `DONE` |
-| **T02** | 2 Plugin tự viết: Delivery/Locker (A) & Smart Combo (C) (TC 4) | `T01` | `packages/lhu-delivery-engine/**` | Viết & test 100% pass: phí ship `3k/+2k/+3k` & Giao liền, sức chứa giỏ xe, mã 4 ký tự ngăn `A-F`, validate 9 điểm `1-6/D/K/T`, và bộ gợi ý combo đa ngành theo túi tiền (`<20k`, `20k-35k`, `phòng thi`). | `TODO` |
+| **T02** | 2 Plugin tự viết: Delivery/Locker (A) & Smart Combo (C) (TC 4) | `T01` | `packages/lhu-delivery-engine/**` | Viết & test 100% pass: phí ship `3k/+2k/+3k` & Giao liền, sức chứa giỏ xe, mã 4 ký tự ngăn `A-F`, validate 9 điểm `1-6/D/K/T`, và bộ gợi ý combo đa ngành theo túi tiền (`<20k`, `20k-35k`, `phòng thi`). | `DONE` |
 
 ---
 

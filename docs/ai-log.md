@@ -4,7 +4,7 @@
 
 ---
 
-## Mẫu ghi chép (Copy thêm dòng cho từng thành viên)
+## Mẫu ghi chép
 
 | Lần | Ngày | Thành viên | Công cụ AI | Đã hỏi AI việc gì? | AI sai hoặc thiếu chỗ nào? | Cách mình kiểm tra & sửa lại |
 | :---: | :---: | :--- | :--- | :--- | :--- | :--- |
