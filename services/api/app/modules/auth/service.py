@@ -20,7 +20,12 @@ from app.core.errors import (
     UnauthorizedError,
 )
 from app.core.rbac import CurrentUser, UserRole
-from app.core.security import create_access_token, hash_password, verify_password
+from app.core.security import (
+    create_access_token,
+    hash_password,
+    verify_captcha_token,
+    verify_password,
+)
 from app.modules.auth.models import LhuVerifiedStatus, User
 from app.modules.auth.schemas import (
     AuthTokenResponse,
@@ -155,7 +160,14 @@ async def register_user(db: AsyncSession, payload: RegisterRequest) -> AuthToken
     return _issue_token_response(user)
 
 
-async def login_with_password(db: AsyncSession, payload: PasswordLoginRequest) -> AuthTokenResponse:
+async def login_with_password(
+    db: AsyncSession,
+    payload: PasswordLoginRequest,
+    *,
+    remote_ip: str | None = None,
+    settings: Settings | None = None,
+) -> AuthTokenResponse:
+    cfg = settings or get_settings()
     result = await db.execute(select(User).where(User.email == payload.email))
     user = result.scalar_one_or_none()
 
@@ -180,6 +192,14 @@ async def login_with_password(db: AsyncSession, payload: PasswordLoginRequest) -
             retry_after_seconds=remaining,
             message="Tài khoản tạm khóa do đăng nhập sai nhiều lần, vui lòng thử lại sau",
             code="ACCOUNT_LOCKED",
+        )
+
+    # Bắt buộc xác minh Captcha sau khi đăng nhập sai >= ngưỡng cấu hình (TC 8)
+    if user.failed_login_attempts >= cfg.CAPTCHA_REQUIRED_AFTER_FAILURES:
+        await verify_captcha_token(
+            payload.captcha_token,
+            remote_ip=remote_ip,
+            settings=cfg,
         )
 
     if not user.password_hash or not verify_password(payload.password, user.password_hash):
@@ -226,7 +246,7 @@ async def login_with_google(
             user.google_sub = identity.sub
         else:
             initial_verified = (
-                LhuVerifiedStatus.PENDING.value
+                LhuVerifiedStatus.VERIFIED.value
                 if identity.email.endswith("@lhu.edu.vn")
                 else LhuVerifiedStatus.UNVERIFIED.value
             )

@@ -1,0 +1,416 @@
+import {
+  ApiClientError,
+  createLhuApiClient,
+  type ApiSuccessEnvelope,
+  type LhuMiniMartApiClient,
+} from "@lhu-mini-mart/api-client";
+import type {
+  AiMenuDraftItem,
+  AllocationSnapshot,
+  ApiError,
+  BlogCategorySlug,
+  BlogPostDetail,
+  Campus,
+  CampusStatus,
+  CompartmentCode,
+  DeliveryFeeRules,
+  DeliverySlot,
+  DeliveryTask,
+  DeliveryZone,
+  InventoryItem,
+  Order,
+  OrderItem,
+  PickupStation,
+  PickupTicket,
+  Product,
+  ProductReview,
+  Promotion,
+  ReviewStatus,
+  Shipper,
+  SlotItemCap,
+  SettlementBatch,
+  Vendor,
+  VendorCompliance,
+  VendorConfirmationMode,
+  VendorOrder,
+  VendorSettlement,
+  VendorStatus,
+} from "@lhu-mini-mart/shared-types";
+
+export const DEFAULT_API_BASE_URL =
+  import.meta.env.VITE_API_BASE_URL?.trim() || "http://localhost:8000";
+
+export class ManagementApiClient {
+  readonly core: LhuMiniMartApiClient;
+  private readonly baseUrl: string;
+  private readonly getAccessToken: () => string | null;
+
+  constructor(baseUrl: string, getAccessToken: () => string | null) {
+    this.baseUrl = baseUrl.replace(/\/+$/, "");
+    this.getAccessToken = getAccessToken;
+    this.core = createLhuApiClient({
+      baseUrl: this.baseUrl,
+      getAccessToken: () => this.getAccessToken() ?? undefined,
+    });
+  }
+
+  private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const headers = new Headers(init.headers);
+    if (!headers.has("Accept")) {
+      headers.set("Accept", "application/json");
+    }
+    if (init.body && !headers.has("Content-Type")) {
+      headers.set("Content-Type", "application/json");
+    }
+    const token = this.getAccessToken();
+    if (token && !headers.has("Authorization")) {
+      headers.set("Authorization", `Bearer ${token}`);
+    }
+
+    const response = await fetch(`${this.baseUrl}${path}`, {
+      ...init,
+      headers,
+    });
+
+    const json = (await response.json()) as ApiSuccessEnvelope<T> | ApiError;
+    if (!response.ok) {
+      const errBody = json as ApiError;
+      throw new ApiClientError(response.status, {
+        code: errBody?.code ?? "HTTP_ERROR",
+        message: errBody?.message ?? `Lỗi kết nối API (${response.status})`,
+        details: errBody?.details,
+        request_id: errBody?.request_id,
+      });
+    }
+    return (json as ApiSuccessEnvelope<T>).data;
+  }
+
+  // --- Vendor Portal (T11) ---
+  confirmVendorOrder(vendorOrderId: string): Promise<VendorOrder> {
+    return this.request<VendorOrder>(`/api/v1/orders/vendor-orders/${vendorOrderId}/confirm`, {
+      method: "POST",
+    });
+  }
+
+  markVendorOrderReady(vendorOrderId: string): Promise<VendorOrder> {
+    return this.request<VendorOrder>(`/api/v1/orders/vendor-orders/${vendorOrderId}/ready`, {
+      method: "POST",
+    });
+  }
+
+  reportItemShortage(
+    orderItemId: string,
+    payload: { missing_qty: number; compensation_choice: "REFUND" | "VOUCHER" | "REPLACE" }
+  ): Promise<OrderItem> {
+    return this.request<OrderItem>(`/api/v1/orders/order-items/${orderItemId}/shortage`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  toggleProductActive(productId: string, isActive: boolean): Promise<Product> {
+    return this.request<Product>(`/api/v1/catalog/products/${productId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ is_active: isActive }),
+    });
+  }
+
+  generateVendorMenuDraft(payload: {
+    vendor_id: string;
+    detected_dishes: Array<{
+      detected_name: string;
+      confidence: "HIGH" | "MEDIUM" | "LOW";
+      cropped_image_url: string;
+      bounding_box?: [number, number, number, number];
+    }>;
+  }): Promise<AiMenuDraftItem[]> {
+    return this.core.generateVendorMenuDraft(payload);
+  }
+
+  saveDishMemory(
+    vendorId: string,
+    payload: { display_name: string; last_confirmed_price: number; sample_image_url?: string }
+  ): Promise<unknown> {
+    return this.request(`/api/v1/ai/vendors/${vendorId}/dish-memory`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  // --- Campuses, Map & Allocation (T12) ---
+  listZones(): Promise<DeliveryZone[]> {
+    return this.core.listZones();
+  }
+
+  listCampuses(): Promise<Campus[]> {
+    return this.core.listCampuses();
+  }
+
+  updateCampusStatus(campusId: string, status: CampusStatus): Promise<Campus> {
+    return this.request<Campus>(`/api/v1/campuses/${campusId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    });
+  }
+
+  listVendors(): Promise<Vendor[]> {
+    return this.core.listVendors();
+  }
+
+  updateVendorStatus(vendorId: string, vendorStatus: VendorStatus): Promise<Vendor> {
+    return this.request<Vendor>(`/api/v1/vendors/${vendorId}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({ vendor_status: vendorStatus }),
+    });
+  }
+
+  listStations(): Promise<PickupStation[]> {
+    return this.core.listStations();
+  }
+
+  listSlots(): Promise<DeliverySlot[]> {
+    return this.core.listSlots();
+  }
+
+  listShippers(): Promise<Shipper[]> {
+    return this.request<Shipper[]>("/api/v1/allocation/shippers", { method: "GET" });
+  }
+
+  listSnapshots(): Promise<AllocationSnapshot[]> {
+    return this.request<AllocationSnapshot[]>("/api/v1/allocation/snapshots", { method: "GET" });
+  }
+
+  lockAllocationSnapshot(payload: {
+    slot_id: string;
+    service_date: string;
+    fee_rules: DeliveryFeeRules;
+  }): Promise<AllocationSnapshot> {
+    return this.request<AllocationSnapshot>("/api/v1/allocation/snapshots", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  // --- Shipper, Deliveries, Inventory, Vendors, Promotions, Finance (T13) ---
+  listOrders(): Promise<Order[]> {
+    return this.core.listOrders();
+  }
+
+  issuePickupTicket(payload: {
+    order_id: string;
+    station_id: string;
+    preferred_compartment?: CompartmentCode;
+  }): Promise<PickupTicket> {
+    return this.core.issuePickupTicket(payload);
+  }
+
+  handoverTicket(ticketId: string, verifyPin: string): Promise<PickupTicket> {
+    return this.request<PickupTicket>(`/api/v1/deliveries/tickets/${ticketId}/handover`, {
+      method: "POST",
+      body: JSON.stringify({ verify_pin: verifyPin }),
+    });
+  }
+
+  fallbackDropTicket(ticketId: string, fallbackPhotoUrl: string): Promise<PickupTicket> {
+    return this.request<PickupTicket>(`/api/v1/deliveries/tickets/${ticketId}/fallback-drop`, {
+      method: "POST",
+      body: JSON.stringify({ fallback_photo_url: fallbackPhotoUrl }),
+    });
+  }
+
+  completeDeliveryTask(taskId: string, verifiedLabelOk: boolean): Promise<DeliveryTask> {
+    return this.request<DeliveryTask>(`/api/v1/deliveries/tasks/${taskId}/complete`, {
+      method: "POST",
+      body: JSON.stringify({ verified_label_ok: verifiedLabelOk }),
+    });
+  }
+
+  updateRetailInventory(
+    productId: string,
+    payload: { on_hand_qty: number; expiry_date?: string | null }
+  ): Promise<InventoryItem> {
+    return this.request<InventoryItem>(`/api/v1/inventory/retail/${productId}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  listSlotCaps(): Promise<SlotItemCap[]> {
+    return this.request<SlotItemCap[]>("/api/v1/inventory/slot-caps", { method: "GET" });
+  }
+
+  upsertSlotCap(payload: {
+    product_id: string;
+    slot_id: string;
+    service_date: string;
+    max_portions: number;
+  }): Promise<SlotItemCap> {
+    return this.request<SlotItemCap>("/api/v1/inventory/slot-caps", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  updateVendorConfirmationMode(
+    vendorId: string,
+    confirmationMode: VendorConfirmationMode
+  ): Promise<Vendor> {
+    return this.request<Vendor>(`/api/v1/vendors/${vendorId}/confirmation-mode`, {
+      method: "PATCH",
+      body: JSON.stringify({ confirmation_mode: confirmationMode }),
+    });
+  }
+
+  getVendorCompliance(vendorId: string): Promise<VendorCompliance> {
+    return this.request<VendorCompliance>(`/api/v1/vendors/${vendorId}/compliance`, {
+      method: "GET",
+    });
+  }
+
+  listPromotions(): Promise<Promotion[]> {
+    return this.core.listPromotions();
+  }
+
+  togglePromotion(promotionId: string, isActive: boolean): Promise<Promotion> {
+    return this.request<Promotion>(`/api/v1/promotions/${promotionId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ is_active: isActive }),
+    });
+  }
+
+  createSettlementBatch(payload: {
+    slot_id: string;
+    service_date: string;
+  }): Promise<SettlementBatch> {
+    return this.request<SettlementBatch>("/api/v1/payments/settlements/batches", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  approveVendorSettlement(settlementId: string): Promise<VendorSettlement> {
+    return this.request<VendorSettlement>(
+      `/api/v1/payments/settlements/vendors/${settlementId}/approve`,
+      { method: "POST" }
+    );
+  }
+
+  payVendorSettlement(
+    settlementId: string,
+    payload: { payout_idempotency_key: string; payout_tx_ref: string }
+  ): Promise<VendorSettlement> {
+    return this.request<VendorSettlement>(
+      `/api/v1/payments/settlements/vendors/${settlementId}/pay`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    );
+  }
+
+  // --- Wave 6: Moderation, CMS SEO Studio & Dev Console ---
+  listAdminReviews(statusFilter?: ReviewStatus): Promise<ProductReview[]> {
+    const qs = statusFilter ? `?status_filter=${encodeURIComponent(statusFilter)}` : "";
+    return this.request<ProductReview[]>(`/api/v1/reviews/admin${qs}`, { method: "GET" });
+  }
+
+  updateReviewStatus(reviewId: string, status: ReviewStatus): Promise<ProductReview> {
+    return this.request<ProductReview>(`/api/v1/reviews/${encodeURIComponent(reviewId)}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    });
+  }
+
+  listProductsAdmin(includeInactive = true): Promise<Product[]> {
+    return this.request<Product[]>(
+      `/api/v1/catalog/products?include_inactive=${includeInactive ? "true" : "false"}`,
+      { method: "GET" }
+    );
+  }
+
+  updateProductSeo(
+    productId: string,
+    payload: {
+      name?: string;
+      base_price?: number;
+      description?: string;
+      image_url?: string;
+      seo_title?: string;
+      seo_description?: string;
+      is_active?: boolean;
+    }
+  ): Promise<Product> {
+    return this.request<Product>(`/api/v1/catalog/products/${encodeURIComponent(productId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  createBlogPost(payload: {
+    slug: string;
+    title: string;
+    excerpt: string;
+    content_markdown: string;
+    cover_image_url?: string;
+    category_slug: BlogCategorySlug;
+    is_published?: boolean;
+  }): Promise<BlogPostDetail> {
+    return this.request<BlogPostDetail>("/api/v1/blog/posts", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  updateBlogPost(
+    postId: string,
+    payload: {
+      title?: string;
+      excerpt?: string;
+      content_markdown?: string;
+      cover_image_url?: string;
+      is_published?: boolean;
+    }
+  ): Promise<BlogPostDetail> {
+    return this.request<BlogPostDetail>(`/api/v1/blog/posts/${encodeURIComponent(postId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async triggerStorefrontRevalidate(paths: string[], secret?: string): Promise<{ ok: boolean }> {
+    const storefrontUrl =
+      (import.meta.env.VITE_CUSTOMER_URL as string | undefined)?.trim().replace(/\/+$/, "") ||
+      "http://localhost:3000";
+    const res = await fetch(`${storefrontUrl}/api/revalidate`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(secret ? { "x-revalidate-secret": secret } : {}),
+      },
+      body: JSON.stringify({ paths }),
+    });
+    return { ok: res.ok };
+  }
+
+  listAuditLogs(limit = 40): Promise<
+    Array<{
+      id: string;
+      actor_id: string | null;
+      actor_role: string;
+      action: string;
+      target_table: string;
+      target_id: string;
+      payload_json: Record<string, unknown> | null;
+      created_at: string;
+    }>
+  > {
+    return this.request(`/api/v1/ops/audit-logs?limit=${limit}`, { method: "GET" });
+  }
+
+  releaseExpiredOrders(): Promise<{
+    released_order_count: number;
+    released_order_ids: string[];
+  }> {
+    return this.request("/api/v1/ops/maintenance/release-expired", { method: "POST" });
+  }
+}

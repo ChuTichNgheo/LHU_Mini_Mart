@@ -12,7 +12,7 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0003_catalog_inventory_promotions"
+revision: str = "0003_catalog_inventory_promos"
 down_revision: str | None = "0002_auth_campuses_vendors"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None

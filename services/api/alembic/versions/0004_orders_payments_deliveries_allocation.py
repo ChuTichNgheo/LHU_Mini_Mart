@@ -13,7 +13,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0004_orders_payments_deliveries"
-down_revision: str | None = "0003_catalog_inventory_promotions"
+down_revision: str | None = "0003_catalog_inventory_promos"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

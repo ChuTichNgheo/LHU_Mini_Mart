@@ -86,3 +86,21 @@ class PayVendorSettlementRequest(BaseModel):
         ..., min_length=16, max_length=128, pattern=r"^[A-Za-z0-9:_-]+$"
     )
     payout_tx_ref: str = Field(..., min_length=4, max_length=128)
+
+
+class OrderVietQrOut(BaseModel):
+    order_id: uuid.UUID
+    short_code: str
+    payment_id: uuid.UUID
+    bank_bin: str
+    bank_code: str
+    account_no: str
+    account_name: str
+    amount: int
+    transfer_content: str
+    qr_image_url: str
+    deeplink_url: str
+    payment_status: PaymentStatus
+    order_status: str
+    expires_at: datetime | None = None
+    remaining_seconds: int = 0

@@ -11,6 +11,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from app.core.config import Settings, get_settings
@@ -19,6 +20,8 @@ from app.core.errors import ApiErrorPayload, ApiResponse, AppError
 from app.core.middleware import RequestIdMiddleware, SecurityHeadersMiddleware
 from app.core.rate_limit import RateLimitMiddleware
 from app.core.redis import redis_manager
+from app.core.scheduler import ops_scheduler
+from app.core.storage import _resolve_local_root
 from app.modules.ai_assistant.router import router as ai_router
 from app.modules.allocation.router import router as allocation_router
 from app.modules.auth.router import router as auth_router
@@ -27,10 +30,14 @@ from app.modules.campuses.router import router as campuses_router
 from app.modules.catalog.router import router as catalog_router
 from app.modules.deliveries.router import router as deliveries_router
 from app.modules.inventory.router import router as inventory_router
+from app.modules.media.router import router as media_router
 from app.modules.notifications.router import router as notifications_router
+from app.modules.ops.router import router as ops_router
 from app.modules.orders.router import router as orders_router
 from app.modules.payments.router import router as payments_router
 from app.modules.promotions.router import router as promotions_router
+from app.modules.reviews.router import router as reviews_router
+from app.modules.student_shops.router import router as student_shops_router
 from app.modules.vendors.router import router as vendors_router
 
 logger = logging.getLogger("lhu_mini_mart.api")
@@ -58,9 +65,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         db_manager.init(cfg)
         await redis_manager.init(cfg)
+        if cfg.ENABLE_BACKGROUND_SCHEDULER and cfg.APP_ENV != "test":
+            ops_scheduler.start()
         try:
             yield
         finally:
+            await ops_scheduler.stop()
             await redis_manager.close()
             await db_manager.close()
 
@@ -174,7 +184,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_api_route("/health", _health_handler, methods=["GET"], tags=["Health"])
     app.add_api_route("/api/v1/health", _health_handler, methods=["GET"], tags=["Health"])
 
-    # Đăng ký toàn bộ 13 module nghiệp vụ (Phase 2 hoàn chỉnh)
+    # Đăng ký toàn bộ module nghiệp vụ (Core + Wave 1 Production Commercial)
     app.include_router(auth_router)
     app.include_router(campuses_router)
     app.include_router(vendors_router)
@@ -188,6 +198,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(blog_router)
     app.include_router(ai_router)
     app.include_router(notifications_router)
+    app.include_router(media_router)
+    app.include_router(reviews_router)
+    app.include_router(student_shops_router)
+    app.include_router(ops_router)
+
+    if cfg.MEDIA_STORAGE_BACKEND == "local":
+        media_root = _resolve_local_root(cfg)
+        app.mount("/media", StaticFiles(directory=str(media_root)), name="media")
 
     return app
 

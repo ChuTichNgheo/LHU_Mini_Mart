@@ -192,7 +192,7 @@ async function main() {
         {
           systemMessage: {
             systemMessage:
-              "Môi trường AI LHU Mini Mart đã kích hoạt. Trước khi sửa code, hãy đọc docs/CONTEXT.md và docs/TASKS.md để kiểm tra Task hiện tại, Allowed Paths và hợp đồng đang khóa. Sau khi hoàn thành Task, ghi đè tại chỗ (không nối dài) vào docs/CONTEXT.md và cập nhật trạng thái trong docs/TASKS.md.",
+              "Môi trường AI LHU Mini Mart (Solo Founder — Production 2026) đã kích hoạt. Đọc nhanh docs/CONTEXT.md để nắm trạng thái hiện tại. AI có toàn quyền chủ động kiến trúc full-stack, sáng tạo UX/UI chuẩn 2026 và tối ưu bảo mật/hiệu năng; sau khi hoàn tất milestone thì ghi đè tại chỗ vào docs/CONTEXT.md (<= 150 dòng).",
           },
         },
       ],

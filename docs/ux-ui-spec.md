@@ -4,29 +4,34 @@ Tài liệu đặc tả bản sắc thị giác và trải nghiệm cho 3 giao d
 
 ---
 
-## 1. Phong cách & Bản sắc Thị giác Đã chốt (`apps/customer`)
+## 1. Phong cách & Bản sắc Thị giác Đã chốt (`apps/customer` & Admin Light Mode `apps/management`)
 
-- **Phong cách chủ đạo (Hướng 2 — Siêu thị Tiện lợi Tối giản kiểu GS25 / 7-Eleven hiện đại):**
-  - Nền trắng / xám nhạt cực sạch, độ tương phản cao (WCAG 2.2 AA $\ge 4.5:1$) để **nhìn rõ ngoài nắng sân trường**.
-  - **Phân màu nhận diện riêng theo 4 ngành hàng** (luôn đi kèm icon Lucide + nhãn chữ, không phụ thuộc màu):
-    - **Đồ ăn** (nóng/bữa chính theo đợt)
-    - **Nước uống** (giải khát, sữa, trà sữa)
-    - **Đồ ăn vặt** (snack, bánh theo xu hướng)
-    - **Đồ dùng học tập** (bút, vở, giấy kiểm tra, phụ kiện sinh viên)
-  - Chữ số **giá tiền**, **đồng hồ đếm ngược khóa chuyến** và **mã nhận hàng 4 ký tự (`B482`)** kích thước lớn, dùng `font-variant-numeric: tabular-nums`.
+- **Bảng màu chủ đạo — Cool Blueprint × Warm Cream × 3D Clay (tươi mát, nổi khối tự nhiên, KHÔNG dùng khối đen nặng đè màn hình):**
+  - **Nền chính (Canvas):** Xanh Băng mịn `#EDF3FA` (`--surface-bg`, nền trơn sạch không kẻ lưới ô vuông) — hợp khí hậu Biên Hòa & bản sắc ĐH Lạc Hồng.
+  - **Nền thẻ & Header nổi (Surface Card):** Kem Trắng ấm `#FAF9F5` (`--surface-card`) / `#FFFFFF` (`--surface-pure`) với viền mảnh `#D8E2EE` (`--border-subtle`) và nền phụ `#F1EFE9` (`--surface-subtle`).
+  - **Cấu trúc & Chữ (Ink):** Deep Navy `#16213E` (`--ink-primary`, tiêu đề, giá tiền, nút chính nền tối, tương phản > 13:1 ngoài nắng) · Slate `#52607A` (`--ink-secondary`, mô tả/nhãn phụ) · Muted `#8492A6` (`--ink-muted`, trạng thái khóa/placeholder).
+  - **Màu nhấn chính (Primary Accent):** Cam đất Terracotta `#D85A2A` (`--brand-accent`, nút CTA thanh toán, chấm giỏ hàng, badge nổi bật) & `#BF481C` hover / `#B84217` text (`--brand-accent-text`, đạt chuẩn **WCAG 2.2 AA $\ge 4.5:1$**).
+  - **Phân màu & 4 ảnh 3D Clay Isometric theo 4 ngành hàng** (lưu tại `apps/customer/public/images/clay/*.jpg`, luôn đi kèm Phosphor Duotone icon + nhãn Technical Mono):
+    - **Đồ ăn (`CAT_01 // LOCAL_FOOD`):** Hổ phách `#D98A1F` (badge `#FEF6E7` / chữ `#9A5E0A`, ảnh `food.jpg`) — quán đối tác `0%` đội giá.
+    - **Nước uống (`CAT_02 // BEVERAGES`):** Xanh ngọc sâu `#1F7A72` (badge `#EAF6F4` / chữ `#175F58`, ảnh `drinks.jpg`) — giải khát, trà sữa, nước ướp lạnh.
+    - **Đồ ăn vặt (`CAT_03 // SNACKS`):** Cam đất Terracotta `#D85A2A` (badge `#FFF1EB` / chữ `#B84217`, ảnh `snacks.jpg`) — snack, bánh tráng, mì ly.
+    - **Học tập & Phòng thi (`CAT_04 // STUDY_KIT`):** San hô ấm `#E4785B` (badge `#FFF2EE` / chữ `#B84C32`, ảnh `stationery.jpg`) — bút, giấy thi, tiện ích Kho LHU.
+  - **Typography 3 lớp:** `Plus Jakarta Sans` (Display) · `Be Vietnam Pro` (Body) · `JetBrains Mono` (`tabular-nums` cho giá tiền, đếm ngược khóa đợt, nhãn Technical Mono `[ĐỢT TRƯA // 11:30]`, mã nhận hàng 4 ký tự `B482`).
+  - **Không trùng lặp nút điều khiển:** Chỉ giữ **1 thanh Tìm kiếm duy nhất** (tích hợp `⌘K` Command Search) và **1 nút `Hỏi AI` duy nhất** ngay trong thanh Tìm kiếm (không đặt nút nổi đen góc dưới phải che sản phẩm/giỏ hàng).
+  - **Ảnh & Linh vật:** Linh vật sinh viên LHU (`LhuMascot` SVG 60fps); thẻ sản phẩm ưu tiên ảnh món ăn/đồ dùng thật, khi chưa có ảnh thì hiển thị bộ **4 ảnh 3D Clay Isometric** sắc nét trên nền `#FAF9F5`.
 
 ---
 
-## 2. Màn hình Đầu tiên Khách hàng (`Above-the-Fold` — Mobile `390×844`)
+## 2. Màn hình Khách hàng (`apps/customer` — Tối ưu Above-the-Fold 2026)
 
-Tối ưu **4 thao tác hoàn tất đơn** (`LCP ≤ 2.5s`, `INP ≤ 200ms`, `CLS ≤ 0.1`) với các thanh & lối tắt đặc trưng đã chốt:
+Tối ưu **4 thao tác hoàn tất đơn** (`LCP ≤ 2.5s`, `INP ≤ 200ms`, `CLS ≤ 0.1`), **hàng sản phẩm đầu tiên phải xuất hiện ngay trong màn hình mở đầu trên cả Mobile (`390×844`) lẫn Desktop (`1280×800`)**:
 
-1. **Thanh Cơ sở & Đếm ngược Khóa chuyến:** Chọn nhanh cơ sở (`1–6, D, K, T`; hiển thị rõ điểm đang mở vs tạm khóa) + thanh nổi **"Sắp khóa chuyến 12:00 — còn XX phút"**.
-2. **Thanh Lọc nhanh theo Túi tiền Sinh viên:** 3 chip 1 chạm **`Dưới 20k`** · **`20k–35k`** · **`Cứu đói cuối tháng`**.
-3. **Lối tắt Nhu cầu Khẩn cấp:** Nút **"Sắp vào phòng thi — mua gấp bút/giấy"** (trỏ thẳng nhóm đồ dùng học tập kho LHU có sẵn).
-4. **Nút "Đặt lại đơn quen" 1 chạm:** Dành cho sinh viên đã có lịch sử đơn.
-5. **Khối Plugin C — Combo Sinh viên theo Túi tiền:** Gợi ý ghép đa ngành (*đồ ăn + nước + đồ dùng học tập*) theo ngân sách & cơ sở còn suất.
-6. **Minh bạch thanh toán & Trạm nhận:** Giá gốc tại quán (`0%` đội giá), bảng bóc tách phí ship (`3.000đ` / `+2.000đ` / `+3.000đ`; `Giao liền` hiện rõ *Tạm khóa*), $\ge 2$ phương thức thanh toán thử (*VietQR/SePay Sandbox* + *COD tại trạm*), thẻ nhận hàng nổi bật **`B482` + `Ngăn B` + mã xác minh phụ**.
+1. **Header 1 tầng gọn (`56–60px`):** Nền `#FAF9F5` nổi trên lưới blueprint, Logo Deep Navy + chấm Terracotta, nav gọn (`Trang chủ`, `Đơn hàng`, `Cẩm nang`, `Liên hệ`) + nút Đăng nhập (Mobile chỉ giữ nút Đăng nhập gọn, không lặp Search/AI).
+2. **Thanh Chọn Cơ sở (Vaul Sheet 9 cơ sở) & Thanh Search duy nhất (`⌘K` + `Hỏi AI`)** nằm gọn trên 1 hàng (desktop) hoặc 2 dòng mảnh (mobile).
+3. **Editorial Compact Strip (`~76px` mobile / `~94px` desktop, nền `#FAF9F5` viền `#D8E2EE`):** Gồm `LhuMascot` SVG 60fps + nhãn Mono `[ĐỢT TRƯA // 11:30 · còn Xp]` (`NumberFlow`) + tiêu đề *"Giá gốc tại quán · Giao tận 9 cơ sở LHU"* + 1 dải chip vuốt ngang (*Phòng thi · Đặt lại · Dưới 20k · 20k–35k · Cuối tháng*).
+4. **Kệ hàng Grid (2 cột mobile / 4 cột desktop):** Dải danh mục Phosphor Duotone + **Card sản phẩm Warm Cream** tỷ lệ ảnh `4:3` (ảnh thật hoặc 3D Clay), nhãn Mono phân nguồn (`QUÁN · 0%` vs `KHO LHU` / `STUDENT_SHOP`), nút `+` màu theo ngành hàng, chạm card mở **Vaul Product Quick-Sheet + Chip ghi chú 1 chạm**.
+5. **Thanh Giỏ hàng nổi (`NumberFlow`) & Vaul Cart Drawer:** Tích hợp **Combo gợi ý**, **Coupon cắt khuyết**, bóc tách phí giao theo đợt minh bạch + 2 phương thức thanh toán thật (*Chuyển khoản VietQR 24/7* + *Tiền mặt tại trạm*).
+6. **Trang `/auth` & `/orders`:** `/orders` hiển thị **Boarding Pass Deep Navy `#16213E` + Terracotta `#D85A2A`** cắt khuyết 2 bên nổi bật mã 4 ký tự **`B482` + `Ngăn B`**.
 
 ---
 

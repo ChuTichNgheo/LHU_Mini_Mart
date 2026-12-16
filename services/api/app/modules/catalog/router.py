@@ -16,6 +16,7 @@ from app.modules.catalog.schemas import (
     CategoryCreate,
     CategoryOut,
     ProductCreate,
+    ProductDetailOut,
     ProductOut,
     ProductUpdate,
     SeedCategoriesResult,
@@ -78,6 +79,16 @@ async def get_products(
         q=q,
         only_active=not include_inactive,
     )
+    return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.get("/products/by-slug/{slug}", response_model=ApiResponse[ProductDetailOut])
+async def get_product_by_slug(
+    request: Request,
+    slug: str,
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[ProductDetailOut]:
+    data = await service.get_product_by_slug(db, slug)
     return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
 
 

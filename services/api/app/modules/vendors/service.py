@@ -11,8 +11,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.audit import record_audit_log
 from app.core.errors import ForbiddenError, NotFoundError
 from app.core.rbac import CurrentUser, UserRole
+from app.core.slug import slugify_vi
 from app.modules.auth.models import User
 from app.modules.campuses.models import DeliveryZone
+from app.modules.catalog.models import Product
+from app.modules.catalog.schemas import ProductOut
 from app.modules.vendors.models import (
     ComplianceStatus,
     Vendor,
@@ -29,6 +32,7 @@ from app.modules.vendors.schemas import (
     VendorCreate,
     VendorHybridModeUpdate,
     VendorOut,
+    VendorPublicDetailOut,
     VendorStatusUpdate,
     mask_bank_account,
 )
@@ -65,7 +69,7 @@ async def list_vendors(
     vendor_status: VendorStatus | None = None,
     vendor_type: VendorType | None = None,
 ) -> list[VendorOut]:
-    stmt = select(Vendor).order_by(Vendor.name)
+    stmt = select(Vendor).where(Vendor.approval_status == "APPROVED").order_by(Vendor.name)
     if zone_id is not None:
         stmt = stmt.where(Vendor.zone_id == zone_id)
     if vendor_status is not None:
@@ -76,11 +80,54 @@ async def list_vendors(
     return [VendorOut.model_validate(row) for row in rows]
 
 
+async def _ensure_unique_vendor_slug(db: AsyncSession, raw_base: str) -> str:
+    base = slugify_vi(raw_base, max_length=120)
+    candidate = base
+    suffix = 2
+    while True:
+        exists = (
+            await db.execute(select(Vendor.id).where(Vendor.slug == candidate))
+        ).scalar_one_or_none()
+        if exists is None:
+            return candidate
+        candidate = f"{base}-{suffix}"
+        suffix += 1
+
+
 async def get_vendor(db: AsyncSession, vendor_id: uuid.UUID) -> VendorOut:
     vendor = await db.get(Vendor, vendor_id)
     if vendor is None:
         raise NotFoundError(message="Không tìm thấy quán đối tác", code="VENDOR_NOT_FOUND")
     return VendorOut.model_validate(vendor)
+
+
+async def get_vendor_by_slug(db: AsyncSession, slug: str) -> VendorPublicDetailOut:
+    cleaned = slug.strip().lower()
+    vendor = (await db.execute(select(Vendor).where(Vendor.slug == cleaned))).scalar_one_or_none()
+    if vendor is None:
+        raise NotFoundError(message="Không tìm thấy quán đối tác", code="VENDOR_NOT_FOUND")
+
+    compliance = await db.get(VendorCompliance, vendor.id)
+    products = (
+        (
+            await db.execute(
+                select(Product)
+                .where(Product.vendor_id == vendor.id, Product.is_active.is_(True))
+                .order_by(Product.sold_today.desc(), Product.base_price)
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    return VendorPublicDetailOut(
+        vendor=VendorOut.model_validate(vendor),
+        food_safety_status=ComplianceStatus(
+            compliance.food_safety_status if compliance else ComplianceStatus.PENDING.value
+        ),
+        is_verified_partner=bool(compliance and compliance.is_eligible),
+        products=[ProductOut.model_validate(p).model_dump(mode="json") for p in products],
+    )
 
 
 async def create_vendor(db: AsyncSession, payload: VendorCreate, admin: CurrentUser) -> VendorOut:
@@ -91,10 +138,15 @@ async def create_vendor(db: AsyncSession, payload: VendorCreate, admin: CurrentU
     if await db.get(DeliveryZone, payload.zone_id) is None:
         raise NotFoundError(message="Không tìm thấy vùng giao hàng", code="ZONE_NOT_FOUND")
 
+    resolved_slug = await _ensure_unique_vendor_slug(db, payload.slug or payload.name)
+
     vendor = Vendor(
         owner_user_id=payload.owner_user_id,
         name=payload.name.strip(),
         short_name=payload.short_name.strip(),
+        slug=resolved_slug,
+        cover_image_url=payload.cover_image_url,
+        story=payload.story,
         vendor_type=payload.vendor_type.value,
         zone_id=payload.zone_id,
         confirmation_mode=payload.confirmation_mode.value,

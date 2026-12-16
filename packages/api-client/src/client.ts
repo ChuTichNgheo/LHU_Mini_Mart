@@ -12,18 +12,30 @@ import type {
   Category,
   ContactMessageRequest,
   CreateOrderRequest,
+  CreateReviewRequest,
   DeliverySlot,
   DeliveryZone,
   GoogleOAuthLoginRequest,
+  OpsTelemetry,
   Order,
+  OrderVietQr,
   PasswordLoginRequest,
   PickupStation,
   PickupTicket,
   Product,
+  ProductDetail,
+  ProductReview,
+  ProductReviewSummary,
   ProductSourceType,
   Promotion,
+  SiteSetting,
+  TelegramTestResult,
+  UploadedMedia,
   UserProfile,
   Vendor,
+  VendorOrder,
+  VendorPublicDetail,
+  WebhookLog,
 } from "@lhu-mini-mart/shared-types";
 
 export interface ApiSuccessEnvelope<T> {
@@ -275,6 +287,237 @@ export class LhuMiniMartApiClient {
       method: "POST",
       body: JSON.stringify(payload),
     });
+  }
+
+  // --- Wave 1 Commercial SEO, VietQR, Reviews, Media & Ops ---
+  getProductBySlug(slug: string): Promise<ProductDetail> {
+    return this.request<ProductDetail>(
+      `/api/v1/catalog/products/by-slug/${encodeURIComponent(slug)}`,
+      { method: "GET" }
+    );
+  }
+
+  getVendorBySlug(slug: string): Promise<VendorPublicDetail> {
+    return this.request<VendorPublicDetail>(
+      `/api/v1/vendors/by-slug/${encodeURIComponent(slug)}`,
+      { method: "GET" }
+    );
+  }
+
+  getOrderVietQr(orderId: string): Promise<OrderVietQr> {
+    return this.request<OrderVietQr>(
+      `/api/v1/payments/orders/${encodeURIComponent(orderId)}/vietqr`,
+      { method: "GET" }
+    );
+  }
+
+  getOrderPaymentStreamUrl(orderId: string): string {
+    return `${this.baseUrl}/api/v1/payments/orders/${encodeURIComponent(orderId)}/stream`;
+  }
+
+  getAccessTokenValue(): string | null {
+    return this.getAccessToken?.() ?? null;
+  }
+
+  getOrderPickupTicket(orderId: string): Promise<PickupTicket> {
+    return this.request<PickupTicket>(
+      `/api/v1/deliveries/orders/${encodeURIComponent(orderId)}/ticket`,
+      { method: "GET" }
+    );
+  }
+
+  getOpsStreamUrl(): string {
+    return `${this.baseUrl}/api/v1/ops/stream`;
+  }
+
+  listProductReviews(productId: string, limit = 30): Promise<ProductReviewSummary> {
+    return this.request<ProductReviewSummary>(
+      `/api/v1/reviews/products/${encodeURIComponent(productId)}`,
+      { method: "GET", query: { limit } }
+    );
+  }
+
+  createReview(payload: CreateReviewRequest): Promise<ProductReview> {
+    return this.request<ProductReview>("/api/v1/reviews", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  getPublicFlags(): Promise<Record<string, unknown>> {
+    return this.request<Record<string, unknown>>("/api/v1/ops/public-flags", { method: "GET" });
+  }
+
+  getOpsTelemetry(): Promise<OpsTelemetry> {
+    return this.request<OpsTelemetry>("/api/v1/ops/telemetry", { method: "GET" });
+  }
+
+  listSiteSettings(): Promise<SiteSetting[]> {
+    return this.request<SiteSetting[]>("/api/v1/ops/settings", { method: "GET" });
+  }
+
+  upsertSiteSetting(
+    key: string,
+    payload: { value_json: unknown; category?: string; description?: string; is_public?: boolean }
+  ): Promise<SiteSetting> {
+    return this.request<SiteSetting>(`/api/v1/ops/settings/${encodeURIComponent(key)}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  listWebhookLogs(limit = 50): Promise<WebhookLog[]> {
+    return this.request<WebhookLog[]>("/api/v1/ops/webhooks", { method: "GET", query: { limit } });
+  }
+
+  replayWebhookLog(logId: string): Promise<{ processed: boolean; already_processed: boolean; message: string }> {
+    return this.request(`/api/v1/ops/webhooks/${encodeURIComponent(logId)}/replay`, {
+      method: "POST",
+    });
+  }
+
+  testTelegramAlert(): Promise<TelegramTestResult> {
+    return this.request<TelegramTestResult>("/api/v1/ops/telegram/test", { method: "POST" });
+  }
+
+  // --- Wave 1.5 Student Shops Marketplace ---
+  applyStudentShop(payload: {
+    name: string;
+    short_name: string;
+    student_faculty: string;
+    story: string;
+    student_card_photo_url?: string;
+    cover_image_url?: string;
+    zone_id: string;
+    supported_fulfillment?: Array<"STATION_BATCH" | "CAMPUS_MEETUP">;
+  }): Promise<Vendor> {
+    return this.request<Vendor>("/api/v1/student-shops/apply", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  getMyStudentShop(): Promise<{
+    shop: Vendor | null;
+    products: Product[];
+    pending_product_count: number;
+    approved_product_count: number;
+  }> {
+    return this.request("/api/v1/student-shops/me", { method: "GET" });
+  }
+
+  listMyStudentShopOrders(): Promise<VendorOrder[]> {
+    return this.request<VendorOrder[]>("/api/v1/student-shops/me/orders", { method: "GET" });
+  }
+
+  confirmVendorOrder(vendorOrderId: string): Promise<VendorOrder> {
+    return this.request<VendorOrder>(
+      `/api/v1/orders/vendor-orders/${encodeURIComponent(vendorOrderId)}/confirm`,
+      { method: "POST" }
+    );
+  }
+
+  markVendorOrderReady(vendorOrderId: string): Promise<VendorOrder> {
+    return this.request<VendorOrder>(
+      `/api/v1/orders/vendor-orders/${encodeURIComponent(vendorOrderId)}/ready`,
+      { method: "POST" }
+    );
+  }
+
+  submitStudentProduct(payload: {
+    category_id: string;
+    name: string;
+    description?: string;
+    base_price: number;
+    origin_type: "STANDARD" | "HANDMADE" | "HOMEMADE_FOOD" | "RESELL_IMPORT" | "SECONDHAND";
+    stock_qty_simple?: number;
+    image_url?: string;
+    gallery_urls?: string[];
+    quick_notes?: string[];
+    tags?: string[];
+  }): Promise<Product> {
+    return this.request<Product>("/api/v1/student-shops/products", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  listPendingStudentShops(): Promise<Vendor[]> {
+    return this.request<Vendor[]>("/api/v1/student-shops/admin/pending-shops", { method: "GET" });
+  }
+
+  reviewStudentShop(
+    vendorId: string,
+    payload: {
+      approval_status: "PENDING_REVIEW" | "APPROVED" | "REJECTED";
+      approval_note?: string;
+      commission_rate?: number;
+    }
+  ): Promise<Vendor> {
+    return this.request<Vendor>(
+      `/api/v1/student-shops/admin/shops/${encodeURIComponent(vendorId)}/review`,
+      { method: "PATCH", body: JSON.stringify(payload) }
+    );
+  }
+
+  listPendingStudentProducts(): Promise<Product[]> {
+    return this.request<Product[]>("/api/v1/student-shops/admin/pending-products", {
+      method: "GET",
+    });
+  }
+
+  moderateStudentProduct(
+    productId: string,
+    payload: {
+      moderation_status: "PENDING_REVIEW" | "APPROVED" | "REJECTED";
+      moderation_note?: string;
+    }
+  ): Promise<Product> {
+    return this.request<Product>(
+      `/api/v1/student-shops/admin/products/${encodeURIComponent(productId)}/moderate`,
+      { method: "PATCH", body: JSON.stringify(payload) }
+    );
+  }
+
+  markMeetupHandover(vendorOrderId: string): Promise<unknown> {
+    return this.request(
+      `/api/v1/orders/vendor-orders/${encodeURIComponent(vendorOrderId)}/meetup-handover`,
+      { method: "POST" }
+    );
+  }
+
+  confirmMeetupReceived(vendorOrderId: string): Promise<unknown> {
+    return this.request(
+      `/api/v1/orders/vendor-orders/${encodeURIComponent(vendorOrderId)}/meetup-confirm`,
+      { method: "POST" }
+    );
+  }
+
+  async uploadMedia(
+    file: Blob,
+    filename: string,
+    folder: "products" | "vendors" | "blog" | "reviews" | "fallback" = "products"
+  ): Promise<UploadedMedia> {
+    const form = new FormData();
+    form.append("file", file, filename);
+    const url = new URL(`${this.baseUrl}/api/v1/media/upload`);
+    url.searchParams.set("folder", folder);
+    const headers = new Headers({ Accept: "application/json" });
+    const token = this.getAccessToken?.();
+    if (token) headers.set("Authorization", `Bearer ${token}`);
+    const response = await this.fetchImpl(url.toString(), {
+      method: "POST",
+      headers,
+      body: form,
+    });
+    const json = (await response.json()) as { data: UploadedMedia; code?: string; message?: string };
+    if (!response.ok) {
+      throw new ApiClientError(response.status, {
+        code: json.code ?? "UPLOAD_FAILED",
+        message: json.message ?? "Tải ảnh thất bại",
+      });
+    }
+    return json.data;
   }
 }
 

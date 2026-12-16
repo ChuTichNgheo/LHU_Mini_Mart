@@ -21,9 +21,11 @@ import app.modules.catalog.models  # noqa: F401
 import app.modules.deliveries.models  # noqa: F401
 import app.modules.inventory.models  # noqa: F401
 import app.modules.notifications.models  # noqa: F401
+import app.modules.ops.models  # noqa: F401
 import app.modules.orders.models  # noqa: F401
 import app.modules.payments.models  # noqa: F401
 import app.modules.promotions.models  # noqa: F401
+import app.modules.reviews.models  # noqa: F401
 import app.modules.vendors.models  # noqa: F401
 from app.core.config import get_settings
 from app.core.database import Base

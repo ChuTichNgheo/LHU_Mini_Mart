@@ -6,17 +6,27 @@ import secrets
 import uuid
 from collections import defaultdict
 from datetime import UTC, datetime
+from urllib.parse import urlencode
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_audit_log
 from app.core.config import get_settings
-from app.core.errors import BadRequestError, ConflictError, NotFoundError, UnauthorizedError
-from app.core.rbac import CurrentUser
+from app.core.errors import (
+    BadRequestError,
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+    UnauthorizedError,
+)
+from app.core.events import OPS_LIVE_CHANNEL, event_bus, payment_order_channel
+from app.core.rbac import CurrentUser, UserRole
+from app.core.telegram import send_telegram_alert
 from app.modules.allocation.models import DeliverySlot
 from app.modules.catalog.models import Product, ProductSourceType
 from app.modules.inventory.models import InventoryItem, SlotItemCap
+from app.modules.ops.models import WebhookLog, WebhookProcessStatus
 from app.modules.orders.models import (
     Order,
     OrderItem,
@@ -34,6 +44,7 @@ from app.modules.payments.models import (
 )
 from app.modules.payments.schemas import (
     CreateSettlementBatchRequest,
+    OrderVietQrOut,
     PaymentOut,
     PayVendorSettlementRequest,
     SepayWebhookPayload,
@@ -92,19 +103,123 @@ async def _commit_order_holds(db: AsyncSession, order: Order) -> None:
                     sold_portions=SlotItemCap.sold_portions + item.qty,
                 )
             )
+        await db.execute(
+            update(Product)
+            .where(Product.id == product.id)
+            .values(sold_today=Product.sold_today + item.qty)
+        )
+
+
+def _redact_headers(headers: dict[str, str] | None) -> dict[str, str]:
+    if not headers:
+        return {}
+    redacted: dict[str, str] = {}
+    for k, v in headers.items():
+        lk = k.lower()
+        if any(secret_key in lk for secret_key in ("secret", "authorization", "cookie", "token")):
+            redacted[k] = "***REDACTED***"
+        else:
+            redacted[k] = v[:160]
+    return redacted
+
+
+async def get_order_vietqr(
+    db: AsyncSession, order_id: uuid.UUID, actor: CurrentUser
+) -> OrderVietQrOut:
+    """Sinh thông tin & ảnh VietQR động chuẩn Napas kèm đếm ngược giữ suất 10 phút."""
+    order = await db.get(Order, order_id)
+    if order is None:
+        raise NotFoundError(message="Không tìm thấy đơn hàng", code="ORDER_NOT_FOUND")
+    if actor.role != UserRole.ADMIN and order.customer_id != actor.id:
+        raise ForbiddenError(message="Bạn không có quyền xem mã QR đơn này", code="ORDER_FORBIDDEN")
+
+    payment = (
+        await db.execute(
+            select(Payment).where(Payment.order_id == order.id).order_by(Payment.created_at.desc())
+        )
+    ).scalar_one_or_none()
+    if payment is None:
+        raise NotFoundError(message="Không tìm thấy giao dịch thanh toán", code="PAYMENT_NOT_FOUND")
+
+    cfg = get_settings()
+    bank_code = cfg.VIETQR_BANK_CODE.strip().upper() or "MB"
+    bank_bin = cfg.VIETQR_BANK_BIN.strip() or "970422"
+    account_no = cfg.VIETQR_ACCOUNT_NO.strip() or "0900000000"
+    account_name = cfg.VIETQR_ACCOUNT_NAME.strip() or "LHU MINI MART"
+
+    qs = urlencode(
+        {
+            "amount": payment.amount,
+            "addInfo": payment.transfer_content,
+            "accountName": account_name,
+        }
+    )
+    qr_image_url = f"https://img.vietqr.io/image/{bank_code}-{account_no}-compact2.png?{qs}"
+    deeplink_url = f"https://dl.vietqr.io/pay?app=mb&ba={account_no}@{bank_bin}&am={payment.amount}&tn={payment.transfer_content}"
+
+    remaining = 0
+    if order.payment_expires_at is not None and order.payment_status == PaymentStatus.PENDING.value:
+        exp = (
+            order.payment_expires_at
+            if order.payment_expires_at.tzinfo is not None
+            else order.payment_expires_at.replace(tzinfo=UTC)
+        )
+        remaining = max(0, int((exp - datetime.now(UTC)).total_seconds()))
+
+    return OrderVietQrOut(
+        order_id=order.id,
+        short_code=order.short_code,
+        payment_id=payment.id,
+        bank_bin=bank_bin,
+        bank_code=bank_code,
+        account_no=account_no,
+        account_name=account_name,
+        amount=payment.amount,
+        transfer_content=payment.transfer_content,
+        qr_image_url=qr_image_url,
+        deeplink_url=deeplink_url,
+        payment_status=PaymentStatus(order.payment_status),
+        order_status=order.order_status,
+        expires_at=order.payment_expires_at,
+        remaining_seconds=remaining,
+    )
 
 
 async def handle_sepay_webhook(
     db: AsyncSession,
     payload: SepayWebhookPayload,
     webhook_secret_header: str | None = None,
+    *,
+    raw_headers: dict[str, str] | None = None,
+    skip_log_creation: bool = False,
 ) -> SepayWebhookResult:
-    """Xử lý Webhook VietQR/SePay với khóa idempotent theo external_tx_id (chống ghi nhận trùng)."""
+    """Xử lý Webhook VietQR/SePay với khóa idempotent + nhật ký webhook_logs + bắn SSE live."""
     cfg = get_settings()
-    if cfg.SEPAY_WEBHOOK_SECRET and (
-        not webhook_secret_header
-        or not secrets.compare_digest(webhook_secret_header.strip(), cfg.SEPAY_WEBHOOK_SECRET)
-    ):
+    sig_valid = True
+    if cfg.SEPAY_WEBHOOK_SECRET:
+        sig_valid = bool(
+            webhook_secret_header
+            and secrets.compare_digest(webhook_secret_header.strip(), cfg.SEPAY_WEBHOOK_SECRET)
+        )
+
+    log_row: WebhookLog | None = None
+    if not skip_log_creation:
+        log_row = WebhookLog(
+            provider="SEPAY",
+            external_tx_id=payload.external_tx_id.strip(),
+            headers_redacted=_redact_headers(raw_headers),
+            payload_json=payload.model_dump(mode="json"),
+            signature_valid=sig_valid,
+            process_status=WebhookProcessStatus.RECEIVED.value,
+        )
+        db.add(log_row)
+        await db.flush()
+
+    if not sig_valid:
+        if log_row is not None:
+            log_row.process_status = WebhookProcessStatus.FAILED.value
+            log_row.error_detail = "INVALID_WEBHOOK_SECRET"
+            await db.commit()
         raise UnauthorizedError(
             message="Chữ ký xác thực SePay Webhook không hợp lệ",
             code="INVALID_WEBHOOK_SECRET",
@@ -117,6 +232,9 @@ async def handle_sepay_webhook(
         )
     ).scalar_one_or_none()
     if already is not None:
+        if log_row is not None:
+            log_row.process_status = WebhookProcessStatus.DUPLICATE.value
+            await db.commit()
         return SepayWebhookResult(
             processed=True,
             already_processed=True,
@@ -147,12 +265,23 @@ async def handle_sepay_webhook(
         None,
     )
     if matched is None:
+        if log_row is not None:
+            log_row.process_status = WebhookProcessStatus.FAILED.value
+            log_row.error_detail = "PAYMENT_NOT_MATCHED"
+            await db.commit()
         raise NotFoundError(
             message="Không tìm thấy giao dịch chờ thanh toán khớp nội dung chuyển khoản",
             code="PAYMENT_NOT_MATCHED",
         )
 
     if payload.transfer_amount < matched.amount:
+        if log_row is not None:
+            log_row.process_status = WebhookProcessStatus.FAILED.value
+            log_row.error_detail = (
+                f"INSUFFICIENT_TRANSFER_AMOUNT: "
+                f"expected={matched.amount}, got={payload.transfer_amount}"
+            )
+            await db.commit()
         raise BadRequestError(
             message="Số tiền chuyển khoản nhỏ hơn tổng tiền đơn hàng",
             code="INSUFFICIENT_TRANSFER_AMOUNT",
@@ -171,6 +300,9 @@ async def handle_sepay_webhook(
         order.order_status = OrderStatus.CONFIRMED.value
 
     await _commit_order_holds(db, order)
+    if log_row is not None:
+        log_row.process_status = WebhookProcessStatus.PROCESSED.value
+
     await record_audit_log(
         db,
         actor_id=None,
@@ -185,6 +317,29 @@ async def handle_sepay_webhook(
         },
     )
     await db.commit()
+
+    # Bắn SSE realtime cho khách hàng (tự nổ confetti & mở vé B482) và Admin Command Center
+    event_payload = {
+        "order_id": str(order.id),
+        "short_code": order.short_code,
+        "payment_id": str(matched.id),
+        "payment_status": order.payment_status,
+        "order_status": order.order_status,
+        "amount": payload.transfer_amount,
+    }
+    await event_bus.publish(payment_order_channel(str(order.id)), "PAYMENT_VERIFIED", event_payload)
+    await event_bus.publish(OPS_LIVE_CHANNEL, "PAYMENT_VERIFIED", event_payload)
+
+    if cfg.APP_ENV != "test":
+        await send_telegram_alert(
+            f"VietQR đã vào tiền — Đơn #{order.short_code}",
+            (
+                f"Số tiền: <b>{payload.transfer_amount:,}đ</b> · "
+                f"TX: <code>{matched.external_tx_id}</code>"
+            ),
+            severity="SUCCESS",
+            settings=cfg,
+        )
 
     return SepayWebhookResult(
         processed=True,
@@ -293,7 +448,10 @@ async def create_settlement_batch(
         )
         for vo in v_orders:
             vendor = await db.get(Vendor, vo.vendor_id)
-            if vendor is None or vendor.vendor_type != VendorType.PARTNER.value:
+            if vendor is None or vendor.vendor_type not in (
+                VendorType.PARTNER.value,
+                VendorType.STUDENT_SHOP.value,
+            ):
                 continue
             totals[vo.vendor_id]["gross"] += vo.subtotal
             totals[vo.vendor_id]["commission"] += vo.commission_amount

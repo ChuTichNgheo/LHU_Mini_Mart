@@ -20,6 +20,7 @@ from app.modules.vendors.schemas import (
     VendorCreate,
     VendorHybridModeUpdate,
     VendorOut,
+    VendorPublicDetailOut,
     VendorStatusUpdate,
 )
 
@@ -52,6 +53,16 @@ async def create_vendor(
     db: AsyncSession = Depends(get_db),
 ) -> ApiResponse[VendorOut]:
     data = await service.create_vendor(db, payload, admin)
+    return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.get("/by-slug/{slug}", response_model=ApiResponse[VendorPublicDetailOut])
+async def get_vendor_by_slug(
+    request: Request,
+    slug: str,
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[VendorPublicDetailOut]:
+    data = await service.get_vendor_by_slug(db, slug)
     return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
 
 

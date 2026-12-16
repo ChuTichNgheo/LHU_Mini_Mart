@@ -7,7 +7,7 @@ import uuid
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.modules.catalog.models import ProductSourceType
+from app.modules.catalog.models import ProductOriginType, ProductSourceType
 
 _SLUG_RE = re.compile(r"^[a-z0-9-]+$")
 
@@ -18,8 +18,12 @@ def _validate_safe_url(value: str | None) -> str | None:
     cleaned = value.strip()
     if not cleaned:
         return None
-    if not (cleaned.startswith("https://") or cleaned.startswith("http://")):
-        raise ValueError("image_url chỉ chấp nhận giao thức http:// hoặc https://")
+    if not (
+        cleaned.startswith("https://")
+        or cleaned.startswith("http://")
+        or cleaned.startswith("/")
+    ):
+        raise ValueError("image_url chỉ chấp nhận giao thức http://, https:// hoặc đường dẫn /")
     return cleaned
 
 
@@ -57,11 +61,17 @@ class ProductCreate(BaseModel):
     category_id: uuid.UUID
     source_type: ProductSourceType
     sku: str | None = Field(default=None, min_length=2, max_length=48)
+    slug: str | None = Field(default=None, min_length=2, max_length=160)
     name: str = Field(..., min_length=2, max_length=140)
     description: str | None = Field(default=None, max_length=500)
     base_price: int = Field(..., ge=0, le=100_000_000)
     capacity_units: int = Field(default=1, ge=1, le=20)
     image_url: str | None = Field(default=None, max_length=500)
+    gallery_urls: list[str] = Field(default_factory=list, max_length=8)
+    seo_title: str | None = Field(default=None, max_length=160)
+    seo_description: str | None = Field(default=None, max_length=320)
+    quick_notes: list[str] = Field(default_factory=list, max_length=12)
+    tags: list[str] = Field(default_factory=list, max_length=12)
     is_active: bool = True
 
     @field_validator("image_url")
@@ -78,11 +88,17 @@ class ProductCreate(BaseModel):
 
 class ProductUpdate(BaseModel):
     category_id: uuid.UUID | None = None
+    slug: str | None = Field(default=None, min_length=2, max_length=160)
     name: str | None = Field(default=None, min_length=2, max_length=140)
     description: str | None = Field(default=None, max_length=500)
     base_price: int | None = Field(default=None, ge=0, le=100_000_000)
     capacity_units: int | None = Field(default=None, ge=1, le=20)
     image_url: str | None = Field(default=None, max_length=500)
+    gallery_urls: list[str] | None = Field(default=None, max_length=8)
+    seo_title: str | None = Field(default=None, max_length=160)
+    seo_description: str | None = Field(default=None, max_length=320)
+    quick_notes: list[str] | None = Field(default=None, max_length=12)
+    tags: list[str] | None = Field(default=None, max_length=12)
     is_active: bool | None = None
 
     @field_validator("image_url")
@@ -99,12 +115,43 @@ class ProductOut(BaseModel):
     category_id: uuid.UUID
     source_type: ProductSourceType
     sku: str | None
+    slug: str | None = None
     name: str
     description: str | None
     base_price: int
     capacity_units: int
     image_url: str | None
+    gallery_urls: list[str] = Field(default_factory=list)
+    seo_title: str | None = None
+    seo_description: str | None = None
+    quick_notes: list[str] = Field(default_factory=list)
+    tags: list[str] = Field(default_factory=list)
+    rating_avg: float = 0.0
+    review_count: int = 0
+    sold_today: int = 0
+    moderation_status: str = "APPROVED"
+    moderation_note: str | None = None
+    origin_type: ProductOriginType = ProductOriginType.STANDARD
+    stock_qty_simple: int | None = None
     is_active: bool
+
+
+class ProductVendorSummary(BaseModel):
+    id: uuid.UUID
+    slug: str | None
+    name: str
+    short_name: str
+    vendor_type: str
+    vendor_status: str
+    cover_image_url: str | None = None
+    story: str | None = None
+
+
+class ProductDetailOut(BaseModel):
+    product: ProductOut
+    category: CategoryOut
+    vendor: ProductVendorSummary
+    related_products: list[ProductOut]
 
 
 class SeedCategoriesResult(BaseModel):

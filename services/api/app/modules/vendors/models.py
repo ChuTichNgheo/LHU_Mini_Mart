@@ -6,7 +6,7 @@ import uuid
 from datetime import UTC, datetime
 from enum import StrEnum
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Uuid, func
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base, TimestampMixin, UUIDPrimaryKeyMixin
@@ -15,6 +15,22 @@ from app.core.database import Base, TimestampMixin, UUIDPrimaryKeyMixin
 class VendorType(StrEnum):
     PARTNER = "PARTNER"
     LHU_INTERNAL = "LHU_INTERNAL"
+    STUDENT_SHOP = "STUDENT_SHOP"
+
+
+class ApprovalStatus(StrEnum):
+    """Trạng thái duyệt hồ sơ mở Shop Sinh viên & kiểm duyệt sản phẩm."""
+
+    PENDING_REVIEW = "PENDING_REVIEW"
+    APPROVED = "APPROVED"
+    REJECTED = "REJECTED"
+
+
+class FulfillmentMode(StrEnum):
+    """Hình thức giao nhận: qua Trạm Ngăn A–F (3k ship) hoặc Tự giao trong sân trường (0đ ship)."""
+
+    STATION_BATCH = "STATION_BATCH"
+    CAMPUS_MEETUP = "CAMPUS_MEETUP"
 
 
 class VendorConfirmationMode(StrEnum):
@@ -53,6 +69,9 @@ class Vendor(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     short_name: Mapped[str] = mapped_column(String(32), nullable=False)
+    slug: Mapped[str | None] = mapped_column(String(140), unique=True, index=True, nullable=True)
+    cover_image_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    story: Mapped[str | None] = mapped_column(String(600), nullable=True)
     vendor_type: Mapped[str] = mapped_column(
         String(20), default=VendorType.PARTNER.value, nullable=False
     )
@@ -72,6 +91,16 @@ class Vendor(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     current_commission_rate: Mapped[float] = mapped_column(Float, default=0.05, nullable=False)
     map_x: Mapped[float] = mapped_column(Float, nullable=False)
     map_y: Mapped[float] = mapped_column(Float, nullable=False)
+    # Trường mở rộng cho Shop Sinh viên LHU (STUDENT_SHOP) & kiểm duyệt hồ sơ
+    student_faculty: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    student_card_photo_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    approval_status: Mapped[str] = mapped_column(
+        String(20), default=ApprovalStatus.APPROVED.value, server_default="APPROVED", nullable=False
+    )
+    approval_note: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    supported_fulfillment: Mapped[list[str]] = mapped_column(
+        JSON, default=lambda: [FulfillmentMode.STATION_BATCH.value], nullable=False
+    )
 
 
 class VendorCompliance(TimestampMixin, Base):

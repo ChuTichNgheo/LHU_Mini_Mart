@@ -19,6 +19,9 @@ dependencies = [
     "redis>=5.2.0,<6.0.0",
     "pwdlib[argon2]>=0.2.1,<1.0.0",
     "PyJWT>=2.10.0,<3.0.0",
+    "httpx>=0.28.0,<1.0.0",
+    "pillow>=11.0.0,<13.0.0",
+    "python-multipart>=0.0.20,<1.0.0",
 ]
 
 [project.optional-dependencies]

@@ -1,0 +1,183 @@
+# ==============================================================================
+# LHU Mini Mart — Production Docker Compose (100% Mã nguồn mở)
+# Chạy trọn bộ: PostgreSQL 16 + Redis 7 + FastAPI + Next.js PWA + Management + Caddy HTTPS
+#
+# Cách chạy trên VPS:
+#   cp deploy/.env.production.example deploy/.env.production
+#   # Điền secret thật vào deploy/.env.production (file này đã bị .gitignore chặn)
+#   docker compose --env-file deploy/.env.production up -d --build
+# ==============================================================================
+
+name: lhu-mini-mart
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-lhu_mini_mart}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Can dat POSTGRES_PASSWORD trong .env.production}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-lhu_mini_mart}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - internal
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --maxmemory
+      - "128mb"
+      - --maxmemory-policy
+      - "allkeys-lru"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - internal
+
+  api:
+    build:
+      context: ./services/api
+      dockerfile: ../../deploy/docker/api.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      APP_MODE: ${APP_MODE:-SANDBOX}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-lhu_mini_mart}
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET: ${JWT_SECRET:?Can dat JWT_SECRET >= 32 ky tu}
+      JWT_ALGORITHM: HS256
+      JWT_ACCESS_TOKEN_EXPIRE_MINUTES: ${JWT_ACCESS_TOKEN_EXPIRE_MINUTES:-60}
+      CORS_ORIGINS: https://${DOMAIN_ROOT:-lhuminimart.id.vn},https://quanly.${DOMAIN_ROOT:-lhuminimart.id.vn}
+      TRUST_PROXY_HEADERS: "true"
+      RATE_LIMIT_DEFAULT_PER_MIN: ${RATE_LIMIT_DEFAULT_PER_MIN:-120}
+      RATE_LIMIT_AUTH_PER_MIN: ${RATE_LIMIT_AUTH_PER_MIN:-10}
+      CAPTCHA_PROVIDER: ${CAPTCHA_PROVIDER:-self_hosted}
+      CAPTCHA_REQUIRED_AFTER_FAILURES: ${CAPTCHA_REQUIRED_AFTER_FAILURES:-3}
+      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      SEPAY_API_KEY: ${SEPAY_API_KEY:-}
+      SEPAY_WEBHOOK_SECRET: ${SEPAY_WEBHOOK_SECRET:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - internal
+
+  customer:
+    build:
+      context: .
+      dockerfile: deploy/docker/customer.Dockerfile
+      args:
+        NEXT_PUBLIC_SITE_URL: https://${DOMAIN_ROOT:-lhuminimart.id.vn}
+        NEXT_PUBLIC_API_BASE_URL: https://api.${DOMAIN_ROOT:-lhuminimart.id.vn}
+        NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+        NEXT_PUBLIC_GA_ID: ${NEXT_PUBLIC_GA_ID:-}
+        NEXT_PUBLIC_GSC_VERIFICATION: ${NEXT_PUBLIC_GSC_VERIFICATION:-}
+        NEXT_PUBLIC_ZALO_URL: ${NEXT_PUBLIC_ZALO_URL:-https://zalo.me}
+        NEXT_PUBLIC_FB_URL: ${NEXT_PUBLIC_FB_URL:-https://m.me}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      HOSTNAME: "0.0.0.0"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/robots.txt').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - internal
+
+  management:
+    build:
+      context: .
+      dockerfile: deploy/docker/management.Dockerfile
+      args:
+        VITE_API_BASE_URL: https://api.${DOMAIN_ROOT:-lhuminimart.id.vn}
+        VITE_APP_MODE: ${APP_MODE:-SANDBOX}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:80/ || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+    networks:
+      - internal
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      customer:
+        condition: service_healthy
+      management:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    environment:
+      DOMAIN_ROOT: ${DOMAIN_ROOT:-lhuminimart.id.vn}
+      ACME_EMAIL: ${ACME_EMAIL:-admin@lhuminimart.id.vn}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - internal
+
+volumes:
+  postgres_data:
+  redis_data:
+  caddy_data:
+  caddy_config:
+
+networks:
+  internal:
+    driver: bridge

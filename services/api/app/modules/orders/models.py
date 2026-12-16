@@ -15,6 +15,7 @@ from app.core.database import Base, TimestampMixin, UUIDPrimaryKeyMixin
 class DeliveryMode(StrEnum):
     BATCH = "BATCH"
     EXPRESS = "EXPRESS"
+    CAMPUS_MEETUP = "CAMPUS_MEETUP"
 
 
 class PaymentMethod(StrEnum):
@@ -111,6 +112,10 @@ class Order(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     order_status: Mapped[str] = mapped_column(
         String(24), default=OrderStatus.PENDING_PAYMENT.value, nullable=False
     )
+    payment_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+    customer_phone_snapshot: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
 
 class VendorOrder(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -144,6 +149,15 @@ class VendorOrder(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     prep_status: Mapped[str] = mapped_column(
         String(20), default=VendorPrepStatus.PENDING.value, nullable=False
+    )
+    fulfillment_mode: Mapped[str] = mapped_column(
+        String(24), default="STATION_BATCH", server_default="STATION_BATCH", nullable=False
+    )
+    seller_handed_over_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    buyer_confirmed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )
 
 

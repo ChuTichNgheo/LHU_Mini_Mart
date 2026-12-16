@@ -87,6 +87,34 @@ async def ready_vendor_order(
 
 
 @router.post(
+    "/vendor-orders/{vendor_order_id}/meetup-handover",
+    response_model=ApiResponse[VendorOrderOut],
+)
+async def meetup_handover(
+    request: Request,
+    vendor_order_id: uuid.UUID,
+    actor: CurrentUser = Depends(require_roles(UserRole.VENDOR, UserRole.ADMIN)),
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[VendorOrderOut]:
+    data = await service.mark_meetup_handover(db, vendor_order_id, actor)
+    return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.post(
+    "/vendor-orders/{vendor_order_id}/meetup-confirm",
+    response_model=ApiResponse[VendorOrderOut],
+)
+async def meetup_confirm(
+    request: Request,
+    vendor_order_id: uuid.UUID,
+    actor: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[VendorOrderOut]:
+    data = await service.confirm_meetup_received(db, vendor_order_id, actor)
+    return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.post(
     "/order-items/{order_item_id}/shortage",
     response_model=ApiResponse[OrderItemOut],
 )

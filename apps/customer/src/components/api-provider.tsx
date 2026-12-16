@@ -1,0 +1,59 @@
+"use client";
+
+import { createLhuApiClient, type LhuMiniMartApiClient } from "@lhu-mini-mart/api-client";
+import { createContext, useContext, useMemo, type ReactNode } from "react";
+
+const TOKEN_STORAGE_KEY = "lhu_customer_access_token";
+
+export function readStoredAccessToken(): string | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+  try {
+    return window.localStorage.getItem(TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function writeStoredAccessToken(token: string | null): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  try {
+    if (token) {
+      window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
+    } else {
+      window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // Bỏ qua lỗi storage ở chế độ riêng tư hạn chế
+  }
+}
+
+export function getApiBaseUrl(): string {
+  return process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
+}
+
+const ApiClientContext = createContext<LhuMiniMartApiClient | null>(null);
+
+export function ApiClientProvider({ children }: { children: ReactNode }) {
+  const client = useMemo(
+    () =>
+      createLhuApiClient({
+        baseUrl: getApiBaseUrl(),
+        getAccessToken: readStoredAccessToken,
+      }),
+    []
+  );
+
+  return <ApiClientContext.Provider value={client}>{children}</ApiClientContext.Provider>;
+}
+
+export function useApiClient(): LhuMiniMartApiClient {
+  const ctx = useContext(ApiClientContext);
+  if (!ctx) {
+    throw new Error("useApiClient must be used inside ApiClientProvider");
+  }
+  return ctx;
+}

@@ -1,0 +1,70 @@
+# ==============================================================================
+# LHU Mini Mart — Caddyfile (Auto HTTPS Let's Encrypt cho tên miền .id.vn)
+# Hỗ trợ:
+#   - https://{$DOMAIN_ROOT}          -> Customer PWA (Next.js Standalone)
+#   - https://quanly.{$DOMAIN_ROOT}   -> Management Portal (Quán / Shipper / Admin)
+#   - https://api.{$DOMAIN_ROOT}      -> FastAPI Backend
+# ==============================================================================
+
+{
+	email {$ACME_EMAIL}
+}
+
+# Chuyển hướng www -> root domain (chuẩn SEO tránh trùng lặp nội dung)
+www.{$DOMAIN_ROOT} {
+	redir https://{$DOMAIN_ROOT}{uri} permanent
+}
+
+# 1. Giao diện Khách hàng (PWA & Blog SEO)
+{$DOMAIN_ROOT} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	# Cache mạnh tài nguyên tĩnh Next.js để tối ưu PageSpeed Mobile >= 80
+	@next_static path /_next/static/* /icon.svg /manifest.json
+	header @next_static Cache-Control "public, max-age=31536000, immutable"
+
+	reverse_proxy customer:3000 {
+		header_up X-Forwarded-Proto {scheme}
+		header_up X-Forwarded-For {remote_host}
+	}
+}
+
+# 2. Cổng Quản lý, Quán đối tác & Shipper
+quanly.{$DOMAIN_ROOT} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	reverse_proxy management:80
+}
+
+# 3. Backend FastAPI
+api.{$DOMAIN_ROOT} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		-Server
+	}
+
+	reverse_proxy api:8000 {
+		header_up X-Forwarded-Proto {scheme}
+		header_up X-Forwarded-For {remote_host}
+	}
+}

@@ -10,24 +10,28 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.audit import record_audit_log
 from app.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from app.core.rbac import CurrentUser, UserRole
+from app.core.slug import slugify_vi
 from app.modules.catalog.models import BudgetFilterTier, Category, Product, ProductSourceType
 from app.modules.catalog.schemas import (
     CategoryCreate,
     CategoryOut,
     ProductCreate,
+    ProductDetailOut,
     ProductOut,
     ProductUpdate,
+    ProductVendorSummary,
     SeedCategoriesResult,
 )
 from app.modules.vendors.models import Vendor, VendorType
 
-# 4 ngành cốt lõi + 1 danh mục tiện ích sinh viên mở (Phiên 5 Co-Design)
+# 4 ngành cốt lõi + Tiện ích + Góc Sinh Viên LHU (Marketplace)
 _DEFAULT_CATEGORIES: tuple[tuple[str, str, str, str, int, bool], ...] = (
     ("food", "Đồ ăn Quán LHU", "amber", "utensils", 1, True),
     ("drinks", "Nước uống", "sky", "cup-soda", 2, True),
     ("snacks", "Đồ ăn vặt", "rose", "cookie", 3, True),
     ("stationery", "Đồ dùng học tập", "indigo", "pencil-ruler", 4, True),
     ("utilities", "Tiện ích sinh viên", "emerald", "umbrella", 5, False),
+    ("student-market", "Góc Sinh Viên LHU", "orange", "sparkles", 6, True),
 )
 
 
@@ -130,7 +134,14 @@ async def list_products(
 ) -> list[ProductOut]:
     stmt = select(Product).order_by(Product.base_price, Product.name)
     if only_active:
-        stmt = stmt.where(Product.is_active.is_(True))
+        stmt = (
+            stmt.join(Vendor, Vendor.id == Product.vendor_id)
+            .where(
+                Product.is_active.is_(True),
+                Product.moderation_status == "APPROVED",
+                Vendor.approval_status == "APPROVED",
+            )
+        )
     if source_type is not None:
         stmt = stmt.where(Product.source_type == source_type.value)
     if vendor_id is not None:
@@ -152,11 +163,74 @@ async def list_products(
     return [ProductOut.model_validate(r) for r in rows]
 
 
+async def _ensure_unique_product_slug(
+    db: AsyncSession, raw_base: str, *, exclude_id: uuid.UUID | None = None
+) -> str:
+    base = slugify_vi(raw_base, max_length=140)
+    candidate = base
+    suffix = 2
+    while True:
+        stmt = select(Product.id).where(Product.slug == candidate)
+        if exclude_id is not None:
+            stmt = stmt.where(Product.id != exclude_id)
+        exists = (await db.execute(stmt)).scalar_one_or_none()
+        if exists is None:
+            return candidate
+        candidate = f"{base}-{suffix}"
+        suffix += 1
+
+
 async def get_product(db: AsyncSession, product_id: uuid.UUID) -> ProductOut:
     product = await db.get(Product, product_id)
     if product is None:
         raise NotFoundError(message="Không tìm thấy sản phẩm", code="PRODUCT_NOT_FOUND")
     return ProductOut.model_validate(product)
+
+
+async def get_product_by_slug(db: AsyncSession, slug: str) -> ProductDetailOut:
+    cleaned = slug.strip().lower()
+    product = (
+        await db.execute(select(Product).where(Product.slug == cleaned))
+    ).scalar_one_or_none()
+    if product is None:
+        raise NotFoundError(message="Không tìm thấy sản phẩm theo slug", code="PRODUCT_NOT_FOUND")
+
+    category = await db.get(Category, product.category_id)
+    vendor = await db.get(Vendor, product.vendor_id)
+    assert category is not None and vendor is not None
+
+    related_rows = (
+        (
+            await db.execute(
+                select(Product)
+                .where(
+                    Product.category_id == product.category_id,
+                    Product.id != product.id,
+                    Product.is_active.is_(True),
+                )
+                .order_by(Product.sold_today.desc(), Product.rating_avg.desc())
+                .limit(4)
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    return ProductDetailOut(
+        product=ProductOut.model_validate(product),
+        category=CategoryOut.model_validate(category),
+        vendor=ProductVendorSummary(
+            id=vendor.id,
+            slug=vendor.slug,
+            name=vendor.name,
+            short_name=vendor.short_name,
+            vendor_type=vendor.vendor_type,
+            vendor_status=vendor.vendor_status,
+            cover_image_url=vendor.cover_image_url,
+            story=vendor.story,
+        ),
+        related_products=[ProductOut.model_validate(r) for r in related_rows],
+    )
 
 
 async def create_product(
@@ -187,6 +261,14 @@ async def create_product(
             message="Sản phẩm PARTNER_FOOD chỉ được tạo dưới nhà bán loại PARTNER",
             code="SOURCE_VENDOR_MISMATCH",
         )
+    if (
+        payload.source_type == ProductSourceType.STUDENT_SHOP
+        and vendor.vendor_type != VendorType.STUDENT_SHOP.value
+    ):
+        raise BadRequestError(
+            message="Sản phẩm STUDENT_SHOP chỉ được tạo dưới Shop Sinh viên (STUDENT_SHOP)",
+            code="SOURCE_VENDOR_MISMATCH",
+        )
 
     if payload.sku:
         dup_sku = await db.execute(select(Product).where(Product.sku == payload.sku.strip()))
@@ -196,16 +278,24 @@ async def create_product(
                 code="SKU_EXISTS",
             )
 
+    resolved_slug = await _ensure_unique_product_slug(db, payload.slug or payload.name)
+
     product = Product(
         vendor_id=payload.vendor_id,
         category_id=payload.category_id,
         source_type=payload.source_type.value,
         sku=payload.sku.strip() if payload.sku else None,
+        slug=resolved_slug,
         name=payload.name.strip(),
         description=payload.description,
         base_price=payload.base_price,
         capacity_units=payload.capacity_units,
         image_url=payload.image_url,
+        gallery_urls=payload.gallery_urls,
+        seo_title=payload.seo_title,
+        seo_description=payload.seo_description,
+        quick_notes=payload.quick_notes,
+        tags=payload.tags,
         is_active=payload.is_active,
     )
     db.add(product)
@@ -239,6 +329,10 @@ async def update_product(
     _check_product_owner_or_admin(vendor, actor)
 
     updates = payload.model_dump(exclude_unset=True)
+    if "slug" in updates and updates["slug"]:
+        updates["slug"] = await _ensure_unique_product_slug(
+            db, updates["slug"], exclude_id=product.id
+        )
     if (
         "category_id" in updates
         and updates["category_id"] is not None

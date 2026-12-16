@@ -3,19 +3,21 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _DEFAULT_DEV_JWT_SECRET = "change-me-local-dev-only-minimum-32-characters-long"
+_API_ROOT = Path(__file__).resolve().parents[2]
 
 
 class Settings(BaseSettings):
     """Cấu hình runtime được validate chặt chẽ bởi Pydantic v2."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(_API_ROOT / ".env", _API_ROOT / ".env.local"),
         env_file_encoding="utf-8",
         case_sensitive=True,
         extra="ignore",
@@ -45,9 +47,13 @@ class Settings(BaseSettings):
     CORS_ORIGINS: str = "http://localhost:3000,http://localhost:5173"
     TRUST_PROXY_HEADERS: bool = False
 
-    # Rate Limiting
+    # Rate Limiting & Captcha (TC 8 — chống brute-force / spam)
     RATE_LIMIT_DEFAULT_PER_MIN: int = Field(default=120, ge=1, le=10000)
     RATE_LIMIT_AUTH_PER_MIN: int = Field(default=10, ge=1, le=1000)
+    CAPTCHA_PROVIDER: Literal["auto", "self_hosted", "turnstile", "disabled"] = "auto"
+    CAPTCHA_REQUIRED_AFTER_FAILURES: int = Field(default=3, ge=1, le=10)
+    CAPTCHA_CHALLENGE_TTL_SECONDS: int = Field(default=300, ge=60, le=900)
+    TURNSTILE_SECRET_KEY: str = ""
 
     # Tích hợp bên ngoài (chỉ giữ tên biến, giá trị nạp từ .env server)
     GOOGLE_CLIENT_ID: str = ""
@@ -55,6 +61,35 @@ class Settings(BaseSettings):
     SEPAY_WEBHOOK_SECRET: str = ""
     GEMINI_API_KEY: str = ""
     OLLAMA_BASE_URL: str = "http://localhost:11434"
+
+    # Media Storage Adapter (Local volume mặc định -> Cloudflare R2 khi lên Production)
+    MEDIA_STORAGE_BACKEND: Literal["local", "r2"] = "local"
+    MEDIA_LOCAL_DIR: str = "uploads"
+    MEDIA_PUBLIC_BASE_URL: str = "http://localhost:8000/media"
+    MEDIA_MAX_UPLOAD_MB: int = Field(default=10, ge=1, le=50)
+    R2_ACCOUNT_ID: str = ""
+    R2_BUCKET_NAME: str = ""
+    R2_ACCESS_KEY_ID: str = ""
+    R2_SECRET_ACCESS_KEY: str = ""
+    R2_PUBLIC_URL: str = ""
+
+    # VietQR Napas động & Giữ suất thanh toán
+    VIETQR_BANK_BIN: str = "970422"
+    VIETQR_BANK_CODE: str = "MB"
+    VIETQR_ACCOUNT_NO: str = ""
+    VIETQR_ACCOUNT_NAME: str = "LHU MINI MART"
+    VIETQR_PAYMENT_TIMEOUT_MINUTES: int = Field(default=10, ge=2, le=60)
+
+    # Cảnh báo vận hành Solo Founder (Telegram Ops Bot)
+    TELEGRAM_BOT_TOKEN: str = ""
+    TELEGRAM_CHAT_ID: str = ""
+
+    # Next.js On-Demand Revalidation SEO
+    CUSTOMER_REVALIDATE_URL: str = ""
+    REVALIDATE_SECRET: str = ""
+
+    # Background Scheduler (nhả suất 10p + cảnh báo quán trễ 5p)
+    ENABLE_BACKGROUND_SCHEDULER: bool = True
 
     @field_validator("DATABASE_URL")
     @classmethod
@@ -73,7 +108,26 @@ class Settings(BaseSettings):
                 )
             if "*" in self.cors_origin_list:
                 raise ValueError("CORS_ORIGINS không được chứa wildcard '*' trong production")
+            if self.CAPTCHA_PROVIDER == "disabled":
+                raise ValueError(
+                    "CAPTCHA_PROVIDER='disabled' không được phép sử dụng trong staging/production"
+                )
+            if self.CAPTCHA_PROVIDER == "turnstile" and not self.TURNSTILE_SECRET_KEY.strip():
+                raise ValueError(
+                    "TURNSTILE_SECRET_KEY bắt buộc khi dùng turnstile trong production"
+                )
         return self
+
+    @property
+    def effective_captcha_provider(self) -> Literal["self_hosted", "turnstile", "disabled"]:
+        """Xác định nhà cung cấp Captcha thực tế theo môi trường vận hành."""
+        if self.CAPTCHA_PROVIDER != "auto":
+            return self.CAPTCHA_PROVIDER
+        if self.APP_ENV == "test":
+            return "disabled"
+        if self.TURNSTILE_SECRET_KEY.strip():
+            return "turnstile"
+        return "self_hosted"
 
     @property
     def cors_origin_list(self) -> list[str]:

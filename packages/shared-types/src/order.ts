@@ -14,8 +14,8 @@ import {
 import { PromotionCodeSchema } from "./promotion.js";
 import { VendorConfirmationModeSchema } from "./vendor.js";
 
-/** 2 cấp độ giao hàng: BATCH (theo đợt tại trạm, đang mở) & EXPRESS (giao liền, tạm khóa MVP). */
-export const DELIVERY_MODES = ["BATCH", "EXPRESS"] as const;
+/** 3 cấp độ giao hàng: BATCH (trạm A-F), EXPRESS (giao liền) & CAMPUS_MEETUP (SV tự giao 0đ). */
+export const DELIVERY_MODES = ["BATCH", "EXPRESS", "CAMPUS_MEETUP"] as const;
 export const DeliveryModeSchema = z.enum(DELIVERY_MODES);
 export type DeliveryMode = z.infer<typeof DeliveryModeSchema>;
 
@@ -175,6 +175,9 @@ export const VendorOrderSchema = z.object({
   confirmed_by: UuidSchema.nullable(),
   confirmed_at: IsoDateTimeSchema.nullable(),
   prep_status: VendorPrepStatusSchema,
+  fulfillment_mode: z.enum(["STATION_BATCH", "CAMPUS_MEETUP"]).optional(),
+  seller_handed_over_at: IsoDateTimeSchema.nullable().optional(),
+  buyer_confirmed_at: IsoDateTimeSchema.nullable().optional(),
   paper_labels: z.array(PaperLabelSchema).min(1),
   items: z.array(OrderItemSchema).min(1),
 });
@@ -198,6 +201,10 @@ export const OrderSchema = z.object({
   payment_method: PaymentMethodSchema,
   payment_status: PaymentStatusSchema,
   order_status: OrderStatusSchema,
+  payment_id: UuidSchema.nullable().optional(),
+  transfer_content: z.string().nullable().optional(),
+  payment_expires_at: IsoDateTimeSchema.nullable().optional(),
+  customer_phone_snapshot: z.string().nullable().optional(),
   vendor_orders: z.array(VendorOrderSchema).min(1),
   created_at: IsoDateTimeSchema,
 });

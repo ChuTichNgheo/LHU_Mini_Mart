@@ -11,9 +11,23 @@ import {
  * - LHU_RETAIL: Kho bán lẻ tự nhập (bán xuyên suốt theo tồn kho SKU).
  * - PARTNER_FOOD: Đồ ăn chế biến từ quán đối tác (bán theo khung giờ & giới hạn suất đợt).
  */
-export const PRODUCT_SOURCE_TYPES = ["LHU_RETAIL", "PARTNER_FOOD"] as const;
+export const PRODUCT_SOURCE_TYPES = [
+  "LHU_RETAIL",
+  "PARTNER_FOOD",
+  "STUDENT_SHOP",
+] as const;
 export const ProductSourceTypeSchema = z.enum(PRODUCT_SOURCE_TYPES);
 export type ProductSourceType = z.infer<typeof ProductSourceTypeSchema>;
+
+export const PRODUCT_ORIGIN_TYPES = [
+  "STANDARD",
+  "HANDMADE",
+  "HOMEMADE_FOOD",
+  "RESELL_IMPORT",
+  "SECONDHAND",
+] as const;
+export const ProductOriginTypeSchema = z.enum(PRODUCT_ORIGIN_TYPES);
+export type ProductOriginType = z.infer<typeof ProductOriginTypeSchema>;
 
 /** 4 ngành hàng cốt lõi (hệ thống vẫn hỗ trợ mở rộng thêm danh mục tiện ích sinh viên). */
 export const CORE_CATEGORY_SLUGS = [
@@ -67,6 +81,7 @@ export const ProductSchema = z.object({
   category_id: UuidSchema,
   source_type: ProductSourceTypeSchema,
   sku: z.string().trim().min(2).max(48).nullable(),
+  slug: z.string().trim().min(2).max(160).nullable().optional(),
   name: z.string().trim().min(2).max(140),
   description: z.string().trim().max(500).nullable(),
   /** Giá gốc tại quán (0% tăng giá) hoặc giá bán lẻ Kho LHU. */
@@ -74,9 +89,39 @@ export const ProductSchema = z.object({
   /** Đơn vị sức chứa giỏ xe quy đổi (VD: Cơm = 2, Nước/Snack/VPP = 1). */
   capacity_units: z.number().int().min(1).max(20),
   image_url: SafeHttpUrlSchema.nullable(),
+  gallery_urls: z.array(z.string()).optional(),
+  seo_title: z.string().max(160).nullable().optional(),
+  seo_description: z.string().max(320).nullable().optional(),
+  quick_notes: z.array(z.string()).optional(),
+  tags: z.array(z.string()).optional(),
+  rating_avg: z.number().min(0).max(5).optional(),
+  review_count: z.number().int().min(0).optional(),
+  sold_today: z.number().int().min(0).optional(),
+  moderation_status: z.enum(["PENDING_REVIEW", "APPROVED", "REJECTED"]).optional(),
+  moderation_note: z.string().max(300).nullable().optional(),
+  origin_type: ProductOriginTypeSchema.optional(),
+  stock_qty_simple: z.number().int().min(0).nullable().optional(),
   is_active: z.boolean(),
 });
 export type Product = z.infer<typeof ProductSchema>;
+
+export interface ProductVendorSummary {
+  id: string;
+  slug: string | null;
+  name: string;
+  short_name: string;
+  vendor_type: string;
+  vendor_status: string;
+  cover_image_url?: string | null;
+  story?: string | null;
+}
+
+export interface ProductDetail {
+  product: Product;
+  category: Category;
+  vendor: ProductVendorSummary;
+  related_products: Product[];
+}
 
 /**
  * Giới hạn suất của quán đối tác theo từng đợt & món.

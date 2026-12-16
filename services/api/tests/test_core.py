@@ -196,4 +196,4 @@ async def test_audit_log_persistence(test_app: FastAPI) -> None:
 
 def test_production_rejects_default_jwt_secret() -> None:
     with pytest.raises(ValueError, match="JWT_SECRET"):
-        Settings(APP_ENV="production")
+        Settings(APP_ENV="production", _env_file=None)

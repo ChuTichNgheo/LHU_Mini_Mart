@@ -5,17 +5,28 @@ from __future__ import annotations
 import uuid
 from enum import StrEnum
 
-from sqlalchemy import Boolean, ForeignKey, Integer, String, Uuid
+from sqlalchemy import JSON, Boolean, Float, ForeignKey, Integer, String, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base, TimestampMixin, UUIDPrimaryKeyMixin
 
 
 class ProductSourceType(StrEnum):
-    """Tách rõ 2 nguồn hàng theo quy tắc nghiệp vụ."""
+    """Tách rõ 3 nguồn hàng: Kho bán lẻ LHU, Quán đối tác, và Shop Sinh viên LHU."""
 
     LHU_RETAIL = "LHU_RETAIL"
     PARTNER_FOOD = "PARTNER_FOOD"
+    STUDENT_SHOP = "STUDENT_SHOP"
+
+
+class ProductOriginType(StrEnum):
+    """Phân loại nguồn gốc hàng (đặc biệt minh bạch cho Shop Sinh viên LHU)."""
+
+    STANDARD = "STANDARD"
+    HANDMADE = "HANDMADE"
+    HOMEMADE_FOOD = "HOMEMADE_FOOD"
+    RESELL_IMPORT = "RESELL_IMPORT"
+    SECONDHAND = "SECONDHAND"
 
 
 class BudgetFilterTier(StrEnum):
@@ -58,9 +69,33 @@ class Product(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     source_type: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
     sku: Mapped[str | None] = mapped_column(String(48), unique=True, index=True, nullable=True)
+    slug: Mapped[str | None] = mapped_column(String(160), unique=True, index=True, nullable=True)
     name: Mapped[str] = mapped_column(String(140), nullable=False)
     description: Mapped[str | None] = mapped_column(String(500), nullable=True)
     base_price: Mapped[int] = mapped_column(Integer, nullable=False)
     capacity_units: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     image_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    gallery_urls: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    seo_title: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    seo_description: Mapped[str | None] = mapped_column(String(320), nullable=True)
+    quick_notes: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    tags: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    rating_avg: Mapped[float] = mapped_column(
+        Float, default=0.0, server_default="0", nullable=False
+    )
+    review_count: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    sold_today: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    moderation_status: Mapped[str] = mapped_column(
+        String(20), default="APPROVED", server_default="APPROVED", nullable=False, index=True
+    )
+    moderation_note: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    origin_type: Mapped[str] = mapped_column(
+        String(24),
+        default=ProductOriginType.STANDARD.value,
+        server_default="STANDARD",
+        nullable=False,
+    )
+    stock_qty_simple: Mapped[int | None] = mapped_column(Integer, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)

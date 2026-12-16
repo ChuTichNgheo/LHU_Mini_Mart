@@ -7,10 +7,18 @@ import {
   VndAmountSchema,
 } from "./common.js";
 
-/** Phân loại nhà bán: Quán đối tác quanh LHU vs Kho bán lẻ nội bộ LHU Mini Mart. */
-export const VENDOR_TYPES = ["PARTNER", "LHU_INTERNAL"] as const;
+/** Phân loại nhà bán: Quán đối tác, Kho bán lẻ LHU & Shop Sinh viên LHU. */
+export const VENDOR_TYPES = ["PARTNER", "LHU_INTERNAL", "STUDENT_SHOP"] as const;
 export const VendorTypeSchema = z.enum(VENDOR_TYPES);
 export type VendorType = z.infer<typeof VendorTypeSchema>;
+
+export const APPROVAL_STATUSES = ["PENDING_REVIEW", "APPROVED", "REJECTED"] as const;
+export const ApprovalStatusSchema = z.enum(APPROVAL_STATUSES);
+export type ApprovalStatus = z.infer<typeof ApprovalStatusSchema>;
+
+export const FULFILLMENT_MODES = ["STATION_BATCH", "CAMPUS_MEETUP"] as const;
+export const FulfillmentModeSchema = z.enum(FULFILLMENT_MODES);
+export type FulfillmentMode = z.infer<typeof FulfillmentModeSchema>;
 
 /** Cơ chế xác nhận đơn Hybrid (Quán tự bấm hoặc Admin hỗ trợ tiếp quản khi quá hạn). */
 export const VENDOR_CONFIRMATION_MODES = [
@@ -47,6 +55,9 @@ export const VendorSchema = z.object({
   owner_user_id: UuidSchema,
   name: z.string().trim().min(2).max(120),
   short_name: z.string().trim().min(2).max(32),
+  slug: z.string().trim().min(2).max(140).nullable().optional(),
+  cover_image_url: z.string().max(500).nullable().optional(),
+  story: z.string().max(600).nullable().optional(),
   vendor_type: VendorTypeSchema,
   zone_id: UuidSchema,
   confirmation_mode: VendorConfirmationModeSchema,
@@ -55,8 +66,19 @@ export const VendorSchema = z.object({
   current_commission_rate: CommissionRateSchema,
   map_x: z.number().finite(),
   map_y: z.number().finite(),
+  student_faculty: z.string().max(100).nullable().optional(),
+  approval_status: ApprovalStatusSchema.optional(),
+  approval_note: z.string().max(300).nullable().optional(),
+  supported_fulfillment: z.array(FulfillmentModeSchema).optional(),
 });
 export type Vendor = z.infer<typeof VendorSchema>;
+
+export interface VendorPublicDetail {
+  vendor: Vendor;
+  food_safety_status: ComplianceStatus;
+  is_verified_partner: boolean;
+  products: Record<string, unknown>[];
+}
 
 export const VendorComplianceSchema = z.object({
   vendor_id: UuidSchema,

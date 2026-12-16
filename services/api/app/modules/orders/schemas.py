@@ -81,6 +81,9 @@ class VendorOrderOut(BaseModel):
     confirmed_by: uuid.UUID | None
     confirmed_at: datetime | None
     prep_status: VendorPrepStatus
+    fulfillment_mode: str = "STATION_BATCH"
+    seller_handed_over_at: datetime | None = None
+    buyer_confirmed_at: datetime | None = None
     paper_labels: list[PaperLabelOut]
     items: list[OrderItemOut]
 
@@ -106,6 +109,8 @@ class OrderOut(BaseModel):
     order_status: OrderStatus
     payment_id: uuid.UUID | None = None
     transfer_content: str | None = None
+    payment_expires_at: datetime | None = None
+    customer_phone_snapshot: str | None = None
     vendor_orders: list[VendorOrderOut]
     created_at: datetime
 

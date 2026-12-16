@@ -5,13 +5,15 @@ from __future__ import annotations
 import uuid
 
 from fastapi import APIRouter, Depends, Request, status
+from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.errors import ApiResponse
-from app.core.rate_limit import rate_limit_dependency
+from app.core.rate_limit import get_client_ip, rate_limit_dependency
 from app.core.rbac import CurrentUser, UserRole, get_current_user, require_roles
+from app.core.security import create_self_hosted_captcha_challenge
 from app.modules.auth import service
 from app.modules.auth.schemas import (
     AuthTokenResponse,
@@ -31,6 +33,12 @@ _auth_rate_limit = rate_limit_dependency(
     scope="auth",
 )
 
+_captcha_rate_limit = rate_limit_dependency(
+    limit=30,
+    window_seconds=60,
+    scope="captcha",
+)
+
 
 @router.post(
     "/register",
@@ -47,6 +55,30 @@ async def register(
     return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
 
 
+class CaptchaChallengeOut(BaseModel):
+    provider: str
+    question: str
+    challenge_token: str
+    expires_in_seconds: int
+
+
+@router.get(
+    "/captcha/challenge",
+    response_model=ApiResponse[CaptchaChallengeOut],
+    dependencies=[Depends(_captcha_rate_limit)],
+)
+async def get_captcha_challenge(request: Request) -> ApiResponse[CaptchaChallengeOut]:
+    """Cấp thử thách Captcha tự lưu trữ (HMAC-SHA256) khi đăng nhập sai nhiều lần."""
+    challenge = create_self_hosted_captcha_challenge()
+    data = CaptchaChallengeOut(
+        provider=challenge.provider,
+        question=challenge.question,
+        challenge_token=challenge.challenge_token,
+        expires_in_seconds=challenge.expires_in_seconds,
+    )
+    return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
+
+
 @router.post(
     "/login",
     response_model=ApiResponse[AuthTokenResponse],
@@ -57,7 +89,9 @@ async def login(
     payload: PasswordLoginRequest,
     db: AsyncSession = Depends(get_db),
 ) -> ApiResponse[AuthTokenResponse]:
-    data = await service.login_with_password(db, payload)
+    cfg = get_settings()
+    remote_ip = get_client_ip(request, cfg.TRUST_PROXY_HEADERS)
+    data = await service.login_with_password(db, payload, remote_ip=remote_ip, settings=cfg)
     return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
 
 

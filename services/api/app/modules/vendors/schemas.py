@@ -29,6 +29,9 @@ class VendorCreate(BaseModel):
     owner_user_id: uuid.UUID
     name: str = Field(..., min_length=2, max_length=120)
     short_name: str = Field(..., min_length=2, max_length=32)
+    slug: str | None = Field(default=None, min_length=2, max_length=140)
+    cover_image_url: str | None = Field(default=None, max_length=500)
+    story: str | None = Field(default=None, max_length=600)
     vendor_type: VendorType = VendorType.PARTNER
     zone_id: uuid.UUID
     confirmation_mode: VendorConfirmationMode = VendorConfirmationMode.SELF_MANAGED
@@ -46,6 +49,9 @@ class VendorOut(BaseModel):
     owner_user_id: uuid.UUID
     name: str
     short_name: str
+    slug: str | None = None
+    cover_image_url: str | None = None
+    story: str | None = None
     vendor_type: VendorType
     zone_id: uuid.UUID
     confirmation_mode: VendorConfirmationMode
@@ -54,6 +60,17 @@ class VendorOut(BaseModel):
     current_commission_rate: float
     map_x: float
     map_y: float
+    student_faculty: str | None = None
+    approval_status: str = "APPROVED"
+    approval_note: str | None = None
+    supported_fulfillment: list[str] = Field(default_factory=lambda: ["STATION_BATCH"])
+
+
+class VendorPublicDetailOut(BaseModel):
+    vendor: VendorOut
+    food_safety_status: ComplianceStatus
+    is_verified_partner: bool
+    products: list[dict]
 
 
 class VendorStatusUpdate(BaseModel):

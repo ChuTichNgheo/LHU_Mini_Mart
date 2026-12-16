@@ -12,3 +12,5 @@ export * from "./promotion.js";
 export * from "./order.js";
 export * from "./finance.js";
 export * from "./blog.js";
+export * from "./review.js";
+export * from "./ops.js";

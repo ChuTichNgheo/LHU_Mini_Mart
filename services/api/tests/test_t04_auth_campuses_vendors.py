@@ -144,7 +144,7 @@ async def test_auth_google_oauth_flow(client: AsyncClient, monkeypatch: pytest.M
     assert res.status_code == 200
     data = res.json()["data"]
     assert data["user"]["email"] == "giangvien@lhu.edu.vn"
-    assert data["user"]["lhu_verified_status"] == "PENDING"
+    assert data["user"]["lhu_verified_status"] == "VERIFIED"
     assert data["token_type"] == "Bearer"
 
 

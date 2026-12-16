@@ -1,27 +1,23 @@
 ---
 name: execute-task
 description: >-
-  Thực thi đúng 1 Task ID từ docs/TASKS.md theo cơ chế khóa phạm vi file (chống đụng code),
-  kiểm thử độc lập và ghi đè tại chỗ cập nhật ngữ cảnh vào docs/CONTEXT.md sau khi xong.
-  Kích hoạt khi người dùng yêu cầu làm một task cụ thể (VD: "làm task T02", "bắt đầu Phase 1").
+  Thực thi một Milestone / Wave tính năng theo hướng Vertical-Slice Full-Stack cho mô hình Solo Founder:
+  thiết kế sạch, code xuyên suốt Backend -> Shared Types -> Frontend, kiểm thử độc lập và ghi đè tại chỗ
+  docs/CONTEXT.md sau khi xong.
 ---
 
-# Quy trình Thực thi 1 Task Chống Đụng Code (`execute-task`)
+# Quy trình Thực thi Milestone Full-Stack (`execute-task`)
 
-## Bước 1 — Nạp Ngữ cảnh Tối giản (Không đọc tràn lan)
-1. Đọc [docs/CONTEXT.md](../../../docs/CONTEXT.md) để nắm trạng thái hiện tại và hợp đồng đang khóa.
-2. Đọc đúng dòng Task yêu cầu trong [docs/TASKS.md](../../../docs/TASKS.md): kiểm tra `Phụ thuộc` đã `DONE` chưa và ghi nhớ chính xác danh sách `Allowed Paths`.
-3. Chỉ đọc thêm tài liệu module liên quan trực tiếp (trong `docs/architecture.md`, `docs/business-rules.md`, `docs/database-erd.md`) nếu Task đụng tới nghiệp vụ đó.
+## Bước 1 — Nạp Ngữ cảnh Gọn
+1. Đọc [docs/CONTEXT.md](../../../docs/CONTEXT.md) để nắm trạng thái hệ thống và kiến trúc hiện tại.
+2. Chỉ đọc thêm file code hoặc tài liệu liên quan trực tiếp đến tính năng sắp làm.
 
-## Bước 2 — Thực thi Đúng Phạm vi File (`Allowed Paths`)
-1. **Chỉ tạo/sửa/xóa file nằm trong `Allowed Paths`** của Task.
-2. Nếu phát hiện cần đổi API contract hoặc kiểu dữ liệu dùng chung ngoài phạm vi (`packages/shared-types`, `packages/lhu-delivery-engine`): **dừng lại báo người dùng** để khóa contract trước, không sửa chéo ngầm làm vỡ module khác.
-3. Viết code rõ ràng, tách hàm dễ hiểu để sinh viên giải thích được trong buổi vấn đáp và sửa nhanh được trong 10 phút.
-4. Viết/chạy kiểm thử tương ứng (unit test / typecheck / build) theo đúng `DoD` của Task.
+## Bước 2 — Thực thi Xuyên suốt Full-Stack (High-Agency)
+1. **Không bị khóa phạm vi file:** Chủ động sửa đồng bộ mọi lớp liên quan (`services/api` + Alembic migration → `packages/shared-types` → `packages/api-client` → `apps/customer` / `apps/management`) để tính năng chạy thật từ đầu đến cuối, không để mock/placeholder nửa vời.
+2. **Tiêu chuẩn 2026:** Giao diện có chiều sâu, micro-interactions mượt, SEO/GEO chuẩn thực chiến, không lộ ngôn ngữ đồ án; Backend chuẩn bảo mật, idempotent, tối ưu truy vấn.
+3. **Kiểm chứng thật:** Chạy đầy đủ test & build tương ứng (`pytest`, `ruff`, `vitest`, `tsc --noEmit`, `next build` / `vite build`) trước khi báo hoàn tất.
 
-## Bước 3 — Đồng bộ Ngữ cảnh Ghi đè Tại chỗ (Bắt buộc trước khi báo xong)
-1. Chạy `node scripts/sync-context.mjs` (nếu hook chưa tự chạy) để cập nhật khối `AUTO_SYNC` trong `docs/CONTEXT.md`.
-2. **Ghi đè tại chỗ** (tuyệt đối không nối dài) mục `1. Trạng thái Hiện tại` và mục `4. Tối đa 3 Thay đổi Gần nhất` trong `docs/CONTEXT.md` (xóa dòng cũ nhất, giữ toàn bộ file $\le 150$ dòng).
-3. Cập nhật trạng thái Task từ `TODO`/`IN_PROGRESS` sang `DONE` trong `docs/TASKS.md`.
-4. Nếu cài thêm thư viện mã nguồn mở mới → bổ sung 1 dòng vào `docs/LICENSES.md`.
-5. Nếu có lỗi/thiếu sót từ AI đã phát hiện và sửa → ghi nhận 1 dòng ngắn vào `docs/ai-log.md` (phục vụ Tiêu chí 10).
+## Bước 3 — Đồng bộ Ngữ cảnh Ghi đè Tại chỗ
+1. Chạy `node scripts/sync-context.mjs` (nếu hook chưa tự chạy) để cập nhật bảng `AUTO_SYNC` trong `docs/CONTEXT.md`.
+2. **Ghi đè tại chỗ** mục `1. Trạng thái Hiện tại` và mục `4. 3 Thay đổi Gần nhất` trong `docs/CONTEXT.md` (giữ toàn bộ file ≤ 150 dòng).
+3. Nếu cài thêm thư viện mã nguồn mở mới → cập nhật gọn 1 dòng vào `docs/LICENSES.md` nếu cần theo dõi giấy phép.

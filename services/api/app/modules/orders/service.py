@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from collections import defaultdict
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,9 +12,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.audit import record_audit_log
 from app.core.config import get_settings
 from app.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
+from app.core.events import OPS_LIVE_CHANNEL, event_bus
 from app.core.rbac import CurrentUser, UserRole
+from app.core.telegram import send_telegram_alert
 from app.modules.allocation.models import DeliverySlot, PickupStation, StationStatus
 from app.modules.allocation.service import get_fee_rules_for_slot
+from app.modules.auth.models import User
 from app.modules.campuses.models import Campus, CampusStatus, PickupLocation
 from app.modules.catalog.models import Product, ProductSourceType
 from app.modules.inventory.models import InventoryItem, SlotItemCap
@@ -102,6 +105,9 @@ async def _hydrate_order(db: AsyncSession, order: Order) -> OrderOut:
                 confirmed_by=vo.confirmed_by,
                 confirmed_at=vo.confirmed_at,
                 prep_status=VendorPrepStatus(vo.prep_status),
+                fulfillment_mode=vo.fulfillment_mode,
+                seller_handed_over_at=vo.seller_handed_over_at,
+                buyer_confirmed_at=vo.buyer_confirmed_at,
                 paper_labels=_build_paper_labels(
                     campus_short_code=campus_code,
                     room_code=room_code,
@@ -139,6 +145,8 @@ async def _hydrate_order(db: AsyncSession, order: Order) -> OrderOut:
         order_status=OrderStatus(order.order_status),
         payment_id=payment.id if payment else None,
         transfer_content=payment.transfer_content if payment else None,
+        payment_expires_at=order.payment_expires_at,
+        customer_phone_snapshot=order.customer_phone_snapshot,
         vendor_orders=vo_outs,
         created_at=order.created_at,
     )
@@ -209,9 +217,9 @@ async def create_order(
 
     for item_in in payload.items:
         product = await db.get(Product, item_in.product_id)
-        if product is None or not product.is_active:
+        if product is None or not product.is_active or product.moderation_status != "APPROVED":
             raise NotFoundError(
-                message=f"Sản phẩm {item_in.product_id} không tồn tại hoặc đã ngừng bán",
+                message=f"Sản phẩm {item_in.product_id} không tồn tại hoặc chưa được duyệt bán",
                 code="PRODUCT_UNAVAILABLE",
             )
         vendor = vendors_cache.get(product.vendor_id)
@@ -219,6 +227,11 @@ async def create_order(
             vendor = await db.get(Vendor, product.vendor_id)
             if vendor is None:
                 raise NotFoundError(message="Không tìm thấy nhà bán", code="VENDOR_NOT_FOUND")
+            if vendor.approval_status != "APPROVED":
+                raise BadRequestError(
+                    message=f"Gian hàng '{vendor.name}' chưa được duyệt hoạt động",
+                    code="VENDOR_NOT_APPROVED",
+                )
             if vendor.vendor_status != VendorStatus.OPEN.value:
                 raise BadRequestError(
                     message=f"Quán '{vendor.name}' hiện đang {vendor.vendor_status}",
@@ -241,6 +254,21 @@ async def create_order(
                     message=f"Sản phẩm '{product.name}' không đủ tồn kho",
                     code="OUT_OF_STOCK",
                 )
+        elif product.source_type == ProductSourceType.STUDENT_SHOP.value:
+            if product.stock_qty_simple is not None:
+                res = await db.execute(
+                    update(Product)
+                    .where(
+                        Product.id == product.id,
+                        Product.stock_qty_simple >= item_in.qty,
+                    )
+                    .values(stock_qty_simple=Product.stock_qty_simple - item_in.qty)
+                )
+                if res.rowcount == 0:
+                    raise ConflictError(
+                        message=f"Sản phẩm Shop SV '{product.name}' đã hết hàng",
+                        code="OUT_OF_STOCK",
+                    )
         else:
             cap = (
                 await db.execute(
@@ -277,11 +305,21 @@ async def create_order(
         product_ids_seen.add(product.id)
         items_subtotal += product.base_price * item_in.qty
 
-    # 4. Tính phí ship theo đợt (Plugin A): 3k nguồn đầu + 3k mỗi quán khác thêm
+    # 4. Tính phí ship: CAMPUS_MEETUP (SV tự giao) = 0đ; BATCH = 3k nguồn đầu + 3k mỗi quán thêm
     vendor_count = len(grouped_items)
-    shipping_fee = fee_rules.batch_base_fee_vnd + max(0, vendor_count - 1) * (
-        fee_rules.batch_different_vendor_extra_vnd
-    )
+    is_campus_meetup = payload.delivery_mode == DeliveryMode.CAMPUS_MEETUP
+    if is_campus_meetup:
+        for v in vendors_cache.values():
+            if "CAMPUS_MEETUP" not in (v.supported_fulfillment or []):
+                raise BadRequestError(
+                    message=f"Gian hàng '{v.name}' không hỗ trợ tự giao trong sân trường",
+                    code="MEETUP_NOT_SUPPORTED",
+                )
+        shipping_fee = 0
+    else:
+        shipping_fee = fee_rules.batch_base_fee_vnd + max(0, vendor_count - 1) * (
+            fee_rules.batch_different_vendor_extra_vnd
+        )
 
     # 5. Áp mã giảm giá nếu có
     discount_amount = 0
@@ -321,7 +359,14 @@ async def create_order(
     ).scalar_one()
     short_code = f"{(int(existing_count) % 999) + 1:03d}"
 
+    cfg = get_settings()
     is_cod = payload.payment_method == PaymentMethod.COD
+    payment_expires_at = (
+        None
+        if is_cod
+        else datetime.now(UTC) + timedelta(minutes=cfg.VIETQR_PAYMENT_TIMEOUT_MINUTES)
+    )
+    customer_user = await db.get(User, customer.id)
     order = Order(
         idempotency_key=payload.idempotency_key,
         short_code=short_code,
@@ -341,6 +386,8 @@ async def create_order(
         payment_method=payload.payment_method.value,
         payment_status=PaymentStatus.PENDING.value,
         order_status=(OrderStatus.CONFIRMED.value if is_cod else OrderStatus.PENDING_PAYMENT.value),
+        payment_expires_at=payment_expires_at,
+        customer_phone_snapshot=customer_user.phone if customer_user else None,
     )
     db.add(order)
     await db.flush()
@@ -373,6 +420,7 @@ async def create_order(
             net_vendor_amount=net_vendor_amount,
             payment_recipient_type=PaymentRecipientType.PLATFORM.value,
             prep_status=VendorPrepStatus.PENDING.value,
+            fulfillment_mode="CAMPUS_MEETUP" if is_campus_meetup else "STATION_BATCH",
         )
         db.add(vo)
         await db.flush()
@@ -426,6 +474,29 @@ async def create_order(
     )
     await db.commit()
     await db.refresh(order)
+
+    await event_bus.publish(
+        OPS_LIVE_CHANNEL,
+        "ORDER_CREATED",
+        {
+            "order_id": str(order.id),
+            "short_code": order.short_code,
+            "total_amount": order.total_amount,
+            "payment_method": order.payment_method,
+            "order_status": order.order_status,
+        },
+    )
+    if cfg.APP_ENV != "test":
+        await send_telegram_alert(
+            f"Đơn mới #{order.short_code}",
+            (
+                f"Tổng tiền: <b>{order.total_amount:,}đ</b> · "
+                f"Thanh toán: <code>{order.payment_method}</code>"
+            ),
+            severity="INFO",
+            settings=cfg,
+        )
+
     return await _hydrate_order(db, order)
 
 
@@ -537,6 +608,16 @@ async def mark_vendor_order_ready(
     await db.commit()
     order = await db.get(Order, vo.order_id)
     assert order is not None
+    await event_bus.publish(
+        OPS_LIVE_CHANNEL,
+        "VENDOR_ORDER_READY",
+        {
+            "vendor_order_id": str(vo.id),
+            "order_id": str(order.id),
+            "vendor_id": str(vo.vendor_id),
+            "short_code": vo.short_code,
+        },
+    )
     hydrated = await _hydrate_order(db, order)
     return next(v for v in hydrated.vendor_orders if v.id == vendor_order_id)
 
@@ -577,3 +658,93 @@ async def report_item_shortage(
     await db.commit()
     await db.refresh(item)
     return OrderItemOut.model_validate(item)
+
+
+async def mark_meetup_handover(
+    db: AsyncSession, vendor_order_id: uuid.UUID, actor: CurrentUser
+) -> VendorOrderOut:
+    """Người bán (Shop Sinh viên) xác nhận đã trao hàng trực tiếp trong sân trường."""
+    vo = await db.get(VendorOrder, vendor_order_id)
+    if vo is None:
+        raise NotFoundError(message="Không tìm thấy đơn quán", code="VENDOR_ORDER_NOT_FOUND")
+    if vo.fulfillment_mode != "CAMPUS_MEETUP":
+        raise BadRequestError(
+            message="Chỉ đơn tự giao trong sân trường (CAMPUS_MEETUP) mới dùng xác nhận 2 chiều",
+            code="NOT_MEETUP_ORDER",
+        )
+    vendor = await db.get(Vendor, vo.vendor_id)
+    assert vendor is not None
+    if actor.role != UserRole.ADMIN and vendor.owner_user_id != actor.id:
+        raise ForbiddenError(message="Không có quyền thao tác đơn của shop khác", code="FORBIDDEN")
+
+    vo.seller_handed_over_at = datetime.now(UTC)
+    vo.prep_status = VendorPrepStatus.READY.value
+    await record_audit_log(
+        db,
+        actor_id=actor.id,
+        actor_role=actor.role.value,
+        action="MEETUP_SELLER_HANDED_OVER",
+        target_table="vendor_orders",
+        target_id=vo.id,
+        payload_json={"short_code": vo.short_code},
+    )
+    await db.commit()
+    order = await db.get(Order, vo.order_id)
+    assert order is not None
+    hydrated = await _hydrate_order(db, order)
+    return next(v for v in hydrated.vendor_orders if v.id == vendor_order_id)
+
+
+async def confirm_meetup_received(
+    db: AsyncSession, vendor_order_id: uuid.UUID, actor: CurrentUser
+) -> VendorOrderOut:
+    """Người mua xác nhận đã nhận hàng trực tiếp -> hoàn tất đơn & mở khóa tiền đối soát."""
+    vo = await db.get(VendorOrder, vendor_order_id)
+    if vo is None:
+        raise NotFoundError(message="Không tìm thấy đơn quán", code="VENDOR_ORDER_NOT_FOUND")
+    if vo.fulfillment_mode != "CAMPUS_MEETUP":
+        raise BadRequestError(
+            message="Chỉ đơn tự giao trong sân trường (CAMPUS_MEETUP) mới dùng xác nhận 2 chiều",
+            code="NOT_MEETUP_ORDER",
+        )
+    order = await db.get(Order, vo.order_id)
+    assert order is not None
+    if actor.role != UserRole.ADMIN and order.customer_id != actor.id:
+        raise ForbiddenError(
+            message="Chỉ người đặt đơn mới được xác nhận đã nhận", code="FORBIDDEN"
+        )
+
+    now = datetime.now(UTC)
+    vo.buyer_confirmed_at = now
+    if vo.seller_handed_over_at is None:
+        vo.seller_handed_over_at = now
+    vo.prep_status = VendorPrepStatus.READY.value
+
+    # Kiểm tra toàn bộ vendor_orders trong đơn đã xác nhận nhận hàng chưa -> chuyển COMPLETED
+    all_vos = (
+        (await db.execute(select(VendorOrder).where(VendorOrder.order_id == order.id)))
+        .scalars()
+        .all()
+    )
+    if all(v.buyer_confirmed_at is not None for v in all_vos):
+        order.order_status = OrderStatus.COMPLETED.value
+        if order.payment_method == PaymentMethod.COD.value:
+            order.payment_status = PaymentStatus.PAID.value
+            await db.execute(
+                update(Payment)
+                .where(Payment.order_id == order.id)
+                .values(status=PaymentStatus.PAID.value, raw_verified_at=now)
+            )
+
+    await record_audit_log(
+        db,
+        actor_id=actor.id,
+        actor_role=actor.role.value,
+        action="MEETUP_BUYER_CONFIRMED",
+        target_table="vendor_orders",
+        target_id=vo.id,
+        payload_json={"order_status": order.order_status},
+    )
+    await db.commit()
+    hydrated = await _hydrate_order(db, order)
+    return next(v for v in hydrated.vendor_orders if v.id == vendor_order_id)

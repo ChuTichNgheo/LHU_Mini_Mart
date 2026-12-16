@@ -40,6 +40,19 @@ async def issue_ticket(
     return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
 
 
+@router.get("/orders/{order_id}/ticket", response_model=ApiResponse[PickupTicketOut])
+async def get_customer_order_ticket(
+    request: Request,
+    order_id: uuid.UUID,
+    actor: CurrentUser = Depends(
+        require_roles(UserRole.CUSTOMER, UserRole.VENDOR, UserRole.SHIPPER, UserRole.ADMIN)
+    ),
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[PickupTicketOut]:
+    data = await service.get_or_issue_customer_ticket(db, order_id, actor)
+    return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
+
+
 @router.post("/tickets/{ticket_id}/handover", response_model=ApiResponse[PickupTicketOut])
 async def handover_ticket(
     request: Request,
