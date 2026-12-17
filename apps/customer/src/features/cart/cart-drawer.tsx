@@ -22,6 +22,7 @@ import { toast } from "sonner";
 import { Drawer } from "vaul";
 import { useApiClient } from "@/components/api-provider";
 import { LhuMascot } from "@/components/lhu-mascot";
+import { VndFlow } from "@/components/vnd-flow";
 import { useCart } from "@/features/cart/cart-context";
 import { formatVnd } from "@/features/cart/cart-logic";
 import { CouponTicket } from "@/features/cart/coupon-ticket";
@@ -133,7 +134,7 @@ export function CartDrawer({ open, onClose, availableProducts }: CartDrawerProps
         <Drawer.Overlay className="fixed inset-0 z-50 bg-[#16213E]/50 backdrop-blur-xs" />
         <Drawer.Content
           aria-describedby="cart-drawer-desc"
-          className="fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[92dvh] w-full max-w-lg flex-col rounded-t-[28px] border-t border-[#D8E2EE] bg-[#EDF3FA] shadow-2xl focus:outline-none md:inset-y-0 md:left-auto md:right-0 md:max-h-dvh md:rounded-l-[28px] md:rounded-tr-none md:border-l md:border-t-0"
+          className="fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[92dvh] w-full max-w-lg flex-col rounded-t-[28px] border-t border-[#E6DFD3] bg-[#F5F1E9] shadow-2xl focus:outline-none md:inset-y-0 md:left-auto md:right-0 md:max-h-dvh md:rounded-l-[28px] md:rounded-tr-none md:border-l md:border-t-0"
         >
           {/* Thanh kéo Vaul trên mobile */}
           <div className="mx-auto mt-3 h-1.5 w-12 shrink-0 rounded-full bg-[#CFC9BC] md:hidden" />
@@ -403,27 +404,27 @@ export function CartDrawer({ open, onClose, availableProducts }: CartDrawerProps
               <div className="flex justify-between">
                 <span>Tạm tính ({totals.itemsCount} món)</span>
                 <span className="font-mono-code font-bold text-[#141413]">
-                  <NumberFlow value={totals.itemsSubtotalVnd} format={{ useGrouping: true }} suffix="đ" />
+                  <VndFlow value={totals.itemsSubtotalVnd} />
                 </span>
               </div>
               <div className="flex justify-between">
                 <span>Phí giao theo đợt LHU</span>
                 <span className="font-mono-code font-bold text-[#141413]">
-                  <NumberFlow value={totals.shippingFeeVnd} format={{ useGrouping: true }} suffix="đ" />
+                  <VndFlow value={totals.shippingFeeVnd} />
                 </span>
               </div>
               {totals.discountVnd > 0 && (
                 <div className="flex justify-between text-emerald-700">
                   <span>Giảm giá ưu đãi</span>
                   <span className="font-mono-code font-bold">
-                    -<NumberFlow value={totals.discountVnd} format={{ useGrouping: true }} suffix="đ" />
+                    -<VndFlow value={totals.discountVnd} />
                   </span>
                 </div>
               )}
               <div className="flex justify-between border-t border-[#EFECE4] pt-2 text-sm font-extrabold text-[#141413]">
                 <span>Tổng thanh toán</span>
                 <span className="font-mono-code text-[#C93F0C]">
-                  <NumberFlow value={totals.finalTotalVnd} format={{ useGrouping: true }} suffix="đ" />
+                  <VndFlow value={totals.finalTotalVnd} />
                 </span>
               </div>
             </div>

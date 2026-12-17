@@ -99,10 +99,10 @@ export function ManagementLayout({
   const BadgeIcon = badge.icon;
 
   return (
-    <div className="min-h-dvh bg-[#EDF3FA] text-[#16213E]">
+    <div className="min-h-dvh bg-[#F5F1E9] text-[#16213E]">
       <Toaster position="top-right" richColors />
 
-      <header className="sticky top-0 z-30 border-b border-[#D8E2EE] bg-[#FAF9F5]/95 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-[#E6DFD3] bg-[#F5F1E9]/92 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-2.5 sm:px-4">
           <div className="flex min-w-0 items-center gap-2.5">
             <span
@@ -126,11 +126,11 @@ export function ManagementLayout({
               <button
                 type="button"
                 onClick={() => setCmdOpen(true)}
-                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#D8E2EE] bg-white px-3 text-xs font-bold text-[#52607A] transition hover:border-[#16213E] hover:text-[#16213E]"
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#E6DFD3] bg-white px-3 text-xs font-bold text-[#52607A] transition hover:border-[#16213E] hover:text-[#16213E]"
               >
                 <Command className="h-3.5 w-3.5 text-[#D85A2A]" aria-hidden="true" />
                 <span className="hidden sm:inline">Lệnh nhanh</span>
-                <kbd className="rounded bg-[#EDF3FA] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#16213E]">
+                <kbd className="rounded bg-[#F5F1E9] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#16213E]">
                   Ctrl+K
                 </kbd>
               </button>
@@ -139,7 +139,7 @@ export function ManagementLayout({
             {/* Bộ chuyển vai trò trên Desktop */}
             {session.isSandboxMode && (
               <div
-                className="hidden items-center gap-1 rounded-full border border-[#D8E2EE] bg-white p-1 md:flex"
+                className="hidden items-center gap-1 rounded-full border border-[#E6DFD3] bg-white p-1 md:flex"
                 aria-label="Chuyển nhanh vai trò Sandbox"
               >
                 {(["VENDOR", "SHIPPER", "ADMIN"] as const).map((r) => (
@@ -162,7 +162,7 @@ export function ManagementLayout({
             <button
               type="button"
               onClick={logout}
-              className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#D8E2EE] bg-white px-3 text-xs font-bold text-[#16213E] transition hover:border-[#16213E]"
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#E6DFD3] bg-white px-3 text-xs font-bold text-[#16213E] transition hover:border-[#16213E]"
             >
               <LogOut className="h-3.5 w-3.5 text-[#52607A]" aria-hidden="true" />
               <span>Thoát</span>
@@ -172,9 +172,9 @@ export function ManagementLayout({
 
         {/* Bộ chuyển vai trò Sandbox trên Mobile */}
         {session.isSandboxMode && (
-          <div className="border-t border-[#D8E2EE] bg-[#EDF3FA]/60 px-3 py-1.5 md:hidden">
+          <div className="border-t border-[#E6DFD3] bg-[#F5F1E9]/60 px-3 py-1.5 md:hidden">
             <div
-              className="grid grid-cols-3 gap-1 rounded-xl border border-[#D8E2EE] bg-white p-1"
+              className="grid grid-cols-3 gap-1 rounded-xl border border-[#E6DFD3] bg-white p-1"
               aria-label="Chuyển vai trò Sandbox"
             >
               {(["VENDOR", "SHIPPER", "ADMIN"] as const).map((r) => (
@@ -199,7 +199,7 @@ export function ManagementLayout({
         {session.user.role === "ADMIN" && (
           <nav
             aria-label="Điều hướng phân hệ Quản trị"
-            className="border-t border-[#D8E2EE] bg-[#FAF9F5]"
+            className="border-t border-[#E6DFD3] bg-[#FAF9F5]"
           >
             <div className="no-scrollbar mx-auto flex max-w-7xl gap-1.5 overflow-x-auto px-3 py-2 sm:px-4">
               {ADMIN_NAV_ITEMS.map((item) => {
@@ -213,7 +213,7 @@ export function ManagementLayout({
                     className={`inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-bold transition ${
                       active
                         ? "bg-[#D85A2A] text-white shadow-2xs"
-                        : "border border-[#D8E2EE] bg-white text-[#52607A] hover:border-[#16213E] hover:text-[#16213E]"
+                        : "border border-[#E6DFD3] bg-white text-[#52607A] hover:border-[#16213E] hover:text-[#16213E]"
                     }`}
                   >
                     <Icon

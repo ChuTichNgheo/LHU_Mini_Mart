@@ -1,5 +1,6 @@
 import { revalidatePath, revalidateTag } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
+import { clearServerReadCache } from "@/lib/server-cache";
 
 /**
  * Endpoint On-Demand ISR Revalidation cho Admin CMS (Wave 6).
@@ -29,6 +30,8 @@ export async function POST(request: NextRequest) {
 
   const revalidatedPaths: string[] = [];
   const revalidatedTags: string[] = [];
+
+  clearServerReadCache();
 
   if (Array.isArray(body.paths)) {
     for (const rawPath of body.paths) {

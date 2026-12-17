@@ -32,7 +32,16 @@ export function writeStoredAccessToken(token: string | null): void {
 }
 
 export function getApiBaseUrl(): string {
-  return process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
+  const configured = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
+  if (typeof window === "undefined") {
+    return configured;
+  }
+  const host = window.location.hostname;
+  const isLocalHost = host === "localhost" || host === "127.0.0.1";
+  if (!isLocalHost && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(configured)) {
+    return configured.replace(/^(https?:\/\/)(localhost|127\.0\.0\.1)/i, `$1${host}`);
+  }
+  return configured;
 }
 
 const ApiClientContext = createContext<LhuMiniMartApiClient | null>(null);

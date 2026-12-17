@@ -172,7 +172,7 @@ export function VendorPortalPage() {
   return (
     <div className="mx-auto max-w-2xl pb-24">
       {/* Thanh âm báo Web Audio, SSE Live & trạng thái đợt */}
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#D8E2EE] bg-[#FAF9F5] px-4 py-3">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E6DFD3] bg-white px-4 py-3">
         <div>
           <div className="flex flex-wrap items-center gap-2 text-[11px] font-extrabold uppercase tracking-wider text-[#B84217]">
             <span>Đợt Trưa 12:00 · Gom hàng lúc 11:30</span>
@@ -196,7 +196,7 @@ export function VendorPortalPage() {
               playNewOrderChime();
               sonnerToast.info("Đã phát thử chuông đơn mới Web Audio!");
             }}
-            className="touch-ops inline-flex items-center gap-1 rounded-full border border-[#D8E2EE] bg-white px-3 py-2 text-xs font-extrabold text-[#16213E] transition hover:border-[#16213E]"
+            className="touch-ops inline-flex items-center gap-1 rounded-full border border-[#E6DFD3] bg-white px-3 py-2 text-xs font-extrabold text-[#16213E] transition hover:border-[#16213E]"
           >
             <Volume2 className="h-4 w-4 text-[#D85A2A]" />
             Thử chuông
@@ -207,7 +207,7 @@ export function VendorPortalPage() {
             className={`touch-ops inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-extrabold transition ${
               soundEnabled
                 ? "border-[#16213E] bg-[#16213E] text-[#FAF9F5]"
-                : "border-[#D8E2EE] bg-white text-[#52607A]"
+                : "border-[#E6DFD3] bg-white text-[#52607A]"
             }`}
           >
             {soundEnabled ? (

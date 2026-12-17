@@ -2,7 +2,7 @@
 
 import { ApiClientError } from "@lhu-mini-mart/api-client";
 import type { Order, OrderVietQr, PickupTicket } from "@lhu-mini-mart/shared-types";
-import NumberFlow from "@number-flow/react";
+import { VndFlow } from "@/components/vnd-flow";
 import {
   ArrowSquareOut,
   CheckCircle,
@@ -349,7 +349,7 @@ export function VietQrPaymentPanel({ order, onPaymentVerified }: VietQrPaymentPa
               <div>
                 <span className="block text-[11px] text-[#52607A]">Số tiền chính xác</span>
                 <span className="font-mono-code text-base font-black text-[#D85A2A]">
-                  <NumberFlow value={qrData.amount} />đ
+                  <VndFlow value={qrData.amount} />
                 </span>
               </div>
               <button

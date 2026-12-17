@@ -5,6 +5,7 @@ import NumberFlow from "@number-flow/react";
 import { Check, Minus, NotePencil, Plus, ShoppingBagOpen } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { VndFlow } from "@/components/vnd-flow";
 import { useCart } from "@/features/cart/cart-context";
 import {
   buildCombinedNote,
@@ -123,7 +124,7 @@ export function ProductDetailPurchase({ product }: ProductDetailPurchaseProps) {
             Thêm vào giỏ
           </span>
           <span className="font-mono-code">
-            <NumberFlow value={totalVnd} format={{ useGrouping: true }} suffix="đ" />
+            <VndFlow value={totalVnd} />
           </span>
         </button>
       </div>

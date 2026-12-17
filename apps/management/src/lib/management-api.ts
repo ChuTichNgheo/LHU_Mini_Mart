@@ -37,8 +37,20 @@ import type {
   VendorStatus,
 } from "@lhu-mini-mart/shared-types";
 
-export const DEFAULT_API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL?.trim() || "http://localhost:8000";
+function resolveDefaultApiBaseUrl(): string {
+  const configured = import.meta.env.VITE_API_BASE_URL?.trim() || "http://localhost:8000";
+  if (typeof window === "undefined") {
+    return configured;
+  }
+  const host = window.location.hostname;
+  const isLocalHost = host === "localhost" || host === "127.0.0.1";
+  if (!isLocalHost && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(configured)) {
+    return configured.replace(/^(https?:\/\/)(localhost|127\.0\.0\.1)/i, `$1${host}`);
+  }
+  return configured;
+}
+
+export const DEFAULT_API_BASE_URL = resolveDefaultApiBaseUrl();
 
 export class ManagementApiClient {
   readonly core: LhuMiniMartApiClient;

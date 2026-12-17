@@ -7,6 +7,7 @@ import { ApiClientProvider } from "@/components/api-provider";
 import { AppShell } from "@/components/app-shell";
 import { AiChatWidget } from "@/features/ai-assistant/ai-chat-widget";
 import { AuthProvider } from "@/features/auth/auth-context";
+import { CampusPickerProvider } from "@/features/campus-map/campus-picker-context";
 import { CartProvider } from "@/features/cart/cart-context";
 import "./globals.css";
 
@@ -90,8 +91,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <ApiClientProvider>
           <AuthProvider>
             <CartProvider>
-              <AppShell>{children}</AppShell>
-              <AiChatWidget />
+              <CampusPickerProvider>
+                <AppShell>{children}</AppShell>
+                <AiChatWidget />
+              </CampusPickerProvider>
               <Toaster
                 position="top-center"
                 toastOptions={{

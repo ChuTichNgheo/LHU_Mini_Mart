@@ -18,6 +18,7 @@ import useEmblaCarousel from "embla-carousel-react";
 import { useEffect, useMemo, useState } from "react";
 import { Drawer } from "vaul";
 import { resolveCategoryVisual } from "@/components/category-tokens";
+import { VndFlow } from "@/components/vnd-flow";
 import {
   buildCombinedNote,
   resolveDefaultQuickNotes,
@@ -86,7 +87,7 @@ export function ProductQuickSheet({
         <Drawer.Overlay className="fixed inset-0 z-50 bg-[#16213E]/50 backdrop-blur-xs" />
         <Drawer.Content
           aria-describedby="quick-sheet-desc"
-          className="fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[92dvh] w-full max-w-xl flex-col rounded-t-[28px] border-t border-[#D8E2EE] bg-[#EDF3FA] shadow-2xl focus:outline-none"
+          className="fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[92dvh] w-full max-w-xl flex-col rounded-t-[28px] border-t border-[#E6DFD3] bg-[#F5F1E9] shadow-2xl focus:outline-none"
         >
           {/* Thanh kéo Vaul */}
           <div className="mx-auto mt-3 h-1.5 w-12 shrink-0 rounded-full bg-[#CFC9BC]" />
@@ -259,7 +260,7 @@ export function ProductQuickSheet({
                   Thêm vào giỏ
                 </span>
                 <span className="font-mono-code">
-                  <NumberFlow value={totalVnd} format={{ useGrouping: true }} suffix="đ" />
+                  <VndFlow value={totalVnd} />
                 </span>
               </button>
             </div>

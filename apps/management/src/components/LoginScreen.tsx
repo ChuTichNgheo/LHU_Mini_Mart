@@ -68,7 +68,7 @@ export function LoginScreen() {
   ];
 
   return (
-    <main className="flex min-h-dvh flex-col justify-center bg-[#F8F9FA] px-3.5 py-5 text-[#1C1E21] sm:px-6 sm:py-8">
+    <main className="flex min-h-dvh flex-col justify-center bg-[#F5F1E9] px-3.5 py-5 text-[#16213E] sm:px-6 sm:py-8">
       <div className="mx-auto w-full max-w-4xl space-y-4">
         {/* Header nhận diện gọn trên Mobile */}
         <div className="text-center lg:hidden">
@@ -85,7 +85,7 @@ export function LoginScreen() {
         <div
           role="tablist"
           aria-label="Chọn chế độ đăng nhập"
-          className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[#E5E7EB] bg-white p-1.5 shadow-2xs lg:hidden"
+          className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[#E6DFD3] bg-white p-1.5 shadow-2xs lg:hidden"
         >
           <button
             type="button"
@@ -120,7 +120,7 @@ export function LoginScreen() {
           <aside
             className={`${
               mobileTab === "SANDBOX" ? "flex" : "hidden"
-            } flex-col justify-between rounded-2xl border border-[#E5E7EB] bg-[#1C1E21] p-5 text-[#F8F9FA] sm:p-6 lg:col-span-6 lg:flex`}
+            } flex-col justify-between rounded-2xl border border-[#E6DFD3] bg-[#1C1E21] p-5 text-[#F8F9FA] sm:p-6 lg:col-span-6 lg:flex`}
           >
             <div>
               <span className="hidden items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[11px] font-bold text-[#FF8A5B] lg:inline-flex">
@@ -167,7 +167,7 @@ export function LoginScreen() {
           <div
             className={`${
               mobileTab === "API_LOGIN" ? "flex" : "hidden"
-            } flex-col justify-center rounded-2xl border border-[#E5E7EB] bg-white p-5 shadow-[0_1px_3px_rgba(0,0,0,0.04)] sm:p-8 lg:col-span-6 lg:flex`}
+            } flex-col justify-center rounded-2xl border border-[#E6DFD3] bg-white p-5 shadow-[0_1px_3px_rgba(0,0,0,0.04)] sm:p-8 lg:col-span-6 lg:flex`}
           >
             <div className="mb-4 sm:mb-5">
               <h2 className="text-lg font-extrabold tracking-tight text-[#1C1E21] sm:text-xl">
@@ -193,7 +193,7 @@ export function LoginScreen() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="admin@lhu-minimart.id.vn"
-                  className="mt-1.5 h-12 w-full rounded-xl border border-[#E5E7EB] bg-[#F8F9FA] px-3.5 text-base text-[#1C1E21] placeholder:text-[#9CA3AF] focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
+                  className="mt-1.5 h-12 w-full rounded-xl border border-[#E6DFD3] bg-[#F8F9FA] px-3.5 text-base text-[#1C1E21] placeholder:text-[#9CA3AF] focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
                 />
               </div>
 
@@ -211,7 +211,7 @@ export function LoginScreen() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Nhập mật khẩu (tối thiểu 8 ký tự)"
-                  className="mt-1.5 h-12 w-full rounded-xl border border-[#E5E7EB] bg-[#F8F9FA] px-3.5 text-base text-[#1C1E21] placeholder:text-[#9CA3AF] focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
+                  className="mt-1.5 h-12 w-full rounded-xl border border-[#E6DFD3] bg-[#F8F9FA] px-3.5 text-base text-[#1C1E21] placeholder:text-[#9CA3AF] focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
                 />
               </div>
 

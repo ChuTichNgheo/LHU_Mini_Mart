@@ -1,6 +1,6 @@
-# Hướng dẫn Triển khai Tên miền `.id.vn`, HTTPS & Tối ưu PageSpeed (`deploy/`)
+# Hướng dẫn Triển khai Production — Tên miền, HTTPS & Hiệu năng (`deploy/`)
 
-> Đáp ứng **Tiêu chí 5 (Tên miền & HTTPS)**, **Tiêu chí 8 (Sao lưu/Bảo mật)** và **Tiêu chí 9 (SEO & PageSpeed Mobile $\ge 50$, mục tiêu $\ge 80$)**.
+> Sổ tay hướng dẫn lấy key `.env` và xử lý sự cố live xem thêm tại [docs/RUNBOOK.md](../docs/RUNBOOK.md).
 
 ---
 
@@ -67,13 +67,13 @@ Các tối ưu đã tích hợp sẵn trong kiến trúc LHU Mini Mart:
 - `apps/customer` tách biệt hoàn toàn với `apps/management` (không kéo MapLibre/Recharts sang trang khách).
 - `apps/customer/next.config.ts` bật `output: "standalone"`, `compress: true`, ảnh `avif/webp`, font `Be Vietnam Pro` dùng `display: "swap"`.
 - `deploy/caddy/Caddyfile` bật nén `zstd` + `gzip` và `Cache-Control: public, max-age=31536000, immutable` cho `/_next/static/*`.
-- Kiểm thử tại: `https://pagespeed.web.dev/` (chọn tab **Mobile**, mục tiêu $\ge 80$, ngưỡng đạt đồ án $\ge 50$).
+- Kiểm thử tại: `https://pagespeed.web.dev/` (chọn tab **Mobile**, mục tiêu $\ge 80$, giữ Core Web Vitals xanh).
 
 ---
 
 ## 4. Phương án B (Dự phòng miễn phí): Hybrid Cloud (Vercel + Render/VPS)
 
-Nếu nhóm chưa thuê VPS riêng:
+Nếu chưa thuê VPS riêng:
 - **`apps/customer`:** Deploy lên Vercel (Root Directory: `apps/customer`, thiết lập `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_API_BASE_URL`, `NEXT_PUBLIC_GA_ID`, `NEXT_PUBLIC_GSC_VERIFICATION`), gắn tên miền `@` và `www`.
 - **`apps/management`:** Deploy lên Cloudflare Pages hoặc Vercel (Root Directory: `apps/management`, Build: `npm run build`, Output: `dist`), gắn subdomain `quanly`.
 - **`services/api` + PostgreSQL + Redis:** Deploy bằng `deploy/docker/api.Dockerfile` lên Render / Railway / Fly.io, gắn subdomain `api`.

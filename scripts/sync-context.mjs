@@ -13,6 +13,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { runAiEnvChecks } from "./check-ai-env.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -48,6 +49,7 @@ const AREAS = [
   { key: "apps/management", label: "`apps/management`" },
   { key: "services/api", label: "`services/api`" },
   { key: "packages", label: "`packages/`" },
+  { key: "deploy", label: "`deploy/`" },
   { key: "scripts", label: "`scripts/`" },
   { key: "docs", label: "`docs/`" },
 ];
@@ -187,12 +189,24 @@ async function main() {
 
   if (args.has("--hook-session-start")) {
     await readStdinSafe(200);
+    let driftNotice = "";
+    try {
+      const check = runAiEnvChecks();
+      if (!check.ok || check.warnings.length > 0) {
+        const items = [...check.errors.slice(0, 3), ...check.warnings.slice(0, 2)].join(" | ");
+        driftNotice = ` [CẢNH BÁO LỆCH HỒ SƠ (${check.errors.length} lỗi, ${check.warnings.length} cảnh báo): ${items} — Chạy node scripts/check-ai-env.mjs để xem đầy đủ.]`;
+      }
+    } catch {
+      // Không để lỗi check làm ảnh hưởng phiên làm việc
+    }
+
     const response = {
       injectSteps: [
         {
           systemMessage: {
             systemMessage:
-              "Môi trường AI LHU Mini Mart (Solo Founder — Production 2026) đã kích hoạt. Đọc nhanh docs/CONTEXT.md để nắm trạng thái hiện tại. AI có toàn quyền chủ động kiến trúc full-stack, sáng tạo UX/UI chuẩn 2026 và tối ưu bảo mật/hiệu năng; sau khi hoàn tất milestone thì ghi đè tại chỗ vào docs/CONTEXT.md (<= 150 dòng).",
+              "Môi trường AI LHU Mini Mart (Solo Founder — Production) đã kích hoạt. Đọc docs/CONTEXT.md đầu phiên và kích hoạt đúng Skill miền trong .agents/skills/ khi đụng từng mảng. Khi lập kế hoạch phải tự kê mục 'Hồ sơ sẽ tự cập nhật / dọn dẹp' theo Bảng Tác động trong AGENTS.md, và chạy node scripts/check-ai-env.mjs trước khi chốt." +
+              driftNotice,
           },
         },
       ],

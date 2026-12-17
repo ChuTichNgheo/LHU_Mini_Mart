@@ -222,7 +222,7 @@ export function ShipperPortalPage() {
   return (
     <div className="mx-auto max-w-2xl space-y-4 pb-10">
       {/* Thanh Sức chứa giỏ xe quy đổi + SSE Live trạng thái quán */}
-      <section className="rounded-3xl border border-[#D8E2EE] bg-[#FAF9F5] p-4">
+      <section className="rounded-3xl border border-[#E6DFD3] bg-white p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-wider text-[#52607A]">
@@ -433,7 +433,7 @@ export function ShipperPortalPage() {
                   value={codeQuery}
                   onChange={(e) => setCodeQuery(e.target.value)}
                   placeholder="Tìm mã nhận (VD: B482)..."
-                  className="h-11 w-full rounded-xl border border-[#D8E2EE] bg-white pr-4 pl-10 text-sm font-bold text-[#16213E] focus:border-[#D85A2A] focus:outline-none"
+                  className="h-11 w-full rounded-xl border border-[#E6DFD3] bg-white pr-4 pl-10 text-sm font-bold text-[#16213E] focus:border-[#D85A2A] focus:outline-none"
                 />
               </div>
               <button

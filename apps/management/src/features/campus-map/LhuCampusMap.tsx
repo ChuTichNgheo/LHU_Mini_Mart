@@ -50,7 +50,7 @@ function createMapStyle(theme: MapTheme): StyleSpecification {
   const isDark = theme === "dark";
   return {
     version: 8,
-    name: isDark ? "LHU Tactical Dark" : "LHU Cool Blueprint Light",
+    name: isDark ? "LHU Tactical Dark" : "LHU Warm Cream Light",
     sources: {
       "base-tiles": {
         type: "raster",

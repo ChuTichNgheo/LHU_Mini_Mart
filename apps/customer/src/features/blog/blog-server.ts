@@ -4,6 +4,7 @@ import type {
   BlogPostDetail,
   BlogPostSummary,
 } from "@lhu-mini-mart/shared-types";
+import { withServerCache } from "@/lib/server-cache";
 
 function getServerApiClient() {
   return createLhuApiClient({
@@ -15,18 +16,23 @@ export async function fetchBlogPostsSafe(params?: {
   category_slug?: BlogCategorySlug;
   q?: string;
 }): Promise<{ posts: BlogPostSummary[]; offline: boolean }> {
-  try {
-    const posts = await getServerApiClient().listBlogPosts(params);
-    return { posts, offline: false };
-  } catch {
-    return { posts: [], offline: true };
-  }
+  const key = `blog:list:${params?.category_slug ?? "all"}:${params?.q ?? ""}`;
+  return withServerCache(key, async () => {
+    try {
+      const posts = await getServerApiClient().listBlogPosts(params);
+      return { posts, offline: false };
+    } catch {
+      return { posts: [], offline: true };
+    }
+  });
 }
 
 export async function fetchBlogPostSafe(slug: string): Promise<BlogPostDetail | null> {
-  try {
-    return await getServerApiClient().getBlogPost(slug);
-  } catch {
-    return null;
-  }
+  return withServerCache(`blog:detail:${slug}`, async () => {
+    try {
+      return await getServerApiClient().getBlogPost(slug);
+    } catch {
+      return null;
+    }
+  });
 }

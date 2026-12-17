@@ -3,15 +3,15 @@
 
 @layer base {
   :root {
-    --surface-page: #f8f9fa;
+    --surface-page: #f5f1e9;
     --surface-card: #ffffff;
-    --surface-subtle: #eef0f2;
-    --border-subtle: #cfd1d4;
-    --ink-primary: #1c1e21;
-    --ink-secondary: #5f6266;
-    --ink-muted: #a5a9ae;
-    --brand-primary: #1c1e21;
-    --brand-accent: #ff5a1f;
+    --surface-subtle: #efeae0;
+    --border-subtle: #e6dfd3;
+    --ink-primary: #16213e;
+    --ink-secondary: #52607a;
+    --ink-muted: #8492a6;
+    --brand-primary: #16213e;
+    --brand-accent: #d85a2a;
     --danger-strong: #dc2626;
   }
 

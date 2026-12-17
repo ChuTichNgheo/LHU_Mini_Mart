@@ -145,7 +145,7 @@ export function AdminDashboardPage() {
   return (
     <div className="space-y-4">
       {/* SSE Live Ticker + Print Queue bar */}
-      <section className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#D8E2EE] bg-[#FAF9F5] px-4 py-2.5">
+      <section className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E6DFD3] bg-white px-4 py-2.5">
         <div className="flex min-w-0 items-center gap-2 text-xs">
           <span
             className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
@@ -178,7 +178,7 @@ export function AdminDashboardPage() {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         {/* CỘT TRÁI: Bộ lọc 3 chế độ + 9 Điểm LHU */}
         <aside className="order-2 space-y-4 lg:order-1 lg:col-span-3">
-          <section className="rounded-3xl border border-[#D8E2EE] bg-[#FAF9F5] p-4">
+          <section className="rounded-3xl border border-[#E6DFD3] bg-white p-4">
             <h2 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#16213E]">
               <Filter className="h-4 w-4 text-[#D85A2A]" aria-hidden="true" />
               Bộ lọc 3 chế độ xem
@@ -193,7 +193,7 @@ export function AdminDashboardPage() {
                   className={`h-10 rounded-xl border px-2 text-xs font-extrabold transition ${
                     filter.mode === m
                       ? "border-[#16213E] bg-[#16213E] text-white"
-                      : "border-[#D8E2EE] bg-white text-[#52607A] hover:border-[#16213E]"
+                      : "border-[#E6DFD3] bg-white text-[#52607A] hover:border-[#16213E]"
                   }`}
                 >
                   {m === "ADMIN" ? "Admin" : m === "VENDOR" ? "Quán" : "Shipper"}
@@ -207,7 +207,7 @@ export function AdminDashboardPage() {
                 <select
                   value={filter.zoneIdFilter}
                   onChange={(e) => setFilter((f) => ({ ...f, zoneIdFilter: e.target.value }))}
-                  className="mt-1 h-10 w-full rounded-xl border border-[#D8E2EE] bg-white px-3 text-xs font-bold text-[#16213E] focus:border-[#D85A2A] focus:outline-none"
+                  className="mt-1 h-10 w-full rounded-xl border border-[#E6DFD3] bg-white px-3 text-xs font-bold text-[#16213E] focus:border-[#D85A2A] focus:outline-none"
                 >
                   <option value="ALL">Tất cả vùng (9 cơ sở)</option>
                   {SANDBOX_ZONES.map((z) => (
@@ -230,7 +230,7 @@ export function AdminDashboardPage() {
                       campusStatusFilter: e.target.value as MapFilterState["campusStatusFilter"],
                     }))
                   }
-                  className="mt-1 h-10 w-full rounded-xl border border-[#D8E2EE] bg-white px-3 text-xs font-bold text-[#16213E] focus:border-[#D85A2A] focus:outline-none"
+                  className="mt-1 h-10 w-full rounded-xl border border-[#E6DFD3] bg-white px-3 text-xs font-bold text-[#16213E] focus:border-[#D85A2A] focus:outline-none"
                 >
                   <option value="ALL">Tất cả cơ sở</option>
                   <option value="ACTIVE">Đang mở (ACTIVE)</option>
@@ -250,7 +250,7 @@ export function AdminDashboardPage() {
                       vendorStatusFilter: e.target.value as MapFilterState["vendorStatusFilter"],
                     }))
                   }
-                  className="mt-1 h-10 w-full rounded-xl border border-[#D8E2EE] bg-white px-3 text-xs font-bold text-[#16213E] focus:border-[#D85A2A] focus:outline-none"
+                  className="mt-1 h-10 w-full rounded-xl border border-[#E6DFD3] bg-white px-3 text-xs font-bold text-[#16213E] focus:border-[#D85A2A] focus:outline-none"
                 >
                   <option value="ALL">Tất cả quán</option>
                   <option value="OPEN">Đang mở (OPEN)</option>
@@ -262,7 +262,7 @@ export function AdminDashboardPage() {
           </section>
 
           {/* Công tắc nhanh 9 Cơ sở LHU */}
-          <section className="rounded-3xl border border-[#D8E2EE] bg-[#FAF9F5] p-4">
+          <section className="rounded-3xl border border-[#E6DFD3] bg-white p-4">
             <h2 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#16213E]">
               <MapPin className="h-4 w-4 text-[#D85A2A]" aria-hidden="true" />9 Điểm LHU (Bật/Khóa)
             </h2>
@@ -278,7 +278,7 @@ export function AdminDashboardPage() {
                     className={`flex h-10 items-center justify-center gap-1 rounded-xl border px-2 text-xs font-extrabold transition ${
                       active
                         ? "border-[#16213E] bg-[#16213E] text-white hover:border-[#D85A2A] hover:bg-[#D85A2A]"
-                        : "border-[#D8E2EE] bg-white text-[#8492A6] hover:border-[#52607A]"
+                        : "border-[#E6DFD3] bg-white text-[#8492A6] hover:border-[#52607A]"
                     }`}
                   >
                     {active ? (
@@ -305,7 +305,7 @@ export function AdminDashboardPage() {
           />
 
           {/* Bảng đơn trong đợt -> bấm mở Order Inspector */}
-          <section className="rounded-3xl border border-[#D8E2EE] bg-[#FAF9F5] p-4">
+          <section className="rounded-3xl border border-[#E6DFD3] bg-white p-4">
             <div className="flex items-center justify-between gap-2">
               <h2 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#16213E]">
                 <Activity className="h-4 w-4 text-[#1F7A72]" aria-hidden="true" />
@@ -322,14 +322,14 @@ export function AdminDashboardPage() {
                   key={ord.id}
                   type="button"
                   onClick={() => setInspectedOrderId(ord.id)}
-                  className="flex items-center justify-between gap-2 rounded-2xl border border-[#D8E2EE] bg-white p-3 text-left transition hover:border-[#16213E]"
+                  className="flex items-center justify-between gap-2 rounded-2xl border border-[#E6DFD3] bg-white p-3 text-left transition hover:border-[#16213E]"
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                       <span className="font-mono text-sm font-black text-[#D85A2A]">
                         #{ord.short_code}
                       </span>
-                      <span className="rounded-full bg-[#EDF3FA] px-2 py-0.5 text-[10px] font-extrabold text-[#16213E]">
+                      <span className="rounded-full bg-[#EFEAE0] px-2 py-0.5 text-[10px] font-extrabold text-[#16213E]">
                         {ord.prep_status}
                       </span>
                     </div>
@@ -346,7 +346,7 @@ export function AdminDashboardPage() {
 
         {/* CỘT PHẢI: Cảnh báo nóng + Đối soát 95/5 */}
         <aside className="order-3 space-y-4 lg:col-span-3">
-          <section className="rounded-3xl border border-[#D8E2EE] bg-[#FAF9F5] p-4">
+          <section className="rounded-3xl border border-[#E6DFD3] bg-white p-4">
             <h2 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#B84C32]">
               <AlertTriangle className="h-4 w-4" aria-hidden="true" />
               Cảnh báo nóng ({hotAlerts.length})
@@ -385,13 +385,13 @@ export function AdminDashboardPage() {
             )}
           </section>
 
-          <section className="rounded-3xl border border-[#D8E2EE] bg-[#FAF9F5] p-4">
+          <section className="rounded-3xl border border-[#E6DFD3] bg-white p-4">
             <h2 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#16213E]">
               <Landmark className="h-4 w-4 text-[#1F7A72]" aria-hidden="true" />
               Đối soát 95/5 đợt này
             </h2>
             <div className="mt-3 space-y-2 text-xs">
-              <div className="flex justify-between rounded-xl border border-[#D8E2EE] bg-white px-3 py-2">
+              <div className="flex justify-between rounded-xl border border-[#E6DFD3] bg-white px-3 py-2">
                 <span className="text-[#52607A]">Trả quán (95%)</span>
                 <span className="font-mono font-extrabold text-[#16213E]">
                   {formatVnd(totalNetPayable)}

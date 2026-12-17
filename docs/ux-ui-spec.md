@@ -6,9 +6,9 @@ Tài liệu đặc tả bản sắc thị giác và trải nghiệm cho 3 giao d
 
 ## 1. Phong cách & Bản sắc Thị giác Đã chốt (`apps/customer` & Admin Light Mode `apps/management`)
 
-- **Bảng màu chủ đạo — Cool Blueprint × Warm Cream × 3D Clay (tươi mát, nổi khối tự nhiên, KHÔNG dùng khối đen nặng đè màn hình):**
-  - **Nền chính (Canvas):** Xanh Băng mịn `#EDF3FA` (`--surface-bg`, nền trơn sạch không kẻ lưới ô vuông) — hợp khí hậu Biên Hòa & bản sắc ĐH Lạc Hồng.
-  - **Nền thẻ & Header nổi (Surface Card):** Kem Trắng ấm `#FAF9F5` (`--surface-card`) / `#FFFFFF` (`--surface-pure`) với viền mảnh `#D8E2EE` (`--border-subtle`) và nền phụ `#F1EFE9` (`--surface-subtle`).
+- **Bảng màu chủ đạo — Warm Cream Harmonious × 3D Clay (nền kem hòa quyện, nổi khối mềm mại, KHÔNG dùng nền xanh lạnh hay khối đen nặng đè màn hình):**
+  - **Nền chính (Canvas):** Kem Yến Mạch dịu `#F5F1E9` (`--surface-bg`, hòa mượt với header `#F5F1E9/92` và thẻ trắng kem).
+  - **Nền thẻ & Header nổi (Surface Card):** Trắng ấm `#FFFFFF` (`--surface-card`) / `#FAF8F4` với viền cát ấm mảnh `#E6DFD3` (`--border-subtle`), viền đậm `#D6CCBC` (`--border-strong`) và nền phụ `#EFEAE0` (`--surface-subtle`).
   - **Cấu trúc & Chữ (Ink):** Deep Navy `#16213E` (`--ink-primary`, tiêu đề, giá tiền, nút chính nền tối, tương phản > 13:1 ngoài nắng) · Slate `#52607A` (`--ink-secondary`, mô tả/nhãn phụ) · Muted `#8492A6` (`--ink-muted`, trạng thái khóa/placeholder).
   - **Màu nhấn chính (Primary Accent):** Cam đất Terracotta `#D85A2A` (`--brand-accent`, nút CTA thanh toán, chấm giỏ hàng, badge nổi bật) & `#BF481C` hover / `#B84217` text (`--brand-accent-text`, đạt chuẩn **WCAG 2.2 AA $\ge 4.5:1$**).
   - **Phân màu & 4 ảnh 3D Clay Isometric theo 4 ngành hàng** (lưu tại `apps/customer/public/images/clay/*.jpg`, luôn đi kèm Phosphor Duotone icon + nhãn Technical Mono):
@@ -26,11 +26,11 @@ Tài liệu đặc tả bản sắc thị giác và trải nghiệm cho 3 giao d
 
 Tối ưu **4 thao tác hoàn tất đơn** (`LCP ≤ 2.5s`, `INP ≤ 200ms`, `CLS ≤ 0.1`), **hàng sản phẩm đầu tiên phải xuất hiện ngay trong màn hình mở đầu trên cả Mobile (`390×844`) lẫn Desktop (`1280×800`)**:
 
-1. **Header 1 tầng gọn (`56–60px`):** Nền `#FAF9F5` nổi trên lưới blueprint, Logo Deep Navy + chấm Terracotta, nav gọn (`Trang chủ`, `Đơn hàng`, `Cẩm nang`, `Liên hệ`) + nút Đăng nhập (Mobile chỉ giữ nút Đăng nhập gọn, không lặp Search/AI).
-2. **Thanh Chọn Cơ sở (Vaul Sheet 9 cơ sở) & Thanh Search duy nhất (`⌘K` + `Hỏi AI`)** nằm gọn trên 1 hàng (desktop) hoặc 2 dòng mảnh (mobile).
-3. **Editorial Compact Strip (`~76px` mobile / `~94px` desktop, nền `#FAF9F5` viền `#D8E2EE`):** Gồm `LhuMascot` SVG 60fps + nhãn Mono `[ĐỢT TRƯA // 11:30 · còn Xp]` (`NumberFlow`) + tiêu đề *"Giá gốc tại quán · Giao tận 9 cơ sở LHU"* + 1 dải chip vuốt ngang (*Phòng thi · Đặt lại · Dưới 20k · 20k–35k · Cuối tháng*).
-4. **Kệ hàng Grid (2 cột mobile / 4 cột desktop):** Dải danh mục Phosphor Duotone + **Card sản phẩm Warm Cream** tỷ lệ ảnh `4:3` (ảnh thật hoặc 3D Clay), nhãn Mono phân nguồn (`QUÁN · 0%` vs `KHO LHU` / `STUDENT_SHOP`), nút `+` màu theo ngành hàng, chạm card mở **Vaul Product Quick-Sheet + Chip ghi chú 1 chạm**.
-5. **Thanh Giỏ hàng nổi (`NumberFlow`) & Vaul Cart Drawer:** Tích hợp **Combo gợi ý**, **Coupon cắt khuyết**, bóc tách phí giao theo đợt minh bạch + 2 phương thức thanh toán thật (*Chuyển khoản VietQR 24/7* + *Tiền mặt tại trạm*).
+1. **Header 1 tầng gọn (`52px` mobile / `60px` desktop):** Nền `#F5F1E9/94` hòa vào nền kem ấm. Trên **Mobile**, gộp trực tiếp nút chọn **Trạm nhận hàng** (`Giao đến · Cơ sở 3 · Khu Bửu Long ⌄` mở Vaul Sheet 9 cơ sở dùng chung toàn app) vào bên trái và rút gọn tài khoản thành **icon Avatar tròn** góc phải (chuẩn GrabFood/ShopeeFood). Trên **Desktop**, giữ Logo Deep Navy + nav 4 mục + nút Đăng nhập.
+2. **Thanh Search duy nhất (`⌘K` + `Hỏi AI`):** Mobile chỉ cần 1 dòng Tìm kiếm mỏng (`42px`, placeholder gọn không bị nút `Hỏi AI` cắt cụt); Desktop đặt nút Chọn cơ sở ngang hàng cùng thanh Tìm kiếm.
+3. **Compact Status & Shortcut Strip 1 dòng (`~44px` mobile / `~56px` desktop, nền `#FFFFFF` viền `#E6DFD3`):** Gồm `LhuMascot` mini + **duy nhất 1 lần** hiển thị giờ đợt giao (`Trưa · 11:30 · còn Xp`) + pill thời tiết Biên Hòa gọn + tách riêng 2 nút lối tắt hành động (`Phòng thi`, `Đặt lại`) khỏi bộ lọc danh mục bên dưới.
+4. **1 Hàng Danh mục duy nhất + Kệ hàng Grid/List (Mobile 2 cột gọn hoặc 1 cột ngang / Desktop 4 cột):** Gồm nút icon **Lọc giá cố định** (mở Vaul Sheet *Dưới 20k · 20k–35k · Cuối tháng*), dải danh mục Phosphor Duotone và nút chuyển nhanh **2 cột ↔ 1 cột ngang (List View)** trên mobile. **Card sản phẩm Warm Cream** đưa badge nguồn (`QUÁN · 0%` / `KHO LHU` / `SHOP SV`) và `★` lên góc ảnh `4:3`, bỏ tag ghi chú & bỏ dòng lặp `Đợt 11:30` dưới giá (chip ghi chú 1 chạm nằm gọn trong **Vaul Product Quick-Sheet** & **Cart Drawer**).
+5. **Thanh Giỏ hàng nổi (`VndFlow` chuẩn `vi-VN` dấu chấm `.`) & Vaul Cart Drawer:** Tự động tăng padding đáy trang khi giỏ có món để không che thẻ sản phẩm cuối; tích hợp **Combo gợi ý**, **Coupon cắt khuyết**, bóc tách phí giao theo đợt minh bạch + 2 phương thức thanh toán thật (*Chuyển khoản VietQR 24/7* + *Tiền mặt tại trạm*).
 6. **Trang `/auth` & `/orders`:** `/orders` hiển thị **Boarding Pass Deep Navy `#16213E` + Terracotta `#D85A2A`** cắt khuyết 2 bên nổi bật mã 4 ký tự **`B482` + `Ngăn B`**.
 
 ---

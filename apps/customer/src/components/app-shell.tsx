@@ -2,8 +2,10 @@
 
 import {
   BookOpenText,
+  CaretDown,
   ChatCircleDots,
   House,
+  MapPin,
   MapPinArea,
   Receipt,
   Storefront,
@@ -13,6 +15,11 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { useAuth } from "@/features/auth/auth-context";
+import {
+  formatCampusShortLabel,
+  useCampusPicker,
+} from "@/features/campus-map/campus-picker-context";
+import { useCart } from "@/features/cart/cart-context";
 
 const NAV_ITEMS = [
   { href: "/", label: "Trang chủ", icon: House },
@@ -36,17 +43,44 @@ export function openCommandSearch() {
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const { user } = useAuth();
+  const { totals } = useCart();
+  const { selectedCampus, openPicker } = useCampusPicker();
   const zaloUrl = process.env.NEXT_PUBLIC_ZALO_URL ?? "https://zalo.me";
   const fbUrl = process.env.NEXT_PUBLIC_FB_URL ?? "https://m.me";
 
   const shortUserName = user ? user.full_name.trim().split(/\s+/).slice(-1)[0] : null;
+  const userInitial = shortUserName ? shortUserName.charAt(0).toUpperCase() : null;
+  const hasCartItems = totals.itemsCount > 0;
+  const campusLabel = formatCampusShortLabel(selectedCampus);
 
   return (
     <div className="bg-blueprint-grid flex min-h-dvh flex-col text-[#16213E]">
-      {/* Header nổi kem trắng ấm trên nền Cool Blueprint — sạch gọn không lặp nút */}
-      <header className="sticky top-0 z-30 border-b border-[#D8E2EE] bg-[#FAF9F5]/92 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-3.5 sm:h-[60px] sm:px-4">
-          <Link href="/" className="group flex min-w-0 items-center gap-2.5">
+      {/* Header nổi kem ấm: Mobile gộp Trạm nhận hàng + Avatar gọn; Desktop giữ Logo + Nav */}
+      <header className="sticky top-0 z-30 border-b border-[#E6DFD3] bg-[#F5F1E9]/94 backdrop-blur-md">
+        <div className="mx-auto flex h-[52px] max-w-6xl items-center justify-between gap-2 px-3.5 sm:px-4 md:h-[60px]">
+          {/* Mobile Header Left: Nút chọn Trạm nhận hàng (chuẩn GrabFood/ShopeeFood) */}
+          <button
+            type="button"
+            onClick={openPicker}
+            aria-label="Chọn trạm nhận hàng Đại học Lạc Hồng"
+            className="flex min-w-0 flex-1 items-center gap-2 rounded-xl py-1 text-left transition active:opacity-80 md:hidden"
+          >
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#FFF1EB] text-[#D85A2A] shadow-2xs ring-1 ring-[#F8CDBB]/70">
+              <MapPin size={17} weight="fill" aria-hidden="true" />
+            </span>
+            <span className="min-w-0 leading-tight">
+              <span className="block text-[10px] font-bold uppercase tracking-wider text-[#52607A]">
+                Giao đến
+              </span>
+              <span className="flex items-center gap-1 text-[13.5px] font-extrabold text-[#16213E]">
+                <span className="truncate">{campusLabel}</span>
+                <CaretDown size={13} weight="bold" className="shrink-0 text-[#D85A2A]" />
+              </span>
+            </span>
+          </button>
+
+          {/* Desktop Header Left: Logo LHU Mini Mart */}
+          <Link href="/" className="group hidden min-w-0 items-center gap-2.5 md:flex">
             <span className="clay-icon-badge relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#16213E] text-[#FAF9F5] transition-transform group-hover:scale-[1.04]">
               <Storefront size={19} weight="duotone" aria-hidden="true" />
               <span
@@ -58,10 +92,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <span className="font-display block truncate text-[15px] font-extrabold tracking-tight text-[#16213E]">
                 LHU Mini Mart
               </span>
-              <span className="block truncate text-[11px] font-medium text-[#52607A] sm:hidden">
-                9 cơ sở LHU
-              </span>
-              <span className="hidden truncate text-[11px] font-medium text-[#52607A] sm:block">
+              <span className="block truncate text-[11px] font-medium text-[#52607A]">
                 9 cơ sở LHU · Giá gốc 0% đội giá
               </span>
             </div>
@@ -80,7 +111,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   className={`touch-target inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-2 text-[13px] font-semibold transition ${
                     isActive
                       ? "bg-[#16213E] text-[#FAF9F5] shadow-2xs"
-                      : "text-[#52607A] hover:bg-[#EDF3FA] hover:text-[#16213E]"
+                      : "text-[#52607A] hover:bg-[#EFEAE0] hover:text-[#16213E]"
                   }`}
                 >
                   <Icon
@@ -93,14 +124,14 @@ export function AppShell({ children }: { children: ReactNode }) {
               );
             })}
 
-            <div className="mx-1.5 h-5 w-px bg-[#D8E2EE]" aria-hidden="true" />
+            <div className="mx-1.5 h-5 w-px bg-[#E6DFD3]" aria-hidden="true" />
 
             <Link
               href="/auth"
               className={`touch-target inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-2 text-[13px] font-semibold transition ${
                 pathname?.startsWith("/auth")
                   ? "border-[#16213E] bg-[#16213E] text-[#FAF9F5]"
-                  : "border-[#C2D1E3] bg-white text-[#16213E] hover:border-[#16213E]"
+                  : "border-[#D6CCBC] bg-white text-[#16213E] hover:border-[#16213E]"
               }`}
             >
               <UserCircle
@@ -113,25 +144,44 @@ export function AppShell({ children }: { children: ReactNode }) {
             </Link>
           </nav>
 
-          {/* Mobile Compact Action: Chỉ giữ 1 nút Đăng nhập sạch sẽ (Search & AI đã nằm ngay thanh dưới) */}
+          {/* Mobile Compact Action: Icon Avatar tròn gọn góc phải */}
           <div className="flex shrink-0 items-center md:hidden">
             <Link
               href="/auth"
-              className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#D8E2EE] bg-white px-3 text-xs font-bold text-[#16213E] shadow-2xs transition active:scale-95"
+              aria-label={shortUserName ? `Tài khoản ${shortUserName}` : "Đăng nhập"}
+              title={shortUserName ?? "Đăng nhập"}
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition active:scale-95 ${
+                pathname?.startsWith("/auth")
+                  ? "border-[#16213E] bg-[#16213E] text-[#FAF9F5]"
+                  : userInitial
+                    ? "border-[#16213E] bg-[#16213E] text-[#FAF9F5]"
+                    : "border-[#E6DFD3] bg-white text-[#D85A2A] shadow-2xs"
+              }`}
             >
-              <UserCircle size={16} weight="duotone" className="shrink-0 text-[#D85A2A]" aria-hidden="true" />
-              <span>{shortUserName ?? "Đăng nhập"}</span>
+              {userInitial ? (
+                <span className="font-display text-xs font-extrabold">{userInitial}</span>
+              ) : (
+                <UserCircle size={20} weight="duotone" aria-hidden="true" />
+              )}
             </Link>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-3.5 pb-28 pt-3 sm:px-4 sm:pt-4 md:pb-14">
+      <main
+        className={`mx-auto w-full max-w-6xl flex-1 px-3.5 pt-2.5 sm:px-4 sm:pt-4 md:pb-14 ${
+          hasCartItems ? "pb-44" : "pb-24"
+        }`}
+      >
         {children}
       </main>
 
-      {/* Footer kem trắng ấm nổi trên nền blueprint */}
-      <footer className="border-t border-[#D8E2EE] bg-[#FAF9F5] pb-20 md:pb-7">
+      {/* Footer kem trắng ấm nổi trên nền kem dịu */}
+      <footer
+        className={`border-t border-[#E6DFD3] bg-[#FAF9F5] md:pb-7 ${
+          hasCartItems ? "pb-36" : "pb-20"
+        }`}
+      >
         <div className="mx-auto flex max-w-6xl flex-col gap-3.5 px-4 py-6 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <p className="font-display text-sm font-extrabold tracking-tight text-[#16213E]">
@@ -167,7 +217,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               href={zaloUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="touch-target inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#D8E2EE] bg-white px-3.5 py-2 text-xs font-bold text-[#16213E] transition hover:border-[#16213E] sm:rounded-full"
+              className="touch-target inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#E6DFD3] bg-white px-3.5 py-2 text-xs font-bold text-[#16213E] transition hover:border-[#16213E] sm:rounded-full"
             >
               <ChatCircleDots size={15} weight="duotone" className="text-[#1F7A72]" aria-hidden="true" />
               Hỗ trợ Zalo
@@ -176,7 +226,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               href={fbUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="touch-target inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#D8E2EE] bg-white px-3.5 py-2 text-xs font-bold text-[#16213E] transition hover:border-[#16213E] sm:rounded-full"
+              className="touch-target inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#E6DFD3] bg-white px-3.5 py-2 text-xs font-bold text-[#16213E] transition hover:border-[#16213E] sm:rounded-full"
             >
               <ChatCircleDots size={15} weight="duotone" className="text-[#1D4ED8]" aria-hidden="true" />
               Facebook
@@ -195,7 +245,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       {/* Mobile Bottom Navigation */}
       <nav
         aria-label="Thanh điều hướng nhanh"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-[#D8E2EE] bg-[#FAF9F5]/95 backdrop-blur-md md:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-[#E6DFD3] bg-[#FAF9F5]/95 backdrop-blur-md md:hidden"
       >
         <div className="grid grid-cols-4 px-1 pb-1 pt-1">
           {NAV_ITEMS.map((item) => {

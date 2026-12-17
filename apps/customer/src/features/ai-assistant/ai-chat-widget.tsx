@@ -152,7 +152,7 @@ export function AiChatWidget() {
           <div
             role="dialog"
             aria-label="Trợ lý AI LHU Mini Mart"
-            className="flex h-[72dvh] max-h-[520px] w-full max-w-[360px] flex-col overflow-hidden rounded-3xl border border-[#D8E2EE] bg-[#FAF9F5] shadow-2xl"
+            className="flex h-[72dvh] max-h-[520px] w-full max-w-[360px] flex-col overflow-hidden rounded-3xl border border-[#E6DFD3] bg-[#FAF8F4] shadow-2xl"
           >
             <div className="flex items-center justify-between bg-[#16213E] px-4 py-3 text-[#FAF9F5]">
               <div className="flex items-center gap-2">
@@ -169,7 +169,7 @@ export function AiChatWidget() {
               </button>
             </div>
 
-            <div className="flex-1 space-y-3 overflow-y-auto bg-[#F8F9FA] p-3">
+            <div className="flex-1 space-y-3 overflow-y-auto bg-[#F5F1E9] p-3">
               {messages.map((m) => (
                 <div
                   key={m.id}

@@ -10,9 +10,13 @@ import { triggerHaptic } from "@/lib/haptics";
 
 interface BienHoaWeatherPillProps {
   onSelectCategorySlug: (slug: string | null) => void;
+  compact?: boolean;
 }
 
-export function BienHoaWeatherPill({ onSelectCategorySlug }: BienHoaWeatherPillProps) {
+export function BienHoaWeatherPill({
+  onSelectCategorySlug,
+  compact = false,
+}: BienHoaWeatherPillProps) {
   const [weather, setWeather] = useState<BienHoaWeatherSummary>(FALLBACK_BIEN_HOA_WEATHER);
 
   useEffect(() => {
@@ -42,7 +46,7 @@ export function BienHoaWeatherPill({ onSelectCategorySlug }: BienHoaWeatherPillP
     ? "border-[#BDE3DD] bg-[#EAF6F4] text-[#175F58]"
     : isHot
       ? "border-[#F6DCA8] bg-[#FEF6E7] text-[#9A5E0A]"
-      : "border-[#D8E2EE] bg-white text-[#52607A]";
+      : "border-[#E6DFD3] bg-[#FAF8F4] text-[#52607A]";
 
   return (
     <button
@@ -52,7 +56,7 @@ export function BienHoaWeatherPill({ onSelectCategorySlug }: BienHoaWeatherPillP
         triggerHaptic("tap");
         onSelectCategorySlug(weather.suggestedCategorySlug);
       }}
-      className={`font-mono-code inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-bold transition hover:border-[#16213E] active:scale-95 ${pillTone}`}
+      className={`font-mono-code inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-bold transition hover:border-[#16213E] active:scale-95 ${pillTone}`}
     >
       {isRain ? (
         <CloudRain size={12} weight="fill" className="text-[#1F7A72]" aria-hidden="true" />
@@ -61,9 +65,20 @@ export function BienHoaWeatherPill({ onSelectCategorySlug }: BienHoaWeatherPillP
       ) : (
         <CloudSun size={12} weight="duotone" className="text-[#D85A2A]" aria-hidden="true" />
       )}
-      <span>
-        Biên Hòa {weather.temperatureC}°C · {isRain ? "Mưa → Món nóng" : isHot ? "Nắng → Nước lạnh" : "Trời mát"}
-      </span>
+      {compact ? (
+        <>
+          <span className="sm:hidden">{weather.temperatureC}°C</span>
+          <span className="hidden sm:inline">
+            Biên Hòa {weather.temperatureC}°C ·{" "}
+            {isRain ? "Mưa → Món nóng" : isHot ? "Nắng → Nước lạnh" : "Trời mát"}
+          </span>
+        </>
+      ) : (
+        <span>
+          Biên Hòa {weather.temperatureC}°C ·{" "}
+          {isRain ? "Mưa → Món nóng" : isHot ? "Nắng → Nước lạnh" : "Trời mát"}
+        </span>
+      )}
     </button>
   );
 }

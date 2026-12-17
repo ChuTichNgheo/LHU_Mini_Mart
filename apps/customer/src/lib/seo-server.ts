@@ -19,6 +19,7 @@ import {
   FALLBACK_SLOTS,
   FALLBACK_VENDORS,
 } from "@/features/products/fallback-catalog-data";
+import { withServerCache } from "@/lib/server-cache";
 
 export function getSiteUrl(): string {
   return (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
@@ -39,24 +40,26 @@ export interface StorefrontBootstrapData {
 }
 
 export async function fetchStorefrontBootstrap(): Promise<StorefrontBootstrapData> {
-  const api = getApiClient();
-  try {
-    const [campuses, slots, categories, products] = await Promise.all([
-      api.listCampuses(),
-      api.listSlots(),
-      api.listCategories(),
-      api.listProducts(),
-    ]);
-    return { campuses, slots, categories, products, usingFallback: false };
-  } catch {
-    return {
-      campuses: FALLBACK_CAMPUSES,
-      slots: FALLBACK_SLOTS,
-      categories: FALLBACK_CATEGORIES,
-      products: FALLBACK_PRODUCTS,
-      usingFallback: true,
-    };
-  }
+  return withServerCache("storefront:bootstrap", async () => {
+    const api = getApiClient();
+    try {
+      const [campuses, slots, categories, products] = await Promise.all([
+        api.listCampuses(),
+        api.listSlots(),
+        api.listCategories(),
+        api.listProducts(),
+      ]);
+      return { campuses, slots, categories, products, usingFallback: false };
+    } catch {
+      return {
+        campuses: FALLBACK_CAMPUSES,
+        slots: FALLBACK_SLOTS,
+        categories: FALLBACK_CATEGORIES,
+        products: FALLBACK_PRODUCTS,
+        usingFallback: true,
+      };
+    }
+  });
 }
 
 export async function fetchProductDetailBySlug(slug: string): Promise<{
