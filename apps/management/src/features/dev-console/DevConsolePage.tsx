@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import type { OpsTelemetry, SiteSetting, WebhookLog } from "@lhu-mini-mart/shared-types";
+import type {
+  AiQuotaConfig,
+  OpsTelemetry,
+  SiteSetting,
+  UpdateAiQuotaConfigRequest,
+  WebhookLog,
+} from "@lhu-mini-mart/shared-types";
 import {
   Activity,
   Clock,
@@ -14,6 +20,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "../../lib/auth-context";
+import { AiQuotaControlPanel } from "./AiQuotaControlPanel";
 
 const SANDBOX_TELEMETRY: OpsTelemetry = {
   environment: "production-ready",
@@ -53,11 +60,29 @@ const SANDBOX_SETTINGS: SiteSetting[] = [
   },
 ];
 
+const SANDBOX_AI_CONFIG: AiQuotaConfig = {
+  enabled: true,
+  per_minute_per_user: 5,
+  per_day_per_user: 30,
+  per_minute_global: 30,
+  per_day_global: 500,
+  key_status: "CONFIGURED_AQ",
+  key_preview: "AQ.****DEMO",
+  active_model: "gemini-3.5-flash-lite",
+  fallback_models: ["gemini-flash-lite-latest", "gemini-3.1-flash-lite"],
+  used_this_minute_global: 2,
+  used_today_global: 38,
+  minute_reset_after_seconds: 42,
+  day_reset_after_seconds: 28800,
+  updated_at: null,
+};
+
 export function DevConsolePage() {
   const { api, session } = useAuth();
   const [loading, setLoading] = useState(false);
   const [telemetry, setTelemetry] = useState<OpsTelemetry>(SANDBOX_TELEMETRY);
   const [settings, setSettings] = useState<SiteSetting[]>(SANDBOX_SETTINGS);
+  const [aiConfig, setAiConfig] = useState<AiQuotaConfig>(SANDBOX_AI_CONFIG);
   const [webhooks, setWebhooks] = useState<WebhookLog[]>([]);
   const [auditLogs, setAuditLogs] = useState<
     Array<{
@@ -74,14 +99,16 @@ export function DevConsolePage() {
     if (!session || session.isSandboxMode) return;
     setLoading(true);
     try {
-      const [tel, setList, whList, audList] = await Promise.all([
+      const [tel, setList, aiCfg, whList, audList] = await Promise.all([
         api.core.getOpsTelemetry(),
         api.core.listSiteSettings(),
+        api.core.getAiAdminConfig(),
         api.core.listWebhookLogs(30),
         api.listAuditLogs(30),
       ]);
       setTelemetry(tel);
       setSettings(setList);
+      setAiConfig(aiCfg);
       setWebhooks(whList);
       setAuditLogs(audList);
     } catch (err) {
@@ -94,6 +121,42 @@ export function DevConsolePage() {
   useEffect(() => {
     void loadConsole();
   }, [loadConsole]);
+
+  async function handleSaveAiConfig(payload: UpdateAiQuotaConfigRequest) {
+    try {
+      if (session && !session.isSandboxMode) {
+        const updated = await api.core.updateAiAdminConfig(payload);
+        setAiConfig(updated);
+      } else {
+        setAiConfig((prev) => ({
+          ...prev,
+          ...payload,
+          updated_at: new Date().toISOString(),
+        }));
+      }
+      toast.success("Đã cập nhật hạn mức lượt gọi AI — có hiệu lực ngay lập tức!");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Không lưu được hạn mức AI.");
+    }
+  }
+
+  async function handleTestAiConnection() {
+    try {
+      if (session && !session.isSandboxMode) {
+        const res = await api.core.testAiConnection();
+        if (res.ok) {
+          toast.success(res.detail);
+        } else {
+          toast.error(res.detail);
+        }
+        await loadConsole();
+      } else {
+        toast.success("Kiểm tra AI (Sandbox): Khóa AQ. hợp lệ, kết nối gemini-3.5-flash-lite OK!");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Kiểm tra kết nối AI thất bại.");
+    }
+  }
 
   async function handleToggleFlag(setting: SiteSetting) {
     const nextVal = !Boolean(setting.value_json);
@@ -260,6 +323,14 @@ export function DevConsolePage() {
         ))}
       </div>
 
+      {/* Điều khiển Trợ lý AI & Hạn mức Lượt gọi Phút / Ngày */}
+      <AiQuotaControlPanel
+        config={aiConfig}
+        isSandboxMode={Boolean(session?.isSandboxMode)}
+        onSave={handleSaveAiConfig}
+        onTestConnection={handleTestAiConnection}
+      />
+
       <div className="grid gap-4 lg:grid-cols-12">
         {/* Feature Flags / Site Settings */}
         <section className="rounded-3xl border border-[#D8E2EE] bg-[#FAF9F5] p-5 lg:col-span-5">
@@ -268,7 +339,9 @@ export function DevConsolePage() {
             Feature Flags &amp; Site Settings
           </h2>
           <div className="mt-3 space-y-2.5">
-            {settings.map((s) => {
+            {settings
+              .filter((s) => s.category !== "AI_QUOTA")
+              .map((s) => {
               const isBool = typeof s.value_json === "boolean";
               return (
                 <div

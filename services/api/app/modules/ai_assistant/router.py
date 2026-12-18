@@ -1,4 +1,4 @@
-"""API Router cho AI Assistant & FastMCP Guardrail (/api/v1/ai)."""
+"""API Router cho AI Assistant, Quản trị hạn mức AI động & FastMCP Guardrail (/api/v1/ai)."""
 
 from __future__ import annotations
 
@@ -7,17 +7,22 @@ import uuid
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.errors import ApiResponse
-from app.core.rate_limit import rate_limit_dependency
+from app.core.rate_limit import get_client_ip, rate_limit_dependency
 from app.core.rbac import CurrentUser, UserRole, require_roles
+from app.core.security import decode_access_token
 from app.modules.ai_assistant import service
 from app.modules.ai_assistant.mcp_tools import MCP_TOOL_DESCRIPTORS
 from app.modules.ai_assistant.schemas import (
     AiChatRequest,
     AiChatResponse,
+    AiConnectionTestOut,
     AiMenuDraftItemOut,
+    AiQuotaConfigOut,
     McpToolDescriptor,
+    UpdateAiQuotaConfigRequest,
     UpsertDishMemoryRequest,
     VendorDishMemoryOut,
     VendorMenuDraftRequest,
@@ -25,8 +30,26 @@ from app.modules.ai_assistant.schemas import (
 
 router = APIRouter(prefix="/api/v1/ai", tags=["AI Assistant & FastMCP"])
 
-# Guardrail Lớp 4: Giới hạn tốc độ gọi AI chống đốt API key
-_ai_rate_limit = rate_limit_dependency(limit=20, window_seconds=60, scope="ai")
+# Guardrail Lớp 4 cho luồng chụp menu quán đối tác
+_vendor_ai_rate_limit = rate_limit_dependency(limit=20, window_seconds=60, scope="ai_vendor")
+
+
+def _resolve_ai_client_key(request: Request) -> str:
+    """Ưu tiên định danh theo tài khoản đã đăng nhập (tránh đụng IP Wi-Fi chung của trường)."""
+    cfg = get_settings()
+    auth_header = request.headers.get("Authorization", "")
+    if auth_header.lower().startswith("bearer "):
+        token = auth_header[7:].strip()
+        if token:
+            try:
+                payload = decode_access_token(token, cfg)
+                sub = str(payload.get("sub") or "").strip()
+                if sub:
+                    return f"user:{sub}"
+            except Exception:
+                pass
+    ip = get_client_ip(request, cfg.TRUST_PROXY_HEADERS)
+    return f"ip:{ip}"
 
 
 @router.get("/mcp/tools", response_model=ApiResponse[list[McpToolDescriptor]])
@@ -40,21 +63,51 @@ async def list_mcp_tools(request: Request) -> ApiResponse[list[McpToolDescriptor
 @router.post(
     "/chat",
     response_model=ApiResponse[AiChatResponse],
-    dependencies=[Depends(_ai_rate_limit)],
 )
 async def ai_chat(
     request: Request,
     payload: AiChatRequest,
     db: AsyncSession = Depends(get_db),
 ) -> ApiResponse[AiChatResponse]:
-    data = await service.handle_customer_chat(db, payload)
+    client_key = _resolve_ai_client_key(request)
+    data = await service.handle_customer_chat(db, payload, client_key=client_key)
+    return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.get("/admin/config", response_model=ApiResponse[AiQuotaConfigOut])
+async def get_ai_admin_config(
+    request: Request,
+    _admin: CurrentUser = Depends(require_roles(UserRole.ADMIN)),
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[AiQuotaConfigOut]:
+    data = await service.get_admin_ai_config(db)
+    return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.put("/admin/config", response_model=ApiResponse[AiQuotaConfigOut])
+async def update_ai_admin_config(
+    request: Request,
+    payload: UpdateAiQuotaConfigRequest,
+    admin: CurrentUser = Depends(require_roles(UserRole.ADMIN)),
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[AiQuotaConfigOut]:
+    data = await service.update_admin_ai_config(db, payload, admin)
+    return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.post("/admin/test", response_model=ApiResponse[AiConnectionTestOut])
+async def test_ai_admin_connection(
+    request: Request,
+    _admin: CurrentUser = Depends(require_roles(UserRole.ADMIN)),
+) -> ApiResponse[AiConnectionTestOut]:
+    data = await service.run_admin_ai_connection_test()
     return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
 
 
 @router.post(
     "/vendor-menu-draft",
     response_model=ApiResponse[list[AiMenuDraftItemOut]],
-    dependencies=[Depends(_ai_rate_limit)],
+    dependencies=[Depends(_vendor_ai_rate_limit)],
 )
 async def generate_menu_draft(
     request: Request,

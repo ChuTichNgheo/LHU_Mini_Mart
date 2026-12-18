@@ -66,6 +66,15 @@ class InMemoryCounterStore:
             reset_after_seconds=reset_after,
         )
 
+    async def peek_window(self, key: str, default_window_seconds: int = 60) -> tuple[int, int]:
+        """Đọc số lượt hiện tại và số giây còn lại của bucket mà không tăng bộ đếm."""
+        now = time.monotonic()
+        async with self._lock:
+            count, expires_at = self._buckets.get(key, (0, 0.0))
+            if now >= expires_at:
+                return 0, default_window_seconds
+            return count, max(1, math.ceil(expires_at - now))
+
     async def reset(self) -> None:
         async with self._lock:
             self._buckets.clear()
@@ -149,6 +158,30 @@ class RedisManager:
             return await self._memory_fallback.increment_window(key, limit, window_seconds)
 
         raise RuntimeError("Redis không khả dụng trong môi trường production")
+
+    async def peek_rate_limit(self, key: str, default_window_seconds: int = 60) -> tuple[int, int]:
+        """Đọc bộ đếm hiện tại & TTL còn lại (không tăng) để kiểm tra và hiển thị telemetry."""
+        if self._client is not None:
+            try:
+                raw_val = await self._client.get(key)
+                if raw_val is None:
+                    return 0, default_window_seconds
+                count = int(raw_val)
+                ttl_ms = await self._client.pttl(key)
+                reset_after = (
+                    max(1, math.ceil(int(ttl_ms) / 1000))
+                    if isinstance(ttl_ms, int) and ttl_ms > 0
+                    else default_window_seconds
+                )
+                return count, reset_after
+            except (RedisError, ValueError):
+                if not self._allow_fallback:
+                    raise
+
+        if self._allow_fallback:
+            return await self._memory_fallback.peek_window(key, default_window_seconds)
+
+        return 0, default_window_seconds
 
 
 redis_manager = RedisManager()

@@ -1,5 +1,7 @@
 import type {
+  AiConnectionTestResult,
   AiMenuDraftItem,
+  AiQuotaConfig,
   ApiError,
   ApplyPromotionRequest,
   ApplyPromotionResult,
@@ -30,6 +32,7 @@ import type {
   Promotion,
   SiteSetting,
   TelegramTestResult,
+  UpdateAiQuotaConfigRequest,
   UploadedMedia,
   UserProfile,
   Vendor,
@@ -278,6 +281,21 @@ export class LhuMiniMartApiClient {
       method: "POST",
       body: JSON.stringify(payload),
     });
+  }
+
+  getAiAdminConfig(): Promise<AiQuotaConfig> {
+    return this.request<AiQuotaConfig>("/api/v1/ai/admin/config", { method: "GET" });
+  }
+
+  updateAiAdminConfig(payload: UpdateAiQuotaConfigRequest): Promise<AiQuotaConfig> {
+    return this.request<AiQuotaConfig>("/api/v1/ai/admin/config", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  testAiConnection(): Promise<AiConnectionTestResult> {
+    return this.request<AiConnectionTestResult>("/api/v1/ai/admin/test", { method: "POST" });
   }
 
   generateVendorMenuDraft(payload: {

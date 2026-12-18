@@ -298,38 +298,90 @@ async def test_fastmcp_ai_chat_and_vendor_menu_guardrail_isolation(
 async def test_gemini_json_extraction_and_hallucination_guardrail(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Đảm bảo Gemini client parse JSON an toàn và service lọc bỏ product_id bịa đặt."""
+    """Đảm bảo Gemini AQ client chỉ chấp nhận khóa AQ., nâng cấp model 3.5 và lọc UUID bịa đặt."""
     import uuid
 
     from app.modules.ai_assistant import service as ai_service
     from app.modules.ai_assistant.gemini_client import (
         GeminiChatResult,
+        SiteKnowledgeSnapshot,
         _build_request_body,
+        _build_system_instruction,
         _extract_json_payload,
-        _resolve_endpoints,
+        inspect_google_aq_key,
+        resolve_candidate_models,
     )
     from app.modules.ai_assistant.schemas import AiChatRequest, AiSuggestedItem
 
-    assert [name for name, _ in _resolve_endpoints("AQ.Ab8RN6I_sample")] == [
-        "vertex_v1",
-        "vertex_v1beta1",
-        "genai_dev",
-    ]
-    assert _resolve_endpoints("AIzaSy_sample")[0][0] == "genai_dev"
+    await redis_manager.memory_fallback.reset()
 
-    body_25 = _build_request_body(
+    sample_aq_key = "AQ." + "sample_valid_unit_test_key"
+    assert inspect_google_aq_key(sample_aq_key)[0] == "CONFIGURED_AQ"
+    assert inspect_google_aq_key("")[0] == "MISSING"
+    assert inspect_google_aq_key("legacy_non_aq_key_01234567890123456789")[0] == "INVALID_PREFIX"
+
+    # Model cũ 2.5-flash tự nâng cấp sang gemini-3.5-flash-lite tránh lỗi 404
+    resolved_old = resolve_candidate_models("gemini-2.5-flash")
+    assert resolved_old[0] == "gemini-3.5-flash-lite"
+    assert "gemini-flash-lite-latest" in resolved_old
+
+    body_structured = _build_request_body(
         system_instruction="test",
         contents=[{"role": "user", "parts": [{"text": "hi"}]}],
-        model_name="gemini-2.5-flash",
         structured=True,
     )
-    gen_cfg = body_25["generationConfig"]
+    gen_cfg = body_structured["generationConfig"]
     assert isinstance(gen_cfg, dict)
     assert gen_cfg["maxOutputTokens"] == 1024
-    assert gen_cfg["thinkingConfig"] == {"thinkingBudget": 0}
+    assert gen_cfg["responseMimeType"] == "application/json"
 
     real_id = uuid.uuid4()
     fake_id = str(uuid.uuid4())
+
+    prompt_txt = _build_system_instruction(
+        knowledge=SiteKnowledgeSnapshot(
+            categories=[{"id": "c1", "slug": "do-an", "name": "Đồ ăn"}],
+            vendors=[
+                {
+                    "id": "v1",
+                    "name": "Cơm Tấm Cô A",
+                    "slug": "com-tam-co-a",
+                    "vendor_type": "PARTNER",
+                    "vendor_status": "OPEN",
+                }
+            ],
+            campuses=[{"code": "3", "name": "Cơ sở 3", "status": "ACTIVE"}],
+            stations=[
+                {
+                    "name": "Trạm CS3",
+                    "campus_code": "3",
+                    "status": "OPEN",
+                    "compartments": "A,B,C,D,E,F",
+                }
+            ],
+            promotions=[
+                {
+                    "code": "SVLHU5K",
+                    "title": "Giảm 5k sinh viên",
+                    "discount_desc": "giảm 5.000đ",
+                    "min_order_fmt": "25.000đ",
+                }
+            ],
+            blog_posts=[
+                {
+                    "slug": "com-trua-cs3",
+                    "title": "Top quán cơm trưa CS3",
+                    "category": "an-gi-quanh-lhu",
+                    "excerpt": "Ăn ngon giá gốc",
+                }
+            ],
+        ),
+        budget_vnd=35000,
+        need_tag="LUNCH",
+    )
+    assert "SVLHU5K" in prompt_txt
+    assert "/ban-hang" in prompt_txt
+    assert "Top quán cơm trưa CS3" in prompt_txt
 
     extracted = _extract_json_payload(
         {
@@ -357,7 +409,7 @@ async def test_gemini_json_extraction_and_hallucination_guardrail(
 
     fake_cfg = Settings(
         APP_ENV="development",
-        GEMINI_API_KEY="AQ.test-key-for-unit-test",
+        GEMINI_API_KEY="AQ." + "unit_test_placeholder_key",
         DATABASE_URL="sqlite+aiosqlite:///:memory:",
     )
     real_item = AiSuggestedItem(
@@ -383,7 +435,7 @@ async def test_gemini_json_extraction_and_hallucination_guardrail(
         return GeminiChatResult(
             reply="Trưa nay thử Cơm tấm sườn bì chả 28.000đ giao trạm Ngăn A–F nhé!",
             selected_product_ids=[str(real_id), fake_id],
-            model_used="vertex_express:gemini-2.5-flash",
+            model_used="gemini-3.5-flash-lite",
         )
 
     monkeypatch.setattr(ai_service, "get_settings", lambda: fake_cfg)
@@ -396,8 +448,110 @@ async def test_gemini_json_extraction_and_hallucination_guardrail(
     result = await ai_service.handle_customer_chat(
         None,  # type: ignore[arg-type]
         AiChatRequest(message="Trưa nay ăn gì ngon ở cơ sở 3?"),
+        client_key="unit:tester",
     )
     assert result.mode == "GEMINI_PROXY"
-    assert "gemini:vertex_express:gemini-2.5-flash" in result.tools_used
+    assert "gemini:gemini-3.5-flash-lite" in result.tools_used
     assert len(result.suggested_items) == 1
     assert result.suggested_items[0].product_id == real_id
+
+
+async def test_admin_dynamic_ai_quota_minute_day_and_toggle(
+    client: AsyncClient, t07_settings: Settings
+) -> None:
+    """Admin chỉnh hạn mức gọi AI theo phút & ngày động và có hiệu lực ngay lập tức."""
+    admin = _admin_headers(t07_settings)
+
+    # 1. Khách chưa đăng nhập không được đọc/sửa cấu hình AI Admin
+    unauth = await client.get("/api/v1/ai/admin/config")
+    assert unauth.status_code == 401
+
+    # 2. Admin đọc cấu hình mặc định
+    cfg_res = await client.get("/api/v1/ai/admin/config", headers=admin)
+    assert cfg_res.status_code == 200
+    cfg_data = cfg_res.json()["data"]
+    assert cfg_data["enabled"] is True
+    assert cfg_data["active_model"] == "gemini-3.5-flash-lite"
+    assert cfg_data["used_this_minute_global"] == 0
+    assert cfg_data["used_today_global"] == 0
+
+    # 3. Validation chặn cấu hình bất hợp lý (ngày < phút)
+    invalid_res = await client.put(
+        "/api/v1/ai/admin/config",
+        headers=admin,
+        json={
+            "enabled": True,
+            "per_minute_per_user": 10,
+            "per_day_per_user": 5,
+            "per_minute_global": 20,
+            "per_day_global": 100,
+        },
+    )
+    assert invalid_res.status_code == 422
+
+    # 4. Admin siết hạn mức còn 2 lượt/phút và 3 lượt/ngày cho mỗi khách
+    tight_res = await client.put(
+        "/api/v1/ai/admin/config",
+        headers=admin,
+        json={
+            "enabled": True,
+            "per_minute_per_user": 2,
+            "per_day_per_user": 3,
+            "per_minute_global": 10,
+            "per_day_global": 20,
+        },
+    )
+    assert tight_res.status_code == 200
+    assert tight_res.json()["data"]["per_minute_per_user"] == 2
+    assert tight_res.json()["data"]["per_day_per_user"] == 3
+
+    # Gọi 2 lượt thành công -> lượt thứ 3 bị chặn AI_RATE_LIMIT_MINUTE
+    r1 = await client.post("/api/v1/ai/chat", json={"message": "Xin chào LHU Mini Mart"})
+    r2 = await client.post("/api/v1/ai/chat", json={"message": "Phí ship trạm bao nhiêu?"})
+    r3 = await client.post("/api/v1/ai/chat", json={"message": "Cách mở Shop Sinh viên?"})
+    assert r1.status_code == 200
+    assert r2.status_code == 200
+    assert r3.status_code == 429
+    assert r3.json()["code"] == "AI_RATE_LIMIT_MINUTE"
+
+    # Telemetry phản ánh chính xác 2 lượt đã dùng (lượt bị chặn không bị cộng thêm!)
+    after_cfg = (await client.get("/api/v1/ai/admin/config", headers=admin)).json()["data"]
+    assert after_cfg["used_this_minute_global"] == 2
+    assert after_cfg["used_today_global"] == 2
+
+    # 5. Nới hạn mức phút lên 3 (= ngày 3) -> lượt 3 qua, lượt 4 chặn AI_RATE_LIMIT_DAY
+    raise_min = await client.put(
+        "/api/v1/ai/admin/config",
+        headers=admin,
+        json={
+            "enabled": True,
+            "per_minute_per_user": 3,
+            "per_day_per_user": 3,
+            "per_minute_global": 10,
+            "per_day_global": 20,
+        },
+    )
+    assert raise_min.status_code == 200
+
+    r4 = await client.post("/api/v1/ai/chat", json={"message": "Cẩm nang có bài gì hay?"})
+    r5 = await client.post("/api/v1/ai/chat", json={"message": "Hỏi thêm câu thứ 4 trong ngày"})
+    assert r4.status_code == 200
+    assert r5.status_code == 429
+    assert r5.json()["code"] == "AI_RATE_LIMIT_DAY"
+
+    # 6. Admin tắt công tắc AI toàn sàn -> trả 503 AI_DISABLED ngay lập tức
+    disable_res = await client.put(
+        "/api/v1/ai/admin/config",
+        headers=admin,
+        json={
+            "enabled": False,
+            "per_minute_per_user": 5,
+            "per_day_per_user": 30,
+            "per_minute_global": 30,
+            "per_day_global": 500,
+        },
+    )
+    assert disable_res.status_code == 200
+    blocked = await client.post("/api/v1/ai/chat", json={"message": "Xin chào"})
+    assert blocked.status_code == 503
+    assert blocked.json()["code"] == "AI_DISABLED"

@@ -6,9 +6,10 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 AiConfidenceLevel = Literal["HIGH", "MEDIUM", "LOW"]
+AiKeyStatusLiteral = Literal["CONFIGURED_AQ", "MISSING", "INVALID_PREFIX"]
 
 
 class AiChatHistoryTurn(BaseModel):
@@ -22,7 +23,7 @@ class AiChatRequest(BaseModel):
     need_tag: Literal["EXAM_ROOM", "RAINY_DAY", "END_OF_MONTH", "LUNCH", "STUDY_GROUP"] | None = (
         None
     )
-    history: list[AiChatHistoryTurn] = Field(default_factory=list, max_length=6)
+    history: list[AiChatHistoryTurn] = Field(default_factory=list, max_length=8)
 
 
 class AiSuggestedItem(BaseModel):
@@ -100,3 +101,52 @@ class McpToolDescriptor(BaseModel):
     audience: Literal["CUSTOMER", "VENDOR"]
     access_mode: Literal["READ_ONLY", "DRAFT_ONLY"]
     description: str
+
+
+class AiQuotaConfigOut(BaseModel):
+    """Cấu hình & thống kê lượt gọi AI động hiển thị trên giao diện quản trị Admin."""
+
+    enabled: bool
+    per_minute_per_user: int = Field(..., ge=1, le=120)
+    per_day_per_user: int = Field(..., ge=1, le=2000)
+    per_minute_global: int = Field(..., ge=1, le=1000)
+    per_day_global: int = Field(..., ge=1, le=50000)
+    key_status: AiKeyStatusLiteral
+    key_preview: str | None = None
+    active_model: str
+    fallback_models: list[str] = Field(default_factory=list)
+    used_this_minute_global: int = Field(default=0, ge=0)
+    used_today_global: int = Field(default=0, ge=0)
+    minute_reset_after_seconds: int = Field(default=60, ge=1)
+    day_reset_after_seconds: int = Field(default=86400, ge=1)
+    updated_at: datetime | None = None
+
+
+class UpdateAiQuotaConfigRequest(BaseModel):
+    """Payload Admin cập nhật giới hạn lượt gọi AI theo phút & ngày tùy thời điểm."""
+
+    enabled: bool = True
+    per_minute_per_user: int = Field(..., ge=1, le=120)
+    per_day_per_user: int = Field(..., ge=1, le=2000)
+    per_minute_global: int = Field(..., ge=1, le=1000)
+    per_day_global: int = Field(..., ge=1, le=50000)
+
+    @model_validator(mode="after")
+    def validate_bounds(self) -> UpdateAiQuotaConfigRequest:
+        if self.per_day_per_user < self.per_minute_per_user:
+            raise ValueError("Hạn mức 1 ngày mỗi khách phải lớn hơn hoặc bằng hạn mức 1 phút.")
+        if self.per_day_global < self.per_minute_global:
+            raise ValueError("Hạn mức 1 ngày toàn sàn phải lớn hơn hoặc bằng hạn mức 1 phút.")
+        if self.per_minute_global < self.per_minute_per_user:
+            raise ValueError("Hạn mức 1 phút toàn sàn phải lớn hơn hoặc bằng hạn mức mỗi khách.")
+        if self.per_day_global < self.per_day_per_user:
+            raise ValueError("Hạn mức 1 ngày toàn sàn phải lớn hơn hoặc bằng hạn mức mỗi khách.")
+        return self
+
+
+class AiConnectionTestOut(BaseModel):
+    ok: bool
+    key_status: AiKeyStatusLiteral
+    model_used: str | None = None
+    latency_ms: int | None = None
+    detail: str

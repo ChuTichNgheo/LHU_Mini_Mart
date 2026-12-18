@@ -5,10 +5,12 @@ from __future__ import annotations
 import re
 import unicodedata
 import uuid
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.ai_assistant.gemini_client import SiteKnowledgeSnapshot
 from app.modules.ai_assistant.models import VendorDishMemory
 from app.modules.ai_assistant.schemas import (
     AiMenuDraftItemOut,
@@ -16,11 +18,13 @@ from app.modules.ai_assistant.schemas import (
     DetectedMenuDishInput,
     McpToolDescriptor,
 )
-from app.modules.allocation.models import DeliverySlot
+from app.modules.allocation.models import DeliverySlot, PickupStation
 from app.modules.blog.models import BlogPost, BlogPostStatus
 from app.modules.campuses.models import Campus
-from app.modules.catalog.models import Product, ProductSourceType
+from app.modules.catalog.models import Category, Product, ProductSourceType
 from app.modules.orders.models import Order
+from app.modules.promotions.models import DiscountType, Promotion
+from app.modules.vendors.models import ApprovalStatus, Vendor
 
 MCP_TOOL_DESCRIPTORS: list[McpToolDescriptor] = [
     McpToolDescriptor(
@@ -77,12 +81,16 @@ async def tool_search_products(
     max_price_vnd: int | None = None,
     limit: int = 6,
 ) -> list[AiSuggestedItem]:
-    stmt = select(Product).where(Product.is_active.is_(True)).order_by(Product.base_price)
+    stmt = (
+        select(Product)
+        .where(Product.is_active.is_(True), Product.moderation_status == "APPROVED")
+        .order_by(Product.base_price)
+    )
     if max_price_vnd is not None:
         stmt = stmt.where(Product.base_price <= max_price_vnd)
     if query and query.strip():
         stmt = stmt.where(Product.name.ilike(f"%{query.strip()}%"))
-    rows = (await db.execute(stmt.limit(max(1, min(limit, 30))))).scalars().all()
+    rows = (await db.execute(stmt.limit(max(1, min(limit, 40))))).scalars().all()
     return [
         AiSuggestedItem(
             product_id=p.id, name=p.name, source_type=p.source_type, base_price=p.base_price
@@ -210,6 +218,154 @@ async def tool_list_campuses_summary(db: AsyncSession) -> list[dict[str, str]]:
         }
         for c in campuses
     ]
+
+
+async def tool_list_categories_summary(db: AsyncSession) -> list[dict[str, str]]:
+    """Đọc danh mục ngành hàng thật trên web."""
+    rows = (await db.execute(select(Category).order_by(Category.sort_order))).scalars().all()
+    return [{"id": str(c.id), "slug": c.slug, "name": c.name} for c in rows]
+
+
+async def tool_list_vendors_summary(db: AsyncSession) -> list[dict[str, str]]:
+    """Đọc danh sách quán đối tác, Kho LHU và Shop Sinh viên đã duyệt."""
+    rows = (
+        (
+            await db.execute(
+                select(Vendor)
+                .where(Vendor.approval_status == ApprovalStatus.APPROVED.value)
+                .order_by(Vendor.name)
+                .limit(30)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return [
+        {
+            "id": str(v.id),
+            "name": v.name,
+            "slug": v.slug or "",
+            "vendor_type": v.vendor_type,
+            "vendor_status": v.vendor_status,
+        }
+        for v in rows
+    ]
+
+
+async def tool_list_stations_summary(db: AsyncSession) -> list[dict[str, str]]:
+    """Đọc danh sách Trạm Ngăn A–F đang cấu hình theo từng cơ sở."""
+    campuses = (await db.execute(select(Campus))).scalars().all()
+    campus_code_by_id = {c.id: c.short_code for c in campuses}
+    stations = (await db.execute(select(PickupStation).limit(20))).scalars().all()
+    return [
+        {
+            "name": st.name,
+            "campus_code": campus_code_by_id.get(st.campus_id, "?"),
+            "status": st.status,
+            "compartments": ",".join(st.compartments or ["A", "B", "C", "D", "E", "F"]),
+        }
+        for st in stations
+    ]
+
+
+async def tool_list_active_promotions_summary(db: AsyncSession) -> list[dict[str, str]]:
+    """Đọc các mã giảm giá sinh viên đang hoạt động tại thời điểm hiện tại."""
+    now = datetime.now(UTC)
+    promos = (
+        (
+            await db.execute(
+                select(Promotion)
+                .where(
+                    Promotion.is_active.is_(True),
+                    Promotion.starts_at <= now,
+                    Promotion.ends_at >= now,
+                )
+                .order_by(Promotion.min_order_vnd)
+                .limit(12)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    results: list[dict[str, str]] = []
+    for p in promos:
+        if p.discount_type == DiscountType.PERCENTAGE.value:
+            desc = f"giảm {p.discount_value}%"
+            if p.max_discount_vnd:
+                desc += f" tối đa {p.max_discount_vnd:,}".replace(",", ".") + "đ"
+        else:
+            desc = f"giảm {p.discount_value:,}".replace(",", ".") + "đ"
+        min_fmt = f"{p.min_order_vnd:,}".replace(",", ".") + "đ"
+        results.append(
+            {
+                "code": p.code,
+                "title": p.title,
+                "discount_desc": desc,
+                "min_order_fmt": min_fmt,
+            }
+        )
+    return results
+
+
+async def build_site_knowledge_snapshot(
+    db: AsyncSession, *, budget_vnd: int | None = None
+) -> SiteKnowledgeSnapshot:
+    """Tổng hợp toàn bộ tri thức sống của website LHU Mini Mart để nạp cho Gemini AQ."""
+    categories = await tool_list_categories_summary(db)
+    vendors = await tool_list_vendors_summary(db)
+    campuses = await tool_list_campuses_summary(db)
+    stations = await tool_list_stations_summary(db)
+    slots = await tool_check_delivery_slot(db)
+    promotions = await tool_list_active_promotions_summary(db)
+    blog_posts = await tool_list_published_blog_summaries(db, limit=20)
+
+    cat_name_by_id = {c["id"]: c["name"] for c in categories}
+    vendor_name_by_id = {v["id"]: v["name"] for v in vendors}
+
+    stmt = (
+        select(Product)
+        .where(Product.is_active.is_(True), Product.moderation_status == "APPROVED")
+        .order_by(Product.sold_today.desc(), Product.base_price)
+        .limit(40)
+    )
+    if budget_vnd is not None:
+        stmt = stmt.where(Product.base_price <= budget_vnd)
+    products = (await db.execute(stmt)).scalars().all()
+
+    catalog_items = [
+        AiSuggestedItem(
+            product_id=p.id,
+            name=p.name,
+            source_type=p.source_type,
+            base_price=p.base_price,
+        )
+        for p in products
+    ]
+    catalog_details = [
+        {
+            "product_id": str(p.id),
+            "name": p.name,
+            "price_fmt": f"{p.base_price:,}".replace(",", ".") + "đ",
+            "source_type": p.source_type,
+            "category": cat_name_by_id.get(str(p.category_id), "Khác"),
+            "vendor": vendor_name_by_id.get(str(p.vendor_id), "LHU Mini Mart"),
+            "description": (p.description or "")[:100].strip(),
+            "tags": ", ".join(str(t) for t in (p.tags or [])[:4]),
+        }
+        for p in products
+    ]
+
+    return SiteKnowledgeSnapshot(
+        catalog=catalog_items,
+        catalog_details=catalog_details,
+        categories=categories,
+        vendors=vendors,
+        campuses=campuses,
+        stations=stations,
+        slots=slots,
+        promotions=promotions,
+        blog_posts=blog_posts,
+    )
 
 
 async def tool_track_order(

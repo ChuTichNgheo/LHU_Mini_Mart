@@ -43,8 +43,9 @@ Mẫu chuẩn nằm tại [services/api/.env.example](file:///d:/Projects/LHU%20
 - **Mặc định dễ nhất (0đ):** Giữ `MEDIA_STORAGE_BACKEND=local` (ảnh WebP lưu vào Docker volume trên VPS — nhớ backup volume cùng DB!).
 - **Khi muốn tách lưu trữ sang Cloudflare R2:** Đổi `MEDIA_STORAGE_BACKEND=r2` → vào Cloudflare Dashboard → **R2 Object Storage** → tạo bucket, bật Public URL và tạo API Token (Read & Write) để điền 5 biến `R2_*`.
 
-### F. AI Chatbot & Quét Menu (`GEMINI_API_KEY` hoặc `OLLAMA_BASE_URL`)
-- **Cloud (nhanh, gọn):** Vào Google AI Studio → **Get API Key** → điền vào `GEMINI_API_KEY`.
+### F. AI Chatbot Toàn Web & Hạn mức Lượt gọi (`GEMINI_API_KEY`, `GEMINI_MODEL`)
+- **Khóa chuẩn Google AI Studio (`AQ.`):** Vào Google AI Studio → **Get API Key** → tạo khóa mới bắt đầu bằng **`AQ.`** và điền vào `GEMINI_API_KEY` (hệ thống chỉ chấp nhận khóa `AQ.` gọi thẳng `generativelanguage.googleapis.com` qua header `x-goog-api-key`, tự bỏ qua định dạng khóa cũ gây lỗi). Model mặc định: `gemini-3.5-flash-lite` (tự dự phòng `gemini-flash-lite-latest`, `gemini-3.1-flash-lite`).
+- **Điều chỉnh hạn mức lượt gọi AI (1 phút / 1 ngày):** Đăng nhập **Admin → Dev Console** → mục **Trợ lý AI Toàn Web & Hạn mức Lượt gọi** để bật/tắt AI, bấm **Test kết nối AI** 1 chạm, xem lượt đã dùng thực tế và điều chỉnh 4 mức trần (*Mỗi khách / 1 phút*, *Mỗi khách / 1 ngày*, *Toàn sàn / 1 phút*, *Toàn sàn / 1 ngày*) theo thời điểm mà không cần khởi động lại server.
 - **Self-hosted (0đ trên máy mạnh):** Cài Ollama và điền `OLLAMA_BASE_URL`.
 
 ### G. SEO & Revalidate (`REVALIDATE_SECRET`, `NEXT_PUBLIC_GA_ID`, `NEXT_PUBLIC_GSC_VERIFICATION`)

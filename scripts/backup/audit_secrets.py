@@ -28,7 +28,8 @@ ALLOWED_ENV_EXAMPLES = re.compile(r"\.env(\.[A-Za-z0-9_-]+)?\.example$")
 # Mẫu nhận diện secret thật bị lộ trong mã nguồn
 SECRET_CONTENT_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("Private Key Block", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----")),
-    ("Google / Gemini API Key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
+    ("Google AI Studio Auth Key (AQ.)", re.compile(r"\bAQ\.[0-9A-Za-z._-]{30,}\b")),
+    ("Legacy Google API Key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
     ("AWS Access Key ID", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
     ("GitHub Personal Access Token", re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}\b")),
     ("OpenAI / Anthropic Key", re.compile(r"\bsk-(?:proj-|ant-)?[A-Za-z0-9_-]{24,}\b")),

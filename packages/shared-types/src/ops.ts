@@ -77,3 +77,38 @@ export interface TelegramTestResult {
   configured: boolean;
   detail: string;
 }
+
+export type AiKeyStatus = "CONFIGURED_AQ" | "MISSING" | "INVALID_PREFIX";
+
+export interface AiQuotaConfig {
+  enabled: boolean;
+  per_minute_per_user: number;
+  per_day_per_user: number;
+  per_minute_global: number;
+  per_day_global: number;
+  key_status: AiKeyStatus;
+  key_preview: string | null;
+  active_model: string;
+  fallback_models: string[];
+  used_this_minute_global: number;
+  used_today_global: number;
+  minute_reset_after_seconds: number;
+  day_reset_after_seconds: number;
+  updated_at: string | null;
+}
+
+export interface UpdateAiQuotaConfigRequest {
+  enabled: boolean;
+  per_minute_per_user: number;
+  per_day_per_user: number;
+  per_minute_global: number;
+  per_day_global: number;
+}
+
+export interface AiConnectionTestResult {
+  ok: boolean;
+  key_status: AiKeyStatus;
+  model_used: string | null;
+  latency_ms: number | null;
+  detail: string;
+}

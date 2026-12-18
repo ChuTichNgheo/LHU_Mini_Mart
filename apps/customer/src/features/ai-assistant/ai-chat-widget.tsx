@@ -19,53 +19,28 @@ interface ChatMessage {
 
 const QUICK_PROMPTS = [
   {
+    label: "Trưa nay ăn gì",
+    text: "Trưa nắng nóng ở LHU có món ăn hay nước uống nào ngon mát gợi ý giúp mình?",
+    need: "LUNCH" as const,
+  },
+  {
     label: "Combo phòng thi",
     text: "Sắp vào phòng thi, gợi ý giúp mình bút viết và nước uống dưới 30k",
     need: "EXAM_ROOM" as const,
   },
   {
-    label: "Cứu đói cuối tháng",
-    text: "Cuối tháng còn 25k ăn gì no bụng ở LHU?",
-    need: "END_OF_MONTH" as const,
+    label: "Mở Shop SV",
+    text: "Làm sao để đăng ký mở Shop Sinh viên bán hàng trên LHU Mini Mart?",
   },
   {
-    label: "Trời mưa ăn gì",
-    text: "Trời mưa gợi ý món giao trạm nhanh quanh cơ sở 3",
-    need: "RAINY_DAY" as const,
+    label: "Phí ship & Trạm",
+    text: "Phí giao hàng theo đợt về Trạm Ngăn A–F tính như thế nào và nhận hàng ra sao?",
   },
 ];
 
-function buildOfflineReply(
-  query: string,
-  needTag?: "EXAM_ROOM" | "END_OF_MONTH" | "RAINY_DAY"
-): { text: string; items?: AiChatReply["suggested_items"] } {
-  const lower = query.toLowerCase();
-  if (needTag === "EXAM_ROOM" || lower.includes("thi") || lower.includes("bút")) {
-    const picks = [FALLBACK_PRODUCTS[8], FALLBACK_PRODUCTS[9], FALLBACK_PRODUCTS[5]];
-    return {
-      text: "Gợi ý Combo Phòng Thi gọn nhẹ từ Kho LHU (tổng 30.000đ):",
-      items: picks.map((p) => ({
-        product_id: p.id,
-        name: p.name,
-        base_price: p.base_price,
-        source_type: p.source_type,
-      })),
-    };
-  }
-  if (needTag === "END_OF_MONTH" || lower.includes("cuối tháng") || lower.includes("25k")) {
-    const picks = [FALLBACK_PRODUCTS[2], FALLBACK_PRODUCTS[5]];
-    return {
-      text: "Combo Cứu đói cuối tháng vừa no vừa mát, tổng 24.000đ giá gốc tại quán:",
-      items: picks.map((p) => ({
-        product_id: p.id,
-        name: p.name,
-        base_price: p.base_price,
-        source_type: p.source_type,
-      })),
-    };
-  }
+function buildOfflineReply(): { text: string; items?: AiChatReply["suggested_items"] } {
   return {
-    text: "Kết nối tới Trợ lý AI tạm gián đoạn. Bạn thử gửi lại sau vài giây hoặc hỏi rõ món ăn, đồ uống hay đồ phòng thi bạn đang tìm nhé!",
+    text: "Kết nối tới Trợ lý AI tạm gián đoạn do mạng. Bạn kiểm tra lại kết nối và gửi lại câu hỏi sau vài giây nhé!",
   };
 }
 
@@ -112,7 +87,7 @@ export function AiChatWidget() {
     {
       id: "welcome",
       role: "assistant",
-      text: "Chào bạn! Mình là Trợ lý LHU Mini Mart. Hỏi mình món ăn giá gốc, đồ phòng thi hoặc combo tiết kiệm nhé!",
+      text: "Chào bạn! Mình là Trợ lý AI LHU Mini Mart. Bạn có thể hỏi mình mọi thứ trên web: gợi ý món ăn giá gốc, đồ phòng thi, phí ship Trạm Ngăn A–F, cách mở Shop Sinh viên hay Cẩm nang LHU nhé!",
     },
   ]);
 
@@ -144,14 +119,17 @@ export function AiChatWidget() {
     }
   }, [messages, sending]);
 
-  async function sendQuery(text: string, needTag?: "EXAM_ROOM" | "END_OF_MONTH" | "RAINY_DAY") {
+  async function sendQuery(
+    text: string,
+    needTag?: "EXAM_ROOM" | "END_OF_MONTH" | "RAINY_DAY" | "LUNCH" | "STUDY_GROUP"
+  ) {
     const trimmed = text.trim();
     if (!trimmed || sending) return;
 
-    // Gửi tối đa 6 lượt hội thoại gần nhất (bỏ lời chào welcome) để Gemini hiểu ngữ cảnh nối tiếp
+    // Gửi tối đa 8 lượt hội thoại gần nhất (bỏ lời chào welcome) để Gemini nối mạch ngữ cảnh
     const history = messages
       .filter((m) => m.id !== "welcome")
-      .slice(-6)
+      .slice(-8)
       .map((m) => ({ role: m.role, text: m.text.slice(0, 580) }));
 
     setMessages((prev) => [...prev, { id: `u-${Date.now()}`, role: "user", text: trimmed }]);
@@ -175,12 +153,15 @@ export function AiChatWidget() {
       ]);
     } catch (err) {
       if (err instanceof ApiClientError) {
+        if (err.status === 429) {
+          toast.warning(err.message);
+        }
         setMessages((prev) => [
           ...prev,
           { id: `e-${Date.now()}`, role: "assistant", text: err.message },
         ]);
       } else {
-        const offline = buildOfflineReply(trimmed, needTag);
+        const offline = buildOfflineReply();
         setMessages((prev) => [
           ...prev,
           {

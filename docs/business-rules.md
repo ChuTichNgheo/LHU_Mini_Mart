@@ -101,4 +101,5 @@ Tài liệu quy định toàn bộ luật nghiệp vụ chính thức của hệ
 
 - **Cấu hình phân bổ động (`allocation`):** Số trạm, phân vùng, phân công shipper, sức chứa giỏ xe, khung giờ và biểu phí đều chỉnh được bởi Admin và đóng băng bằng `allocation_snapshots` cho từng đợt đang chạy.
 - **Đánh giá O2O (`reviews`):** Chỉ đơn đã hoàn tất mới được chấm sao + upload tối đa 4 ảnh WebP; Admin duyệt hiển thị (`PUBLISHED/HIDDEN`).
+- **Trợ lý AI toàn web & Hạn mức động (`ai_assistant`):** Chỉ dùng Google AI Studio Auth Key tiền tố `AQ.` (qua `generativelanguage.googleapis.com`, model mặc định `gemini-3.5-flash-lite`); tự nạp tri thức sống toàn website từ DB và lọc chống bịa `product_id`. Áp dụng hạn mức lượt gọi theo **1 phút & 1 ngày (giờ VN)** cho từng khách và toàn sàn, Admin điều chỉnh trực tiếp theo thời điểm tại **Admin → Dev Console** (lưu trong `site_settings`, hiệu lực ngay).
 - **Tuân thủ Pháp lý Việt Nam:** Đáp ứng yêu cầu thương mại điện tử theo Luật TMĐT `122/2025/QH15`, NĐ `248/2026/NĐ-CP` (Vendor Compliance / eKYC & ATTP), Luật DLCN `91/2025/QH15` và quy định an toàn trong khuôn viên ĐH Lạc Hồng.

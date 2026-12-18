@@ -59,9 +59,16 @@ class Settings(BaseSettings):
     GOOGLE_CLIENT_ID: str = ""
     SEPAY_API_KEY: str = ""
     SEPAY_WEBHOOK_SECRET: str = ""
+    # Chuẩn Google AI Studio Auth Key mới (bắt đầu bằng "AQ.")
     GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-2.5-flash"
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
     OLLAMA_BASE_URL: str = "http://localhost:11434"
+
+    # Hạn mức mặc định cho Trợ lý AI (Admin có thể ghi đè động trong site_settings bất cứ lúc nào)
+    AI_RATE_LIMIT_PER_MIN_USER: int = Field(default=5, ge=1, le=120)
+    AI_RATE_LIMIT_PER_DAY_USER: int = Field(default=30, ge=1, le=2000)
+    AI_RATE_LIMIT_PER_MIN_GLOBAL: int = Field(default=30, ge=1, le=1000)
+    AI_RATE_LIMIT_PER_DAY_GLOBAL: int = Field(default=500, ge=1, le=50000)
 
     # Media Storage Adapter (Local volume mặc định -> Cloudflare R2 khi lên Production)
     MEDIA_STORAGE_BACKEND: Literal["local", "r2"] = "local"

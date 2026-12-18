@@ -20,7 +20,7 @@ Danh mục ánh xạ chính xác giữa **17 module Backend** (`services/api/app
 | `reviews` | `products`, `orders` | `moderation` | Đánh giá O2O đã xác thực mua hàng (chấm sao + upload ảnh WebP), kiểm duyệt `PUBLISHED/HIDDEN`, sinh `AggregateRating` JSON-LD. |
 | `media` | `student-seller`, `orders` | `cms-seo`, `vendor-portal`, `shipper-portal` | Storage Adapter (`LOCAL` Docker volume hoặc Cloudflare R2), tự nén WebP + thumbnail `420w` bằng `Pillow`. |
 | `blog` | `blog`, `contact`, `seo` | `cms-seo` | Shoppable Blog (`[[product:slug]]`), chuyên mục, tìm kiếm, bài liên quan, SERP Preview, On-Demand Revalidate ISR, form liên hệ & nút Zalo/Facebook. |
-| `ai_assistant` | `ai-assistant` | `vendor-portal` | FastMCP + Gemini/Ollama qua Backend (giấu API key server-side): tư vấn combo sinh viên theo ngân sách & quét ảnh menu quán tạo bản nháp `DRAFT`. |
+| `ai_assistant` | `ai-assistant` | `dev-console`, `vendor-portal` | Trợ lý AI hiểu toàn bộ web (sản phẩm, quán/Shop SV, 9 cơ sở, trạm A–F, mã giảm giá, Blog SEO) qua Google Gemini Developer API khóa chuẩn `AQ.` (`gemini-3.5-flash-lite`), quản trị hạn mức lượt gọi theo phút/ngày động trên Admin Dev Console, và quét ảnh menu quán tạo bản nháp `DRAFT`. |
 | `notifications` | PWA Alerts | `dashboard` | Nhắc giờ khóa đợt, nhắc nhận hàng tại trạm, cảnh báo quán trễ xác nhận >5p, Telegram Ops Bot cho chủ sàn. |
 | `ops` | `checkout`, `orders` | `dashboard`, `dev-console`, `vendor-portal`, `shipper-portal` | SSE Event Bus (`/api/v1/ops/stream`), Telemetry, Feature Flags (`site_settings`), Webhook Logs + Replay, Audit Logs, Test Telegram, chạy worker nhả suất & Backup DB 1 chạm. |
 

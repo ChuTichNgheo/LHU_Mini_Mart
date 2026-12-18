@@ -1,4 +1,4 @@
-"""Nghiệp vụ AI Assistant: điều phối FastMCP tools, chat sinh viên & bản nháp menu quán."""
+"""Nghiệp vụ AI Assistant: điều phối tri thức toàn web, Gemini AQ, quota động & menu quán."""
 
 from __future__ import annotations
 
@@ -11,8 +11,15 @@ from app.core.audit import record_audit_log
 from app.core.config import get_settings
 from app.core.errors import ForbiddenError, NotFoundError
 from app.core.rbac import CurrentUser, UserRole
-from app.modules.ai_assistant.gemini_client import call_gemini_customer_assistant
+from app.modules.ai_assistant.gemini_client import (
+    SiteKnowledgeSnapshot,
+    call_gemini_customer_assistant,
+    inspect_google_aq_key,
+    resolve_candidate_models,
+    test_gemini_aq_connection,
+)
 from app.modules.ai_assistant.mcp_tools import (
+    build_site_knowledge_snapshot,
     normalize_dish_name,
     tool_check_delivery_slot,
     tool_list_campuses_summary,
@@ -22,10 +29,19 @@ from app.modules.ai_assistant.mcp_tools import (
     tool_suggest_combo_by_budget,
 )
 from app.modules.ai_assistant.models import VendorDishMemory
+from app.modules.ai_assistant.quota import (
+    enforce_and_consume_ai_quota,
+    get_ai_quota_usage,
+    load_ai_quota_policy,
+    save_ai_quota_policy,
+)
 from app.modules.ai_assistant.schemas import (
     AiChatRequest,
     AiChatResponse,
+    AiConnectionTestOut,
     AiMenuDraftItemOut,
+    AiQuotaConfigOut,
+    UpdateAiQuotaConfigRequest,
     UpsertDishMemoryRequest,
     VendorDishMemoryOut,
     VendorMenuDraftRequest,
@@ -44,47 +60,63 @@ def _ensure_vendor_owner_or_admin(vendor: Vendor, actor: CurrentUser) -> None:
     )
 
 
-async def handle_customer_chat(db: AsyncSession, payload: AiChatRequest) -> AiChatResponse:
-    """Trợ lý AI sinh viên: gọi Gemini API (nếu có key) bám sát dữ liệu thật từ FastMCP tools."""
+async def handle_customer_chat(
+    db: AsyncSession,
+    payload: AiChatRequest,
+    *,
+    client_key: str = "anonymous",
+) -> AiChatResponse:
+    """Trợ lý AI hiểu toàn web: kiểm tra quota phút/ngày -> nạp tri thức sống -> gọi Gemini AQ."""
     cfg = get_settings()
     tools_used: list[str] = []
 
-    # 1. Đọc danh mục thật & khung giờ đợt giao từ PostgreSQL (chống AI bịa món/giá)
+    # 1. Kiểm tra hạn mức phút/ngày động do Admin cấu hình (trước khi chạm Google API)
+    await enforce_and_consume_ai_quota(db, client_key=client_key)
+
+    # 2. Tổng hợp dữ liệu sống từ PostgreSQL
     if payload.budget_vnd is not None:
         tools_used.append("suggest_combo_by_budget")
         suggested = await tool_suggest_combo_by_budget(db, budget_vnd=payload.budget_vnd)
-        catalog_for_llm = await tool_search_products(
-            db, query=None, max_price_vnd=payload.budget_vnd, limit=24
-        )
     else:
         tools_used.append("search_products")
-        catalog_for_llm = await tool_search_products(
-            db, query=None, max_price_vnd=None, limit=24
-        )
-        suggested = catalog_for_llm[:4]
+        suggested = []
 
     tools_used.append("check_delivery_slot")
-    slots = await tool_check_delivery_slot(db)
 
-    # 2. Gọi Gemini / Vertex Express kèm tri thức toàn bộ web khi đã cấu hình GEMINI_API_KEY
-    blog_posts: list[dict[str, str]] = []
-    if cfg.GEMINI_API_KEY.strip() and cfg.APP_ENV != "test":
+    if db is not None:
+        knowledge = await build_site_knowledge_snapshot(db, budget_vnd=payload.budget_vnd)
+        if not suggested:
+            suggested = knowledge.catalog[:4]
+    else:
+        # Hỗ trợ unit test mock trực tiếp các tool lẻ mà không cần AsyncSession thật
+        catalog_items = await tool_search_products(
+            db, query=None, max_price_vnd=payload.budget_vnd, limit=24
+        )
+        slots = await tool_check_delivery_slot(db)
         campuses = await tool_list_campuses_summary(db)
-        blog_posts = await tool_list_published_blog_summaries(db, limit=20)
+        blogs = await tool_list_published_blog_summaries(db, limit=20)
+        if not suggested:
+            suggested = catalog_items[:4]
+        knowledge = SiteKnowledgeSnapshot(
+            catalog=catalog_items,
+            slots=slots,
+            campuses=campuses,
+            blog_posts=blogs,
+        )
+
+    # 3. Gọi Google Gemini Developer API bằng Auth Key chuẩn `AQ.`
+    key_status, _ = inspect_google_aq_key(cfg.GEMINI_API_KEY)
+    if key_status == "CONFIGURED_AQ" and cfg.APP_ENV != "test":
         gemini_result = await call_gemini_customer_assistant(
             settings=cfg,
             message=payload.message,
             history=payload.history,
-            catalog=catalog_for_llm,
-            slots=slots,
-            campuses=campuses,
-            blog_posts=blog_posts,
+            knowledge=knowledge,
             budget_vnd=payload.budget_vnd,
             need_tag=payload.need_tag,
         )
         if gemini_result is not None:
-            # Guardrail: chỉ giữ lại các product_id thật sự tồn tại trong danh mục DB
-            catalog_by_id = {str(item.product_id): item for item in catalog_for_llm}
+            catalog_by_id = {str(item.product_id): item for item in knowledge.catalog}
             verified_items = [
                 catalog_by_id[pid]
                 for pid in gemini_result.selected_product_ids
@@ -97,33 +129,30 @@ async def handle_customer_chat(db: AsyncSession, payload: AiChatRequest) -> AiCh
                 suggested_items=verified_items,
             )
 
-    # 3. Fallback an toàn bám dữ liệu DB thật (hiểu chào hỏi, giới thiệu web & Cẩm nang)
+    # 4. Fallback an toàn khi offline / môi trường test (tránh lặp câu mẫu cứng vô nghĩa)
     lowered_msg = payload.message.strip().lower()
     if any(k in lowered_msg for k in ("xin chào", "chào", "hello", "hi", "bạn là ai")):
         return AiChatResponse(
             reply=(
                 "Chào bạn! Mình là Trợ lý AI của LHU Mini Mart — sàn thương mại nội bộ "
                 "cho sinh viên ĐH Lạc Hồng. Bạn có thể hỏi về món ăn giá gốc 0% đội giá, "
-                "combo phòng thi, trạm Ngăn A–F, Shop Sinh viên hoặc Cẩm nang LHU nhé!"
+                "đồ phòng thi, Shop Sinh viên (/ban-hang), trạm Ngăn A–F hoặc Cẩm nang (/blog) nhé!"
             ),
             mode="REAL_DB_TOOLS",
             tools_used=tools_used,
             suggested_items=[],
         )
     if any(k in lowered_msg for k in ("cẩm nang", "cam nang", "blog", "bài viết", "bai viet")):
-        if not blog_posts:
-            blog_posts = await tool_list_published_blog_summaries(db, limit=5)
-        if blog_posts:
-            titles = "; ".join(p["title"] for p in blog_posts[:3])
+        if knowledge.blog_posts:
+            titles = "; ".join(p["title"] for p in knowledge.blog_posts[:3])
             reply = (
-                f"Mục Cẩm nang (/blog) hiện có {len(blog_posts)} bài viết thực tế cho sinh viên "
-                f"LHU (4 chủ đề: Ăn gì quanh LHU, Mùa thi & học tập, Đời sống KTX, Mẹo tiết kiệm). "
-                f"Nổi bật: {titles}."
+                f"Mục Cẩm nang (/blog) hiện có {len(knowledge.blog_posts)} bài viết thực tế cho "
+                f"sinh viên LHU. Nổi bật: {titles}."
             )
         else:
             reply = (
-                "Mục Cẩm nang (/blog) tổng hợp bài viết thực tế về ăn uống quanh 9 cơ sở LHU, "
-                "kinh nghiệm phòng thi, đời sống KTX và mẹo tiết kiệm cho sinh viên."
+                "Mục Cẩm nang (/blog) tổng hợp kinh nghiệm ăn uống quanh 9 cơ sở LHU, "
+                "mẹo phòng thi, đời sống KTX và cách tiết kiệm cho sinh viên."
             )
         return AiChatResponse(
             reply=reply,
@@ -131,39 +160,107 @@ async def handle_customer_chat(db: AsyncSession, payload: AiChatRequest) -> AiCh
             tools_used=tools_used,
             suggested_items=[],
         )
-    if any(
-        k in lowered_msg
-        for k in ("web mình có gì", "web bạn có gì", "web có gì", "có những gì", "chức năng")
-    ):
+    if any(k in lowered_msg for k in ("shop sinh viên", "mở shop", "bán hàng", "ban-hang")):
         return AiChatResponse(
             reply=(
-                "LHU Mini Mart có 3 nguồn hàng thật (Kho LHU nước uống/ăn vặt/phòng thi, "
-                "Quán đối tác 0% đội giá, Shop Sinh viên tự giao 0đ tại /ban-hang), "
-                "ship đợt 3.000đ tới Trạm Ngăn A–F của 9 cơ sở LHU, VietQR/COD và 20 bài /blog."
+                "Bạn có thể đăng ký mở Shop Sinh viên LHU ngay tại /ban-hang để bán đồ handmade, "
+                "đồ ăn nhà làm hoặc giáo trình cũ. Admin sẽ duyệt hồ sơ Shop và từng sản phẩm; "
+                "bạn được chọn giao qua Trạm Ngăn A–F (3.000đ) hoặc tự giao sân trường 0đ ship."
             ),
             mode="REAL_DB_TOOLS",
             tools_used=tools_used,
             suggested_items=[],
         )
+    if any(k in lowered_msg for k in ("ship", "phí giao", "trạm", "ngăn", "giao hàng")):
+        return AiChatResponse(
+            reply=(
+                "LHU Mini Mart giao theo đợt về Trạm Ngăn A–F tại 9 cơ sở với phí chỉ 3.000đ "
+                "đơn đầu (+2.000đ đơn thêm cùng nguồn, +3.000đ khác nguồn). Nhận hàng bằng mã vé "
+                "4 ký tự (VD: B482) trên thẻ Boarding Pass tại /orders."
+            ),
+            mode="REAL_DB_TOOLS",
+            tools_used=tools_used,
+            suggested_items=[],
+        )
+
     if suggested:
         total = sum(i.base_price for i in suggested)
         names = ", ".join(
             f"{i.name} ({f'{i.base_price:,}'.replace(',', '.')}đ)" for i in suggested
         )
         total_fmt = f"{total:,}".replace(",", ".")
-        reply = f"Gợi ý từ dữ liệu đang mở bán tại LHU Mini Mart: {names} — Tổng {total_fmt}đ."
+        reply = f"Một vài sản phẩm đang mở bán tại LHU Mini Mart: {names} — Tổng {total_fmt}đ."
+        if knowledge.slots:
+            slot_txt = ", ".join(
+                f"{s['label']} (khóa đơn {s['order_cutoff_at']})" for s in knowledge.slots[:2]
+            )
+            reply = f"{reply} Khung giờ đang mở: {slot_txt}."
     else:
-        reply = "Hiện chưa có sản phẩm phù hợp với mức ngân sách bạn yêu cầu trong đợt này."
-
-    if slots:
-        slot_txt = ", ".join(f"{s['label']} (khóa đơn {s['order_cutoff_at']})" for s in slots[:2])
-        reply = f"{reply} Khung giờ đang mở: {slot_txt}."
+        reply = (
+            "Hiện Trợ lý AI tạm bận hoặc thực đơn đợt này đang được cập nhật trên hệ thống. "
+            "Bạn có thể nhấn 'Xem tất cả món đang mở' ở Trang chủ (/), xem Bản đồ 9 cơ sở (/map) "
+            "hoặc đọc Cẩm nang LHU (/blog) rồi nhắn lại cho mình sau vài giây nhé!"
+        )
 
     return AiChatResponse(
         reply=reply,
         mode="REAL_DB_TOOLS",
         tools_used=tools_used,
         suggested_items=suggested,
+    )
+
+
+async def get_admin_ai_config(db: AsyncSession) -> AiQuotaConfigOut:
+    """Trả về cấu hình hạn mức AI động, trạng thái khóa AQ. và bộ đếm thực tế cho Admin."""
+    cfg = get_settings()
+    policy = await load_ai_quota_policy(db)
+    usage = await get_ai_quota_usage()
+    key_status, key_preview = inspect_google_aq_key(cfg.GEMINI_API_KEY)
+    models = resolve_candidate_models(cfg.GEMINI_MODEL)
+
+    return AiQuotaConfigOut(
+        enabled=policy.enabled,
+        per_minute_per_user=policy.per_minute_per_user,
+        per_day_per_user=policy.per_day_per_user,
+        per_minute_global=policy.per_minute_global,
+        per_day_global=policy.per_day_global,
+        key_status=key_status,
+        key_preview=key_preview,
+        active_model=models[0],
+        fallback_models=models[1:],
+        used_this_minute_global=usage.used_this_minute_global,
+        used_today_global=usage.used_today_global,
+        minute_reset_after_seconds=usage.minute_reset_after_seconds,
+        day_reset_after_seconds=usage.day_reset_after_seconds,
+        updated_at=policy.updated_at,
+    )
+
+
+async def update_admin_ai_config(
+    db: AsyncSession, payload: UpdateAiQuotaConfigRequest, admin: CurrentUser
+) -> AiQuotaConfigOut:
+    """Admin cập nhật hạn mức lượt gọi AI theo phút & ngày, có hiệu lực ngay lập tức."""
+    await save_ai_quota_policy(
+        db,
+        enabled=payload.enabled,
+        per_minute_per_user=payload.per_minute_per_user,
+        per_day_per_user=payload.per_day_per_user,
+        per_minute_global=payload.per_minute_global,
+        per_day_global=payload.per_day_global,
+        admin=admin,
+    )
+    return await get_admin_ai_config(db)
+
+
+async def run_admin_ai_connection_test() -> AiConnectionTestOut:
+    """Admin bấm 1 chạm kiểm tra kết nối Google Gemini bằng khóa AQ."""
+    res = await test_gemini_aq_connection(get_settings())
+    return AiConnectionTestOut(
+        ok=res.ok,
+        key_status=res.key_status,
+        model_used=res.model_used,
+        latency_ms=res.latency_ms,
+        detail=res.detail,
     )
 
 
