@@ -15,6 +15,8 @@ from app.modules.ai_assistant.gemini_client import call_gemini_customer_assistan
 from app.modules.ai_assistant.mcp_tools import (
     normalize_dish_name,
     tool_check_delivery_slot,
+    tool_list_campuses_summary,
+    tool_list_published_blog_summaries,
     tool_parse_daily_menu_photo,
     tool_search_products,
     tool_suggest_combo_by_budget,
@@ -64,14 +66,18 @@ async def handle_customer_chat(db: AsyncSession, payload: AiChatRequest) -> AiCh
     tools_used.append("check_delivery_slot")
     slots = await tool_check_delivery_slot(db)
 
-    # 2. Gọi Gemini API thật khi đã cấu hình GEMINI_API_KEY (tránh gọi mạng trong APP_ENV=test)
+    # 2. Gọi Gemini / Vertex Express kèm tri thức toàn bộ web khi đã cấu hình GEMINI_API_KEY
     if cfg.GEMINI_API_KEY.strip() and cfg.APP_ENV != "test":
+        campuses = await tool_list_campuses_summary(db)
+        blog_posts = await tool_list_published_blog_summaries(db, limit=20)
         gemini_result = await call_gemini_customer_assistant(
             settings=cfg,
             message=payload.message,
             history=payload.history,
             catalog=catalog_for_llm,
             slots=slots,
+            campuses=campuses,
+            blog_posts=blog_posts,
             budget_vnd=payload.budget_vnd,
             need_tag=payload.need_tag,
         )
@@ -90,7 +96,30 @@ async def handle_customer_chat(db: AsyncSession, payload: AiChatRequest) -> AiCh
                 suggested_items=verified_items,
             )
 
-    # 3. Fallback an toàn bám dữ liệu DB thật nếu chưa có key / đang test / Gemini tạm gián đoạn
+    # 3. Fallback an toàn bám dữ liệu DB thật (hiểu chào hỏi & hỏi giới thiệu web)
+    lowered_msg = payload.message.strip().lower()
+    if any(k in lowered_msg for k in ("xin chào", "chào", "hello", "hi", "bạn là ai")):
+        return AiChatResponse(
+            reply=(
+                "Chào bạn! Mình là Trợ lý AI của LHU Mini Mart — sàn thương mại nội bộ "
+                "cho sinh viên ĐH Lạc Hồng. Bạn có thể hỏi về món ăn giá gốc 0% đội giá, "
+                "combo phòng thi, trạm Ngăn A–F, Shop Sinh viên hoặc Cẩm nang LHU nhé!"
+            ),
+            mode="REAL_DB_TOOLS",
+            tools_used=tools_used,
+            suggested_items=[],
+        )
+    if any(k in lowered_msg for k in ("web mình có gì", "web có gì", "có những gì", "chức năng")):
+        return AiChatResponse(
+            reply=(
+                "LHU Mini Mart có 3 nguồn hàng thật (Kho LHU nước uống/ăn vặt/phòng thi, "
+                "Quán đối tác 0% đội giá, Shop Sinh viên tự giao 0đ tại /ban-hang), "
+                "ship đợt 3.000đ tới Trạm Ngăn A–F của 9 cơ sở LHU, VietQR/COD và 20 bài /blog."
+            ),
+            mode="REAL_DB_TOOLS",
+            tools_used=tools_used,
+            suggested_items=[],
+        )
     if suggested:
         total = sum(i.base_price for i in suggested)
         names = ", ".join(

@@ -302,8 +302,15 @@ async def test_gemini_json_extraction_and_hallucination_guardrail(
     import uuid
 
     from app.modules.ai_assistant import service as ai_service
-    from app.modules.ai_assistant.gemini_client import GeminiChatResult, _extract_json_payload
+    from app.modules.ai_assistant.gemini_client import (
+        GeminiChatResult,
+        _extract_json_payload,
+        _resolve_endpoints,
+    )
     from app.modules.ai_assistant.schemas import AiChatRequest, AiSuggestedItem
+
+    assert _resolve_endpoints("AQ.Ab8RN6I_sample")[0][0] == "vertex_express"
+    assert _resolve_endpoints("AIzaSy_sample")[0][0] == "genai_dev"
 
     real_id = uuid.uuid4()
     fake_id = str(uuid.uuid4())
@@ -349,16 +356,24 @@ async def test_gemini_json_extraction_and_hallucination_guardrail(
     async def _fake_slots(*_args: object, **_kwargs: object) -> list[dict[str, str]]:
         return [{"label": "Đợt Trưa", "order_cutoff_at": "11:30", "pickup_window": "12:00-12:30"}]
 
+    async def _fake_campuses(*_args: object, **_kwargs: object) -> list[dict[str, str]]:
+        return [{"code": "3", "name": "Cơ sở 3 (Khu Bửu Long)", "status": "ACTIVE"}]
+
+    async def _fake_blogs(*_args: object, **_kwargs: object) -> list[dict[str, str]]:
+        return [{"slug": "com-trua-cs3", "title": "Cơm trưa CS3", "category": "an-gi-quanh-lhu"}]
+
     async def _fake_gemini(*_args: object, **_kwargs: object) -> GeminiChatResult:
         return GeminiChatResult(
             reply="Trưa nay thử Cơm tấm sườn bì chả 28.000đ giao trạm Ngăn A–F nhé!",
             selected_product_ids=[str(real_id), fake_id],
-            model_used="gemini-2.5-flash",
+            model_used="vertex_express:gemini-2.5-flash",
         )
 
     monkeypatch.setattr(ai_service, "get_settings", lambda: fake_cfg)
     monkeypatch.setattr(ai_service, "tool_search_products", _fake_search)
     monkeypatch.setattr(ai_service, "tool_check_delivery_slot", _fake_slots)
+    monkeypatch.setattr(ai_service, "tool_list_campuses_summary", _fake_campuses)
+    monkeypatch.setattr(ai_service, "tool_list_published_blog_summaries", _fake_blogs)
     monkeypatch.setattr(ai_service, "call_gemini_customer_assistant", _fake_gemini)
 
     result = await ai_service.handle_customer_chat(
@@ -366,6 +381,6 @@ async def test_gemini_json_extraction_and_hallucination_guardrail(
         AiChatRequest(message="Trưa nay ăn gì ngon ở cơ sở 3?"),
     )
     assert result.mode == "GEMINI_PROXY"
-    assert "gemini:gemini-2.5-flash" in result.tools_used
+    assert "gemini:vertex_express:gemini-2.5-flash" in result.tools_used
     assert len(result.suggested_items) == 1
     assert result.suggested_items[0].product_id == real_id

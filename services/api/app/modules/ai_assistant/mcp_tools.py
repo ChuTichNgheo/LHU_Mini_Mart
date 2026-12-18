@@ -17,6 +17,8 @@ from app.modules.ai_assistant.schemas import (
     McpToolDescriptor,
 )
 from app.modules.allocation.models import DeliverySlot
+from app.modules.blog.models import BlogPost, BlogPostStatus
+from app.modules.campuses.models import Campus
 from app.modules.catalog.models import Product, ProductSourceType
 from app.modules.orders.models import Order
 
@@ -165,6 +167,48 @@ async def tool_check_delivery_slot(db: AsyncSession) -> list[dict[str, str]]:
             "pickup_window": f"{s.pickup_start_at}-{s.pickup_end_at}",
         }
         for s in slots
+    ]
+
+
+async def tool_list_published_blog_summaries(
+    db: AsyncSession, *, limit: int = 20
+) -> list[dict[str, str]]:
+    """Đọc danh sách tiêu đề & tóm tắt các bài Cẩm nang SEO đã xuất bản để AI hiểu toàn web."""
+    posts = (
+        (
+            await db.execute(
+                select(BlogPost)
+                .where(BlogPost.status == BlogPostStatus.PUBLISHED.value)
+                .order_by(BlogPost.published_at.desc())
+                .limit(limit)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return [
+        {
+            "slug": p.slug,
+            "title": p.title,
+            "category": p.category_slug,
+            "excerpt": p.excerpt[:140],
+        }
+        for p in posts
+    ]
+
+
+async def tool_list_campuses_summary(db: AsyncSession) -> list[dict[str, str]]:
+    """Đọc danh sách cơ sở LHU & trạng thái thực tế để AI trả lời chuẩn địa bàn."""
+    campuses = (
+        (await db.execute(select(Campus).order_by(Campus.short_code))).scalars().all()
+    )
+    return [
+        {
+            "code": c.short_code,
+            "name": c.name,
+            "status": c.status,
+        }
+        for c in campuses
     ]
 
 

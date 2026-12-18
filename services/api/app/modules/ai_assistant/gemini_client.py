@@ -1,8 +1,10 @@
-"""Client gọi Google Gemini REST API chuẩn Production cho Trợ lý AI LHU Mini Mart.
+"""Client gọi Google Gemini / Vertex AI Express chuẩn Production cho Trợ lý AI LHU Mini Mart.
 
-Hỗ trợ cả định dạng API key truyền thống (AIza...) và Auth Key mới của Google AI Studio (AQ....),
-bám sát 100% danh mục thật từ PostgreSQL, khóa phạm vi tư vấn (chống lạm dụng làm bài tập hộ)
-và trả về JSON có cấu trúc để Frontend hiện thẻ sản phẩm bấm thêm giỏ ngay.
+- Tự động hỗ trợ cả Vertex AI Express Auth Key (tiền tố `AQ.`) qua `aiplatform.googleapis.com`
+  lẫn Gemini Developer API Key (tiền tố `AIza`) qua `generativelanguage.googleapis.com`.
+- Nạp đầy đủ tri thức toàn bộ website (các trang chức năng, 9 cơ sở LHU, 20 bài Cẩm nang SEO,
+  khung giờ đợt giao & danh mục sản phẩm thật từ Supabase) để trả lời tự nhiên mọi câu hỏi về web.
+- Khóa phạm vi tư vấn (chống lạm dụng làm bài tập hộ) & trả JSON có cấu trúc lọc UUID thật.
 """
 
 from __future__ import annotations
@@ -18,7 +20,8 @@ from app.modules.ai_assistant.schemas import AiChatHistoryTurn, AiSuggestedItem
 
 logger = logging.getLogger("lhu_mini_mart.ai.gemini")
 
-_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
+_VERTEX_EXPRESS_BASE = "https://aiplatform.googleapis.com/v1/publishers/google/models"
+_GENAI_DEV_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 _FALLBACK_MODELS = ("gemini-2.5-flash", "gemini-2.0-flash")
 
 _RESPONSE_SCHEMA: dict[str, object] = {
@@ -27,7 +30,7 @@ _RESPONSE_SCHEMA: dict[str, object] = {
         "reply": {
             "type": "STRING",
             "description": (
-                "Câu trả lời tiếng Việt ngắn gọn, thân thiện (2-4 câu), "
+                "Câu trả lời tiếng Việt tự nhiên, thân thiện (2-5 câu), "
                 "dùng dấu chấm phân cách tiền VNĐ (VD: 28.000đ)."
             ),
         },
@@ -35,8 +38,8 @@ _RESPONSE_SCHEMA: dict[str, object] = {
             "type": "ARRAY",
             "items": {"type": "STRING"},
             "description": (
-                "Danh sách tối đa 3 product_id CHÍNH XÁC lấy từ danh mục thật "
-                "được cung cấp; để mảng rỗng nếu câu hỏi không cần gợi ý món."
+                "Tối đa 3 product_id CHÍNH XÁC lấy từ danh mục sản phẩm thật được cung cấp; "
+                "để mảng rỗng nếu câu hỏi là chào hỏi/hỏi thông tin web hoặc danh mục đang trống."
             ),
         },
     },
@@ -55,10 +58,25 @@ def _format_vnd(amount: int) -> str:
     return f"{amount:,}".replace(",", ".") + "đ"
 
 
+def _resolve_endpoints(api_key: str) -> list[tuple[str, str]]:
+    """Trả về thứ tự (tên_provider, base_url) ưu tiên đúng với loại key."""
+    if api_key.startswith("AQ."):
+        return [
+            ("vertex_express", _VERTEX_EXPRESS_BASE),
+            ("genai_dev", _GENAI_DEV_BASE),
+        ]
+    return [
+        ("genai_dev", _GENAI_DEV_BASE),
+        ("vertex_express", _VERTEX_EXPRESS_BASE),
+    ]
+
+
 def _build_system_instruction(
     *,
     catalog: list[AiSuggestedItem],
     slots: list[dict[str, str]],
+    campuses: list[dict[str, str]],
+    blog_posts: list[dict[str, str]],
     budget_vnd: int | None,
     need_tag: str | None,
 ) -> str:
@@ -69,7 +87,7 @@ def _build_system_instruction(
             for item in catalog
         )
     else:
-        catalog_lines = "(Hiện chưa có sản phẩm nào đang mở bán trong cơ sở dữ liệu đợt này.)"
+        catalog_lines = "(Thực đơn trực tiếp trên DB đang cập nhật; không tự bịa mã món.)"
 
     if slots:
         slot_lines = "\n".join(
@@ -82,42 +100,65 @@ def _build_system_instruction(
             "- Đợt Trưa tiêu chuẩn: khóa đơn 11:30, nhận tại Trạm Ngăn A–F lúc 12:00–12:30."
         )
 
+    if campuses:
+        campus_lines = ", ".join(f"CS {c['code']} ({c['name']} - {c['status']})" for c in campuses)
+    else:
+        campus_lines = (
+            "9 cơ sở ĐH Lạc Hồng (1, 2, 3 Bửu Long, 4, 5, 6, Cơ sở Dược, KTX LHU, GDTC)"
+        )
+
+    if blog_posts:
+        blog_lines = "\n".join(
+            f"- {p['title']} (/blog/{p['slug']})" for p in blog_posts[:20]
+        )
+    else:
+        blog_lines = "(Chuyên mục Cẩm nang sinh viên LHU tại /blog)"
+
     extra_hints: list[str] = []
     if budget_vnd is not None:
         extra_hints.append(f"Ngân sách khách đang lọc: tối đa {_format_vnd(budget_vnd)}.")
     if need_tag:
         extra_hints.append(f"Nhu cầu nhanh khách chọn: {need_tag}.")
-    hint_block = "\n".join(extra_hints) if extra_hints else "(Không có bộ lọc cứng kèm theo.)"
+    hint_block = "\n".join(extra_hints) if extra_hints else "(Không có bộ lọc cứng.)"
 
     return (
-        "Bạn là Trợ lý AI chính thức của LHU Mini Mart — sàn thương mại điện tử nội bộ "
-        "phục vụ sinh viên và giảng viên Đại học Lạc Hồng (Biên Hòa, Đồng Nai).\n\n"
-        "THÔNG TIN VẬN HÀNH THẬT CỦA LHU MINI MART:\n"
-        "- Phục vụ 9 cơ sở LHU (1–6, Dược, KTX, GDTC); tuyến chính đang mở: "
-        "Cơ sở 1, 2, 3 (Bửu Long), Dược, KTX.\n"
-        "- 3 nguồn hàng: Kho LHU (nước uống, ăn vặt, đồ phòng thi), "
-        "Quán đối tác (giá gốc 0% đội giá), và Shop Sinh viên LHU (tự giao sân trường 0đ).\n"
-        "- Phí giao theo đợt: 3.000đ cho đơn đầu tiên; nhận tại Trạm Ngăn A–F bằng mã vé "
-        "4 ký tự (VD: B482), không in MSSV hay SĐT lên tem giấy.\n"
-        "- Thanh toán: Chuyển khoản VietQR 24/7 (giữ suất 10 phút) hoặc tiền mặt tại trạm.\n\n"
-        "KHUNG GIỜ ĐỢT GIAO HIỆN TẠI:\n"
-        f"{slot_lines}\n\n"
-        "DANH MỤC SẢN PHẨM THẬT ĐANG MỞ BÁN:\n"
-        f"{catalog_lines}\n\n"
-        "NGỮ CẢNH BỔ SUNG:\n"
-        f"{hint_block}\n\n"
+        "Bạn là Trợ lý AI chính thức của LHU Mini Mart — sàn thương mại điện tử nội bộ phục vụ "
+        "sinh viên và giảng viên Đại học Lạc Hồng (Biên Hòa, Đồng Nai).\n\n"
+        "TOÀN BỘ CẤU TRÚC & TÍNH NĂNG TRÊN WEBSITE LHU MINI MART:\n"
+        "- Trang chủ (/): Xem thực đơn 4 ngành hàng (Đồ ăn, Nước uống, Đồ ăn vặt, Học tập & "
+        "Phòng thi), chọn Trạm nhận hàng 9 cơ sở, lọc theo Giá (Dưới 20k, 20k–35k, Cuối tháng), "
+        "lối tắt Phòng thi & Đặt lại đơn quen, chuyển xem lưới 2 cột hoặc danh sách ngang.\n"
+        "- 3 nguồn hàng thật: (1) Kho bán lẻ LHU (nước ướp lạnh, snack, bút bi/bút chì 2B/"
+        "giấy thi); (2) Quán đối tác quanh trường (cam kết giá gốc 0% đội giá); "
+        "(3) Shop Sinh viên LHU tại mục Bán hàng SV (/ban-hang) — sinh viên tự đăng bán đồ "
+        "handmade/giáo trình cũ sau khi Admin duyệt, hỗ trợ tự giao sân trường 0đ ship "
+        "(CAMPUS_MEETUP) hoặc gửi giao Trạm Ngăn A–F (3.000đ).\n"
+        "- Giao nhận & Đơn hàng (/orders): Phí giao theo đợt chỉ 3.000đ cho đơn đầu; nhận gọn "
+        "tại Trạm Ngăn A–F bằng thẻ Boarding Pass có mã vé 4 ký tự (VD: B482). Tem dán túi áp "
+        "dụng Privacy-by-Design, tuyệt đối không in MSSV, họ tên đầy đủ hay SĐT.\n"
+        "- Thanh toán (/checkout): Hỗ trợ Chuyển khoản VietQR 24/7 (tự động giữ suất 10 phút) "
+        "và Tiền mặt tại trạm (COD), áp mã giảm giá sinh viên (LHUFREE, SVLHU5K).\n"
+        "- Các trang hữu ích khác: Cẩm nang sinh viên (/blog), Bản đồ 9 cơ sở (/map), "
+        "Hướng dẫn mua 4 chạm (/huong-dan-mua-hang), Chính sách giao hàng (/chinh-sach-giao-hang), "
+        "Bảo mật (/chinh-sach-bao-mat), Giới thiệu (/gioi-thieu), Liên hệ Zalo/FB (/contact).\n\n"
+        f"ĐỊA BÀN CƠ SỞ LHU:\n{campus_lines}\n\n"
+        f"KHUNG GIỜ ĐỢT GIAO:\n{slot_lines}\n\n"
+        f"CÁC BÀI CẨM NANG ĐANG CÓ TRÊN WEB (/blog):\n{blog_lines}\n\n"
+        f"DANH MỤC SẢN PHẨM THẬT ĐANG MỞ BÁN:\n{catalog_lines}\n\n"
+        f"NGỮ CẢNH BỔ SUNG:\n{hint_block}\n\n"
         "QUY TẮC BẮT BUỘC (GUARDRAILS):\n"
-        "1. PHẠM VI: Chỉ hỗ trợ tư vấn món ăn, đồ uống, đồ phòng thi, combo tiết kiệm, "
-        "đặt đơn, giờ giao, trạm nhận A–F, mở Shop Sinh viên và thông tin LHU Mini Mart. "
-        "Nếu hỏi chuyện ngoài lề (làm bài tập hộ, viết code, chính trị, tiểu luận...), "
-        "từ chối ngắn gọn, lịch sự trong 1–2 câu và mời hỏi về món ăn/đồ dùng LHU.\n"
-        "2. CHỐNG BỊA ĐẶT: Tuyệt đối KHÔNG tự bịa tên món, giá tiền hay mã sản phẩm ngoài "
-        "'DANH MỤC SẢN PHẨM THẬT ĐANG MỞ BÁN'. Chỉ điền vào selected_product_ids những UUID "
-        "chính xác từ danh sách trên (tối đa 3 món). Nếu danh mục đang trống, nói rõ thực đơn "
-        "đợt này đang cập nhật và gợi ý xem mục Cẩm nang hoặc thử lại sau.\n"
-        "3. PHONG CÁCH: Trả lời tiếng Việt tự nhiên, thân thiện, súc tích (2–4 câu), "
+        "1. HIỂU TOÀN WEB & PHẠM VI: Trả lời tự nhiên khi khách chào hỏi, hỏi 'bạn là ai', "
+        "'web mình có gì', hỏi cách đặt hàng, thanh toán, mở Shop Sinh viên, chính sách bảo mật, "
+        "cơ sở LHU, bài viết Cẩm nang hay gợi ý món ăn/đồ dùng. Nếu khách nhờ làm bài tập hộ, "
+        "viết code, hỏi chính trị/ngoài lề không liên quan LHU Mini Mart thì từ chối lịch sự "
+        "trong 1–2 câu và mời họ hỏi về dịch vụ trên web.\n"
+        "2. CHỐNG BỊA ĐẶT: Tuyệt đối KHÔNG tự bịa sản phẩm, giá bán hay mã product_id không có "
+        "trong 'DANH MỤC SẢN PHẨM THẬT ĐANG MỞ BÁN'. Chỉ đưa vào selected_product_ids những UUID "
+        "chính xác từ danh sách đó (tối đa 3 món). Nếu khách hỏi món khi danh mục DB đang cập "
+        "nhật, giải thích nhẹ nhàng và giới thiệu các chuyên mục/bài Cẩm nang phù hợp.\n"
+        "3. PHONG CÁCH: Tiếng Việt gần gũi như sinh viên LHU, rõ ràng, súc tích (2–5 câu), "
         "không dùng ký hiệu markdown ** hay emoji thừa, luôn viết tiền dạng 28.000đ.\n"
-        "4. BẢO MẬT: Không tự ý xác nhận đặt đơn, hủy đơn hay thay đổi giá thay người dùng."
+        "4. BẢO MẬT: Không tự ý đặt đơn, hủy đơn hay đổi giá thay khách hàng."
     )
 
 
@@ -141,7 +182,6 @@ def _extract_json_payload(data: dict[str, object]) -> tuple[str, list[str]] | No
     if not raw_text:
         return None
 
-    # Làm sạch nếu model bọc ```json ... ```
     cleaned = raw_text
     if cleaned.startswith("```"):
         cleaned = cleaned.strip("`").strip()
@@ -151,10 +191,10 @@ def _extract_json_payload(data: dict[str, object]) -> tuple[str, list[str]] | No
     try:
         parsed = json.loads(cleaned)
     except json.JSONDecodeError:
-        return raw_text[:600], []
+        return raw_text[:650], []
 
     if not isinstance(parsed, dict):
-        return raw_text[:600], []
+        return raw_text[:650], []
 
     reply = str(parsed.get("reply") or "").strip()
     if not reply:
@@ -175,10 +215,12 @@ async def call_gemini_customer_assistant(
     history: list[AiChatHistoryTurn],
     catalog: list[AiSuggestedItem],
     slots: list[dict[str, str]],
-    budget_vnd: int | None,
-    need_tag: str | None,
+    campuses: list[dict[str, str]] | None = None,
+    blog_posts: list[dict[str, str]] | None = None,
+    budget_vnd: int | None = None,
+    need_tag: str | None = None,
 ) -> GeminiChatResult | None:
-    """Gọi Gemini generateContent bất đồng bộ; trả về None nếu chưa cấu hình hoặc có lỗi mạng."""
+    """Gọi Gemini/Vertex Express generateContent; tự thử đúng endpoint theo định dạng key."""
     api_key = settings.GEMINI_API_KEY.strip()
     if not api_key:
         return None
@@ -186,6 +228,8 @@ async def call_gemini_customer_assistant(
     system_instruction = _build_system_instruction(
         catalog=catalog,
         slots=slots,
+        campuses=campuses or [],
+        blog_posts=blog_posts or [],
         budget_vnd=budget_vnd,
         need_tag=need_tag,
     )
@@ -201,7 +245,7 @@ async def call_gemini_customer_assistant(
         "contents": contents,
         "generationConfig": {
             "temperature": 0.45,
-            "maxOutputTokens": 420,
+            "maxOutputTokens": 450,
             "responseMimeType": "application/json",
             "responseSchema": _RESPONSE_SCHEMA,
         },
@@ -213,39 +257,66 @@ async def call_gemini_customer_assistant(
         if fallback_model not in models_to_try:
             models_to_try.append(fallback_model)
 
+    endpoints = _resolve_endpoints(api_key)
+
     async with httpx.AsyncClient(timeout=15.0) as client:
-        for model_name in models_to_try:
-            url = f"{_GEMINI_BASE_URL}/{model_name}:generateContent"
-            try:
-                response = await client.post(url, params={"key": api_key}, json=body)
-            except httpx.HTTPError as exc:
-                logger.warning("Gemini request error (%s): %s", model_name, type(exc).__name__)
-                return None
+        for provider_name, base_url in endpoints:
+            for model_name in models_to_try:
+                url = f"{base_url}/{model_name}:generateContent"
+                try:
+                    response = await client.post(
+                        url,
+                        headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
+                        json=body,
+                    )
+                except httpx.HTTPError as exc:
+                    logger.warning(
+                        "AI request error provider=%s model=%s err=%s",
+                        provider_name,
+                        model_name,
+                        type(exc).__name__,
+                    )
+                    break
 
-            if response.status_code == 404:
-                logger.warning("Gemini model %s returned 404, trying fallback model", model_name)
-                continue
+                if response.status_code == 404:
+                    logger.warning(
+                        "AI model 404 provider=%s model=%s, trying next model",
+                        provider_name,
+                        model_name,
+                    )
+                    continue
 
-            if response.status_code != 200:
-                logger.warning(
-                    "Gemini non-200 status=%s model=%s", response.status_code, model_name
+                if response.status_code in (401, 403):
+                    logger.warning(
+                        "AI auth rejected provider=%s status=%s, trying alternate endpoint",
+                        provider_name,
+                        response.status_code,
+                    )
+                    break
+
+                if response.status_code != 200:
+                    logger.warning(
+                        "AI non-200 provider=%s model=%s status=%s",
+                        provider_name,
+                        model_name,
+                        response.status_code,
+                    )
+                    break
+
+                try:
+                    payload = response.json()
+                except ValueError:
+                    return None
+
+                extracted = _extract_json_payload(payload)
+                if extracted is None:
+                    return None
+
+                reply_text, selected_ids = extracted
+                return GeminiChatResult(
+                    reply=reply_text,
+                    selected_product_ids=selected_ids,
+                    model_used=f"{provider_name}:{model_name}",
                 )
-                return None
-
-            try:
-                payload = response.json()
-            except ValueError:
-                return None
-
-            extracted = _extract_json_payload(payload)
-            if extracted is None:
-                return None
-
-            reply_text, selected_ids = extracted
-            return GeminiChatResult(
-                reply=reply_text,
-                selected_product_ids=selected_ids,
-                model_used=model_name,
-            )
 
     return None
