@@ -183,6 +183,17 @@ export const VendorOrderSchema = z.object({
 });
 export type VendorOrder = z.infer<typeof VendorOrderSchema>;
 
+export const VendorOrderFeedItemSchema = VendorOrderSchema.extend({
+  created_at: IsoDateTimeSchema,
+  slot_id: UuidSchema,
+  slot_label: z.string().nullable().optional(),
+  collect_start_at: z.string().nullable().optional(),
+  order_status: OrderStatusSchema,
+  payment_status: PaymentStatusSchema,
+  vendor_short_name: z.string(),
+});
+export type VendorOrderFeedItem = z.infer<typeof VendorOrderFeedItemSchema>;
+
 export const OrderSchema = z.object({
   id: UuidSchema,
   short_code: OrderShortCodeSchema,

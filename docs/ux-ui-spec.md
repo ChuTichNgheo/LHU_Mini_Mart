@@ -35,18 +35,19 @@ Tối ưu **4 thao tác hoàn tất đơn** (`LCP ≤ 2.5s`, `INP ≤ 200ms`, `C
 
 ---
 
-## 3. Giao diện Quán Đối tác (`apps/management` — Role `VENDOR`) *(Đã chốt Phiên 3)*
+## 3. Giao diện Quán Đối tác (`apps/management` — Merchant KDS v3, Role `VENDOR`)
 
-- **Bố cục 2 Tab lớn (Phương án A — tối ưu điện thoại):**
-  - **Tab 1 — `CẦN LÀM NGAY`:**
-    - *Khối trên (Gom tổng món):* Hiện tổng số phần từng món cần nấu 1 lượt + nút **`HẾT MÓN NÀY` 1 chạm** ngay cạnh mỗi món (khóa bán ngay trên web khách).
-    - *Khối dưới (Từng thẻ đơn):* Hiển thị nổi bật **Khung 4 ô Tem giấy** (`CƠ SỞ 1–6/D/K/T · PHÒNG · MÃ ĐƠN #042 · KIỆN 1/2` — **cấm hiện MSSV/tên đầy đủ**), ghi chú riêng bôi nền vàng đậm (*KHÔNG HÀNH, ÍT CƠM*), nút xanh to **`ĐÃ ĐÓNG TÚI XONG` (`≥ 48px`)**, kèm nút **`BÁO THIẾU CHO ADMIN`** khi cần bồi hoàn.
-  - **Tab 2 — `ĐÃ XONG & TIỀN HÔM NAY`:** Hiện tổng tiền quán thực nhận (`95%`) + lịch sử đã đối soát/chuyển khoản.
-- **Luồng AI Chụp ảnh Cập nhật Món hằng ngày (Phương án A — Guardrail 4 lớp):**
-  - Nút camera nổi to góc dưới **`+ CHỤP MÓN HÔM NAY`** hỗ trợ: *Chụp 1 món*, *Chụp cả khay 4–6 món*, hoặc *Chọn nhiều ảnh từ thư viện máy*.
-  - AI cắt ảnh (`Pillow`) + nhận diện món + tra trí nhớ quán (`vendor_dish_memory`) → luôn ra **`BẢN NHÁP HÔM NAY (DRAFT)`** (không tự đăng bán).
-  - Món quen: điền sẵn `Giá cũ` + 2 nút to **`-5k` / `+5k`**. Món mới/phân vân: ô cam chọn nhanh `20k | 25k | 30k | 35k`. Kèm nút chọn **Giới hạn suất đợt này** (`10 | 20 | 30 suất`) → bấm **`MỞ BÁN TẤT CẢ`**.
-- **Âm báo & Hybrid Override:** Phát chuông báo khi có đơn mới; quá 5–10 phút quán chưa bấm `NHẬN ĐƠN` sẽ tự bắn cảnh báo đỏ về Admin để gọi hỗ trợ (khóa chống xác nhận trùng).
+- **Bản sắc & Shell chuyên biệt (đồng bộ Warm Cream × Deep Navy × Terracotta × Deep Teal, không lẫn chữ Sandbox/chuyển vai trò ở tài khoản thật):**
+  - **Desktop / Tablet ngang (`≥ 1024px`) — Bố cục 2 cột chuẩn Kitchen Display System:**
+    - *Top Bar gọn (`64px`):* Logo + Tên quán + trạng thái `● Đang nhận đơn` / `Tạm nghỉ` (hiện badge khóa nếu Admin tạm khóa tài khoản) · giữa là thanh Đợt giao live (`Đợt Trưa 12:00 • Gom hàng 11:30 • Trực tuyến`) · phải là 3 tab segmented (`Đơn bếp (N)` · `Thực đơn` · `Doanh thu`), popover chuông Web Audio (*Bật/tắt + Nghe thử*), **duy nhất 1 nút `Chụp món AI`** và nút Đăng xuất.
+    - *Cột trái cố định (`TỔNG PHẦN CẦN NẤU · X phần`):* Gom tổng số phần từng món cần nấu ngay kèm **công tắc gạt `Còn / Hết`** (xanh ngọc bên phải khi Còn; xám bên trái + toast Hoàn tác 4,5s khi gạt Hết), khối *Món khác đang bán* và tóm tắt *Trạng thái bếp*.
+    - *Cột phải (Lưới Thẻ Đơn 2 cột + bộ lọc `Tất cả · Chờ nhận · Đang nấu · Đã xong`):*
+      - Header thẻ: Mã `#042` (`JetBrains Mono`), vạch đỏ mảnh đỉnh thẻ + pill cảnh báo gọn khi quá 5p (`Chờ Xp • LHU hỗ trợ gọi`), giá đơn căn phải.
+      - **Dải Tem Giao Hàng 1 dòng (`CompactThermalStrip` — Privacy-by-Design, cấm lộ MSSV/SĐT):** 4 ô `[CS K | P.K205 | #042 | Kiện 1/2]` + icon khiên (bấm vào phóng to khung 4 ô chép tay) + nút **`In tem (N)`** in tem nhiệt có Linh vật LHU & QR.
+      - Danh sách món tách dòng gọn, ghi chú khách trong callout hổ phách dịu (`#FEF6E7`, viền trái `#D98A1F`), nút phụ `Báo thiếu` nhỏ gọn tránh bấm nhầm, nút đáy `≥ 48px` (`Nhận đơn ngay` Deep Navy `#16213E` → `Đã đóng túi xong` Xanh ngọc `#1F7A72`).
+  - **Mobile (`< 1024px`):** Header 2 dải gọn (chạm tên quán mở sheet *Trạng thái quán / Chuông / Đăng xuất*), khối *Tổng phần cần nấu* dạng thẻ gập/mở nhanh, danh sách thẻ đơn 1 cột và **Bottom Navigation 3 tab** (`Đơn bếp` · `Thực đơn` · `Doanh thu`).
+- **Tab `Thực đơn` & Luồng AI Chụp ảnh Menu (Guardrail 4 lớp):** Tìm món + công tắc `Còn/Hết` 1 chạm + nút **`Chụp ảnh món hôm nay (AI)`** luôn tạo **`BẢN NHÁP HÔM NAY (DRAFT)`** (không tự mở bán); món quen điền sẵn giá cũ + `-5k/+5k`, món mới chọn nhanh `20k | 25k | 30k | 35k` và giới hạn suất → bấm **`MỞ BÁN TẤT CẢ`**.
+- **Tab `Doanh thu`:** Thẻ tổng kết tiền quán thực nhận (`95%` — 0% đội giá) kèm 3 chỉ số (*Đơn đã xong · Tổng tiền món · Hoa hồng 5%*) và lịch sử đơn hoàn thành.
 
 ---
 

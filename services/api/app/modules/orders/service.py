@@ -38,12 +38,14 @@ from app.modules.orders.schemas import (
     OrderOut,
     PaperLabelOut,
     ShortageReportRequest,
+    VendorOrderFeedItemOut,
     VendorOrderOut,
 )
 from app.modules.payments.models import Payment, PaymentProvider
 from app.modules.promotions.schemas import ApplyPromotionRequest
 from app.modules.promotions.service import evaluate_promotion, redeem_promotion
 from app.modules.vendors.models import Vendor, VendorConfirmationMode, VendorStatus
+from app.modules.vendors.service import ensure_vendor_account_active
 
 
 def _build_paper_labels(
@@ -517,10 +519,127 @@ async def get_order(db: AsyncSession, order_id: uuid.UUID, actor: CurrentUser) -
     return await _hydrate_order(db, order)
 
 
+async def list_my_vendor_orders(
+    db: AsyncSession,
+    actor: CurrentUser,
+    *,
+    vendor_id: uuid.UUID | None = None,
+) -> list[VendorOrderFeedItemOut]:
+    """Lấy danh sách đơn bếp của Quán đối tác (chỉ trả đúng quán thuộc sở hữu VENDOR)."""
+    await ensure_vendor_account_active(db, actor)
+
+    vendor_stmt = select(Vendor)
+    if actor.role == UserRole.VENDOR:
+        vendor_stmt = vendor_stmt.where(Vendor.owner_user_id == actor.id)
+    if vendor_id is not None:
+        vendor_stmt = vendor_stmt.where(Vendor.id == vendor_id)
+
+    vendors = (await db.execute(vendor_stmt)).scalars().all()
+    if not vendors:
+        return []
+
+    vendors_by_id = {v.id: v for v in vendors}
+    stmt = (
+        select(VendorOrder, Order)
+        .join(Order, Order.id == VendorOrder.order_id)
+        .where(VendorOrder.vendor_id.in_(list(vendors_by_id.keys())))
+        .order_by(Order.created_at.desc())
+        .limit(100)
+    )
+    rows = (await db.execute(stmt)).all()
+    if not rows:
+        return []
+
+    campus_ids = {order.campus_id for _, order in rows}
+    loc_ids = {order.fallback_location_id for _, order in rows if order.fallback_location_id}
+    slot_ids = {order.slot_id for _, order in rows}
+    vo_ids = [vo.id for vo, _ in rows]
+
+    campuses = (
+        (await db.execute(select(Campus).where(Campus.id.in_(campus_ids)))).scalars().all()
+        if campus_ids
+        else []
+    )
+    campus_by_id = {c.id: c for c in campuses}
+
+    locs = (
+        (await db.execute(select(PickupLocation).where(PickupLocation.id.in_(loc_ids))))
+        .scalars()
+        .all()
+        if loc_ids
+        else []
+    )
+    loc_by_id = {loc.id: loc for loc in locs}
+
+    slots = (
+        (await db.execute(select(DeliverySlot).where(DeliverySlot.id.in_(slot_ids))))
+        .scalars()
+        .all()
+        if slot_ids
+        else []
+    )
+    slot_by_id = {s.id: s for s in slots}
+
+    all_items = (
+        (await db.execute(select(OrderItem).where(OrderItem.vendor_order_id.in_(vo_ids))))
+        .scalars()
+        .all()
+    )
+    items_by_vo: dict[uuid.UUID, list[OrderItem]] = defaultdict(list)
+    for item in all_items:
+        items_by_vo[item.vendor_order_id].append(item)
+
+    feed: list[VendorOrderFeedItemOut] = []
+    for vo, order in rows:
+        campus = campus_by_id.get(order.campus_id)
+        campus_code = campus.short_code if campus else "3"
+        loc = loc_by_id.get(order.fallback_location_id) if order.fallback_location_id else None
+        room_code = loc.room_code if loc else "TRAM"
+        slot = slot_by_id.get(order.slot_id)
+        vendor = vendors_by_id[vo.vendor_id]
+        feed.append(
+            VendorOrderFeedItemOut(
+                id=vo.id,
+                order_id=vo.order_id,
+                vendor_id=vo.vendor_id,
+                short_code=vo.short_code,
+                package_count=vo.package_count,
+                subtotal=vo.subtotal,
+                commission_rate_snapshot=vo.commission_rate_snapshot,
+                commission_amount=vo.commission_amount,
+                net_vendor_amount=vo.net_vendor_amount,
+                payment_recipient_type=PaymentRecipientType(vo.payment_recipient_type),
+                confirm_mode=VendorConfirmationMode(vo.confirm_mode) if vo.confirm_mode else None,
+                confirmed_by=vo.confirmed_by,
+                confirmed_at=vo.confirmed_at,
+                prep_status=VendorPrepStatus(vo.prep_status),
+                fulfillment_mode=vo.fulfillment_mode,
+                seller_handed_over_at=vo.seller_handed_over_at,
+                buyer_confirmed_at=vo.buyer_confirmed_at,
+                paper_labels=_build_paper_labels(
+                    campus_short_code=campus_code,
+                    room_code=room_code,
+                    order_short_code=vo.short_code,
+                    package_count=vo.package_count,
+                ),
+                items=[OrderItemOut.model_validate(i) for i in items_by_vo.get(vo.id, [])],
+                created_at=order.created_at,
+                slot_id=order.slot_id,
+                slot_label=slot.label if slot else None,
+                collect_start_at=slot.collect_start_at if slot else None,
+                order_status=OrderStatus(order.order_status),
+                payment_status=PaymentStatus(order.payment_status),
+                vendor_short_name=vendor.short_name,
+            )
+        )
+    return feed
+
+
 async def confirm_vendor_order(
     db: AsyncSession, vendor_order_id: uuid.UUID, actor: CurrentUser
 ) -> VendorOrderOut:
     """Xác nhận đơn Hybrid (Quán tự bấm hoặc Admin tiếp quản) — khóa chống xác nhận trùng."""
+    await ensure_vendor_account_active(db, actor)
     vo = await db.get(VendorOrder, vendor_order_id)
     if vo is None:
         raise NotFoundError(message="Không tìm thấy đơn quán", code="VENDOR_ORDER_NOT_FOUND")
@@ -582,6 +701,7 @@ async def confirm_vendor_order(
 async def mark_vendor_order_ready(
     db: AsyncSession, vendor_order_id: uuid.UUID, actor: CurrentUser
 ) -> VendorOrderOut:
+    await ensure_vendor_account_active(db, actor)
     vo = await db.get(VendorOrder, vendor_order_id)
     if vo is None:
         raise NotFoundError(message="Không tìm thấy đơn quán", code="VENDOR_ORDER_NOT_FOUND")
@@ -628,6 +748,7 @@ async def report_item_shortage(
     payload: ShortageReportRequest,
     actor: CurrentUser,
 ) -> OrderItemOut:
+    await ensure_vendor_account_active(db, actor)
     item = await db.get(OrderItem, order_item_id)
     if item is None:
         raise NotFoundError(message="Không tìm thấy dòng món", code="ORDER_ITEM_NOT_FOUND")
@@ -639,6 +760,13 @@ async def report_item_shortage(
 
     vo = await db.get(VendorOrder, item.vendor_order_id)
     assert vo is not None
+    if actor.role == UserRole.VENDOR:
+        vendor = await db.get(Vendor, vo.vendor_id)
+        if vendor is None or vendor.owner_user_id != actor.id:
+            raise ForbiddenError(
+                message="Bạn chỉ được báo thiếu món của quán mình",
+                code="VENDOR_ORDER_FORBIDDEN",
+            )
     item.missing_qty = payload.missing_qty
     item.compensation_choice = payload.compensation_choice.value
     vo.prep_status = VendorPrepStatus.SHORTAGE.value

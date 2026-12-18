@@ -88,6 +88,18 @@ class VendorOrderOut(BaseModel):
     items: list[OrderItemOut]
 
 
+class VendorOrderFeedItemOut(VendorOrderOut):
+    """Bản ghi đơn bếp cho Giao diện Quán đối tác (kèm thời gian đặt, đợt giao & trạng thái)."""
+
+    created_at: datetime
+    slot_id: uuid.UUID
+    slot_label: str | None = None
+    collect_start_at: str | None = None
+    order_status: OrderStatus
+    payment_status: PaymentStatus
+    vendor_short_name: str
+
+
 class OrderOut(BaseModel):
     id: uuid.UUID
     short_code: str

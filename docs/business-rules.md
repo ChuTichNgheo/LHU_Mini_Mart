@@ -30,9 +30,9 @@ Tài liệu quy định toàn bộ luật nghiệp vụ chính thức của hệ
    - Bảo mật đăng nhập: yêu cầu mật khẩu mạnh, **Rate Limit / khóa tạm khi đăng nhập sai nhiều lần** kết hợp Captcha.
 2. **Phân quyền 4 vai trò (RBAC — bắt buộc kiểm tra ở Backend):**
    - `CUSTOMER`: Khách mua hàng & người đăng ký Shop Sinh viên (`/ban-hang`).
-   - `VENDOR`: Chủ quán đối tác (chỉ truy cập Vendor Portal, đơn và đối soát của chính quán mình).
+   - `VENDOR`: Chủ quán đối tác — **do Admin tạo quán & cấp tài khoản 1 bước** (tự sinh/đặt mật khẩu mạnh, trả 1 lần để bàn giao), Admin toàn quyền **đặt lại mật khẩu** và **khóa/mở tài khoản** (khi khóa tự tạm ngưng nhận đơn và chặn ngay cả phiên JWT đang hoạt động, có `audit_logs`); chủ quán chỉ truy cập đơn, thực đơn và đối soát của chính quán mình.
    - `SHIPPER`: Nhân sự thu gom & giao nhận (chỉ xem tuyến, giỏ xe, trạm và đơn thuộc ca phụ trách).
-   - `ADMIN`: Quản trị toàn hệ thống, kiểm duyệt Shop/SP/Review, bản đồ, kho, phân bổ, đối soát và Dev Console.
+   - `ADMIN`: Quản trị toàn hệ thống, cấp/kiểm soát tài khoản quán, kiểm duyệt Shop/SP/Review, bản đồ, kho, phân bổ, đối soát và Dev Console.
 3. **Privacy-by-Design (Luật Bảo vệ DLCN 91/2025/QH15):**
    - **Tuyệt đối không hiển thị công khai MSSV, họ tên đầy đủ hay SĐT** trên tem giấy/tem nhiệt dán túi đồ ăn hoặc ảnh chụp xác nhận giao phòng dự phòng.
 

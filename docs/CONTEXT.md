@@ -27,13 +27,13 @@
 ## 3. Bản đồ Code Thực tế (Tự động cập nhật — Không sửa tay bên trong thẻ)
 
 <!-- AUTO_SYNC:START -->
-_Tự động đồng bộ lúc: `2026-12-18 17:39 UTC` bởi `scripts/sync-context.mjs`_
+_Tự động đồng bộ lúc: `2026-12-18 18:12 UTC` bởi `scripts/sync-context.mjs`_
 
 | Khu vực | Số file | Trạng thái | Phân bổ chính |
 | :--- | :---: | :--- | :--- |
 | `apps/customer` | `99` | Đang hoạt động | 9 file gốc, `public` (2), `public/images` (4), `src/app` (28), `src/components` (7), +2 mục khác |
 | `apps/management` | `49` | Đang hoạt động | 7 file gốc, `src` (4), `src/components` (3), `src/features` (28), `src/lib` (7) |
-| `services/api` | `130` | Đang hoạt động | 4 file gốc, `alembic` (2), `alembic/versions` (7), `app` (2), `app/core` (15), +4 mục khác |
+| `services/api` | `131` | Đang hoạt động | 4 file gốc, `alembic` (2), `alembic/versions` (7), `app` (2), `app/core` (15), +4 mục khác |
 | `packages/` | `31` | Đang hoạt động | `api-client` (2), `api-client/src` (2), `api-client/tests` (1), `lhu-delivery-engine` (2), `lhu-delivery-engine/src` (7), +4 mục khác |
 | `deploy/` | `7` | Đang hoạt động | 2 file gốc, `caddy` (1), `docker` (3), `nginx` (1) |
 | `scripts/` | `9` | Đang hoạt động | `backup` (6), 3 file gốc |
@@ -42,7 +42,7 @@ _Tự động đồng bộ lúc: `2026-12-18 17:39 UTC` bởi `scripts/sync-cont
 **File code/script hiện có (tóm tắt gọn):**
 - **apps/customer:** `apps/customer/.env`, `apps/customer/.env.example`, `apps/customer/next-env.d.ts`, `apps/customer/next.config.ts`, `apps/customer/package.json`, `apps/customer/postcss.config.mjs` *(+93 file khác)*
 - **apps/management:** `apps/management/.env.example`, `apps/management/.env.local`, `apps/management/index.html`, `apps/management/package.json`, `apps/management/src/App.tsx`, `apps/management/src/components/LoginScreen.tsx` *(+43 file khác)*
-- **services/api:** `services/api/.env.example`, `services/api/.env.local`, `services/api/alembic/env.py`, `services/api/alembic/script.py.mako`, `services/api/alembic/versions/0001_init_audit_logs.py`, `services/api/alembic/versions/0002_auth_campuses_vendors.py` *(+124 file khác)*
+- **services/api:** `services/api/.env.example`, `services/api/.env.local`, `services/api/alembic/env.py`, `services/api/alembic/script.py.mako`, `services/api/alembic/versions/0001_init_audit_logs.py`, `services/api/alembic/versions/0002_auth_campuses_vendors.py` *(+125 file khác)*
 - **packages:** `packages/api-client/package.json`, `packages/api-client/src/client.ts`, `packages/api-client/src/index.ts`, `packages/api-client/tests/client.test.ts`, `packages/api-client/tsconfig.json`, `packages/lhu-delivery-engine/package.json` *(+25 file khác)*
 - **deploy:** `deploy/.env.production.example`, `deploy/caddy/Caddyfile`, `deploy/docker/api.Dockerfile`, `deploy/docker/customer.Dockerfile`, `deploy/docker/management.Dockerfile`, `deploy/nginx/management.conf` *(+1 file khác)*
 - **scripts:** `scripts/backup/audit_secrets.py`, `scripts/backup/backup.ps1`, `scripts/backup/backup.sh`, `scripts/backup/README.md`, `scripts/backup/restore.ps1`, `scripts/backup/restore.sh` *(+3 file khác)*
@@ -52,6 +52,6 @@ _Tự động đồng bộ lúc: `2026-12-18 17:39 UTC` bởi `scripts/sync-cont
 
 ## 4. Tối đa 3 Thay đổi Gần nhất (Rolling Window — Xóa dòng cũ nhất khi thêm mới)
 
-1. `2026-12-19`: Thiết kế lại **Trợ lý AI hiểu toàn bộ web** (`services/api/app/modules/ai_assistant/`): chuẩn hóa 100% **Google AI Studio Auth Key tiền tố `AQ.`** (`generativelanguage.googleapis.com`, model mặc định `gemini-3.5-flash-lite` + fallback `gemini-flash-lite-latest`/`3.1-flash-lite`, loại bỏ hoàn toàn nhánh key cũ/Vertex 403), nạp snapshot sống toàn web (sản phẩm, ngành hàng, quán/Shop SV, 9 cơ sở, trạm Ngăn A–F, mã giảm giá, 20 bài `/blog`, lịch sử 8 lượt) và bổ sung **quản trị hạn mức gọi AI động theo 1 phút & 1 ngày** (từng khách + toàn sàn, công tắc bật/tắt & Test AI 1 chạm) trên **Admin → Dev Console**.
-2. `2026-12-18`: Nạp hoàn chỉnh **20 bài viết chuẩn SEO & lọc AI** (4 chuyên mục × 5 bài) vào Supabase qua `services/api/scripts/seed_seo_blog_20.py`, đã xác minh live trên API (`20/20` bài) và `sitemap.xml` (`20/20` URL) kèm tối ưu tốc độ chuyển trang (`loading.tsx`, SSR cache 30s, `--turbopack`).
-3. `2026-12-16`: Tối ưu **Mobile Storefront UX/UI (`apps/customer`)** — Gộp chọn Trạm nhận hàng lên Header Mobile + icon Avatar gọn; rút gọn banner thành Compact Strip 1 dòng không lặp giờ `11:30`/`9 cơ sở LHU`; tách lối tắt (`Phòng thi`/`Đặt lại`) khỏi 1 hàng Danh mục + nút Lọc giá cố định + nút chuyển 2 cột ↔ 1 cột ngang; tối giản `ProductCard`, tăng padding đáy chống đè giỏ hàng, sửa placeholder tìm kiếm & đồng bộ dấu chấm tiền VNĐ (`VndFlow` chuẩn `vi-VN`).
+1. `2026-12-19`: Thiết kế lại hoàn toàn **Giao diện Quán Đối tác (Merchant KDS v3)** trên `apps/management` (Desktop 2 cột + Mobile Bottom Nav 3 tab `Đơn bếp / Thực đơn / Doanh thu`, `CompactThermalStrip` 1 dòng ẩn MSSV, công tắc gạt `Còn/Hết` có Hoàn tác, nối API đơn & thực đơn thật + SSE) và bổ sung trọn bộ **Admin cấp & kiểm soát tài khoản Quán đối tác** (`POST /api/v1/vendors/admin/provision`, `GET /admin/accounts`, `PATCH /{id}/account-status`, `POST /{id}/reset-password`, `GET /vendors/me`, `GET /orders/vendor-orders/mine`) kèm UI quản trị tài khoản trên `VendorsManagePage`.
+2. `2026-12-19`: Thiết kế lại **Trợ lý AI hiểu toàn bộ web** (`services/api/app/modules/ai_assistant/`): chuẩn hóa 100% **Google AI Studio Auth Key tiền tố `AQ.`** (`generativelanguage.googleapis.com`, model mặc định `gemini-3.5-flash-lite` + fallback `gemini-flash-lite-latest`/`3.1-flash-lite`, loại bỏ hoàn toàn nhánh key cũ/Vertex 403), nạp snapshot sống toàn web (sản phẩm, ngành hàng, quán/Shop SV, 9 cơ sở, trạm Ngăn A–F, mã giảm giá, 20 bài `/blog`, lịch sử 8 lượt) và bổ sung **quản trị hạn mức gọi AI động theo 1 phút & 1 ngày** (từng khách + toàn sàn, công tắc bật/tắt & Test AI 1 chạm) trên **Admin → Dev Console**.
+3. `2026-12-18`: Nạp hoàn chỉnh **20 bài viết chuẩn SEO & lọc AI** (4 chuyên mục × 5 bài) vào Supabase qua `services/api/scripts/seed_seo_blog_20.py`, đã xác minh live trên API (`20/20` bài) và `sitemap.xml` (`20/20` URL) kèm tối ưu tốc độ chuyển trang (`loading.tsx`, SSR cache 30s, `--turbopack`).

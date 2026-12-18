@@ -13,6 +13,10 @@ from app.core.rbac import CurrentUser, UserRole, require_roles
 from app.modules.vendors import service
 from app.modules.vendors.models import VendorStatus, VendorType
 from app.modules.vendors.schemas import (
+    AdminVendorAccountOut,
+    VendorAccountProvisionOut,
+    VendorAccountProvisionRequest,
+    VendorAccountStatusUpdate,
     VendorCommissionHistoryOut,
     VendorCommissionUpdate,
     VendorComplianceOut,
@@ -20,6 +24,8 @@ from app.modules.vendors.schemas import (
     VendorCreate,
     VendorHybridModeUpdate,
     VendorOut,
+    VendorPasswordResetOut,
+    VendorPasswordResetRequest,
     VendorPublicDetailOut,
     VendorStatusUpdate,
 )
@@ -53,6 +59,42 @@ async def create_vendor(
     db: AsyncSession = Depends(get_db),
 ) -> ApiResponse[VendorOut]:
     data = await service.create_vendor(db, payload, admin)
+    return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.get("/me", response_model=ApiResponse[VendorOut])
+async def get_my_vendor(
+    request: Request,
+    vendor_user: CurrentUser = Depends(require_roles(UserRole.VENDOR)),
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[VendorOut]:
+    data = await service.get_my_vendor(db, vendor_user)
+    return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.get("/admin/accounts", response_model=ApiResponse[list[AdminVendorAccountOut]])
+async def get_admin_vendor_accounts(
+    request: Request,
+    vendor_type: VendorType | None = Query(default=None),
+    _admin: CurrentUser = Depends(require_roles(UserRole.ADMIN)),
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[list[AdminVendorAccountOut]]:
+    data = await service.list_admin_vendor_accounts(db, vendor_type=vendor_type)
+    return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.post(
+    "/admin/provision",
+    status_code=status.HTTP_201_CREATED,
+    response_model=ApiResponse[VendorAccountProvisionOut],
+)
+async def provision_vendor_account(
+    request: Request,
+    payload: VendorAccountProvisionRequest,
+    admin: CurrentUser = Depends(require_roles(UserRole.ADMIN)),
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[VendorAccountProvisionOut]:
+    data = await service.provision_vendor_account(db, payload, admin)
     return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
 
 
@@ -134,6 +176,30 @@ async def get_compliance(
     db: AsyncSession = Depends(get_db),
 ) -> ApiResponse[VendorComplianceOut]:
     data = await service.get_vendor_compliance(db, vendor_id, actor)
+    return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.patch("/{vendor_id}/account-status", response_model=ApiResponse[AdminVendorAccountOut])
+async def update_account_status(
+    request: Request,
+    vendor_id: uuid.UUID,
+    payload: VendorAccountStatusUpdate,
+    admin: CurrentUser = Depends(require_roles(UserRole.ADMIN)),
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[AdminVendorAccountOut]:
+    data = await service.update_vendor_account_status(db, vendor_id, payload, admin)
+    return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.post("/{vendor_id}/reset-password", response_model=ApiResponse[VendorPasswordResetOut])
+async def reset_account_password(
+    request: Request,
+    vendor_id: uuid.UUID,
+    payload: VendorPasswordResetRequest,
+    admin: CurrentUser = Depends(require_roles(UserRole.ADMIN)),
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[VendorPasswordResetOut]:
+    data = await service.reset_vendor_account_password(db, vendor_id, payload, admin)
     return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
 
 

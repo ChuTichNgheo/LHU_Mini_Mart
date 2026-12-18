@@ -155,3 +155,50 @@ export const AiMenuDraftItemSchema = z
   })
   .strict();
 export type AiMenuDraftItem = z.infer<typeof AiMenuDraftItemSchema>;
+
+/** Hồ sơ tài khoản đăng nhập chủ quán do Admin cấp & kiểm soát. */
+export const VendorOwnerAccountSchema = z.object({
+  user_id: UuidSchema,
+  email: z.string().trim().email().max(254),
+  full_name: z.string().trim().min(2).max(120),
+  phone: z.string().trim().max(15).nullable(),
+  is_active: z.boolean(),
+  locked_until: IsoDateTimeSchema.nullable(),
+  created_at: IsoDateTimeSchema,
+});
+export type VendorOwnerAccount = z.infer<typeof VendorOwnerAccountSchema>;
+
+export interface AdminVendorAccount {
+  vendor: Vendor;
+  account: VendorOwnerAccount;
+  compliance: VendorCompliance | null;
+}
+
+export interface VendorAccountProvisionRequest {
+  owner_full_name: string;
+  owner_email: string;
+  owner_phone?: string | null;
+  initial_password?: string | null;
+  name: string;
+  short_name: string;
+  vendor_type?: VendorType;
+  zone_id: string;
+  confirmation_mode?: VendorConfirmationMode;
+  total_portions_per_slot?: number;
+  current_commission_rate?: number;
+  map_x?: number;
+  map_y?: number;
+}
+
+export interface VendorAccountProvisionResponse {
+  vendor: Vendor;
+  account: VendorOwnerAccount;
+  issued_password: string;
+}
+
+export interface VendorPasswordResetResponse {
+  vendor_id: string;
+  owner_email: string;
+  issued_password: string;
+  unlocked_account: boolean;
+}

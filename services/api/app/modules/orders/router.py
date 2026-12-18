@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -16,6 +16,7 @@ from app.modules.orders.schemas import (
     OrderItemOut,
     OrderOut,
     ShortageReportRequest,
+    VendorOrderFeedItemOut,
     VendorOrderOut,
 )
 
@@ -44,6 +45,17 @@ async def list_orders(
     db: AsyncSession = Depends(get_db),
 ) -> ApiResponse[list[OrderOut]]:
     data = await service.list_orders(db, actor)
+    return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.get("/vendor-orders/mine", response_model=ApiResponse[list[VendorOrderFeedItemOut]])
+async def list_my_vendor_orders(
+    request: Request,
+    vendor_id: uuid.UUID | None = Query(default=None),
+    actor: CurrentUser = Depends(require_roles(UserRole.VENDOR, UserRole.ADMIN)),
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[list[VendorOrderFeedItemOut]]:
+    data = await service.list_my_vendor_orders(db, actor, vendor_id=vendor_id)
     return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
 
 

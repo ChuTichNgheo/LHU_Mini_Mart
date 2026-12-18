@@ -137,3 +137,60 @@ export function PaperLabelCard({ labels, showPrintButton = true }: PaperLabelCar
     </div>
   );
 }
+
+interface CompactThermalStripProps {
+  readonly labels: readonly PaperLabel[];
+  readonly onInspect?: () => void;
+}
+
+/**
+ * Dải Tem Giao Hàng 1 dòng gọn gàng cho Merchant KDS v3 (Privacy-by-Design — cấm lộ MSSV/SĐT).
+ * Bấm vào 4 ô để xem bản phóng to chép tay; bấm nút "In tem" để xuất lệnh in nhiệt có Linh vật & QR.
+ */
+export function CompactThermalStrip({ labels, onInspect }: CompactThermalStripProps) {
+  const safeLabels = labels.map((label) => PaperLabelSchema.parse(label));
+  const primary = safeLabels[0];
+  if (!primary) return null;
+
+  const packageSummary =
+    safeLabels.length > 1
+      ? `${primary.package_index}/${primary.package_total}`
+      : `${primary.package_index}/${primary.package_total}`;
+
+  return (
+    <div
+      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#EFEAE0] bg-[#FAF8F4] px-2.5 py-2"
+      aria-label="Thông tin tem giao hàng ẩn danh"
+    >
+      <button
+        type="button"
+        onClick={onInspect}
+        title="Bấm để phóng to khung 4 ô chép tay"
+        className="flex min-w-0 flex-wrap items-center gap-1.5 text-left transition hover:opacity-80"
+      >
+        <span className="rounded-md border border-[#E6DFD3] bg-white px-2 py-0.5 font-mono text-[11px] font-bold text-[#16213E]">
+          CS {primary.campus_short_code}
+        </span>
+        <span className="rounded-md border border-[#E6DFD3] bg-white px-2 py-0.5 font-mono text-[11px] font-bold text-[#16213E]">
+          P.{primary.room_code}
+        </span>
+        <span className="rounded-md border border-[#F5C6B3] bg-[#FFF1EB] px-2 py-0.5 font-mono text-[11px] font-extrabold text-[#B84217]">
+          #{primary.order_short_code}
+        </span>
+        <span className="inline-flex items-center gap-1 rounded-md border border-[#E6DFD3] bg-white px-2 py-0.5 font-mono text-[11px] font-bold text-[#52607A]">
+          <ShieldCheck className="h-3 w-3 text-[#1F7A72]" aria-hidden="true" />
+          Kiện {packageSummary}
+        </span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => printThermalLabels(safeLabels)}
+        className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-[#D6CCBC] bg-white px-2.5 text-[11px] font-bold text-[#16213E] transition hover:border-[#16213E] hover:bg-[#16213E] hover:text-white"
+      >
+        <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+        In tem ({safeLabels.length})
+      </button>
+    </div>
+  );
+}

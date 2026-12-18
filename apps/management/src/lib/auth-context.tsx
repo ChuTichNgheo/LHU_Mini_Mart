@@ -10,6 +10,8 @@ export interface AuthSession {
   readonly isSandboxMode: boolean;
   /** ID quán gắn với tài khoản khi role = VENDOR */
   readonly vendorId?: string;
+  /** Tên quán gắn với tài khoản khi role = VENDOR */
+  readonly vendorName?: string;
   /** ID shipper gắn với tài khoản khi role = SHIPPER */
   readonly shipperId?: string;
 }
@@ -33,6 +35,7 @@ const SANDBOX_PROFILES: Record<ManagementRole, AuthSession> = {
     accessToken: null,
     isSandboxMode: true,
     vendorId: "22222222-2222-4222-8222-222222222201",
+    vendorName: "Cơm Tấm Cô A",
   },
   SHIPPER: {
     user: {
@@ -126,6 +129,22 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
           "Tài khoản khách hàng không có quyền truy cập Cổng Quản lý. Vui lòng dùng ứng dụng Khách hàng."
         );
       }
+      let resolvedVendorId: string | undefined;
+      let resolvedVendorName: string | undefined;
+      if (tokenRes.user.role === "VENDOR") {
+        try {
+          const authedClient = new ManagementApiClient(
+            DEFAULT_API_BASE_URL,
+            () => tokenRes.access_token
+          );
+          const myVendor = await authedClient.getMyVendor();
+          resolvedVendorId = myVendor.id;
+          resolvedVendorName = myVendor.name;
+        } catch {
+          // Giữ phiên đăng nhập để trang Vendor hiển thị hướng dẫn liên hệ Admin gắn quán
+        }
+      }
+
       persistSession({
         user: {
           ...tokenRes.user,
@@ -133,6 +152,8 @@ export function AuthProvider({ children }: { readonly children: ReactNode }) {
         },
         accessToken: tokenRes.access_token,
         isSandboxMode: false,
+        vendorId: resolvedVendorId,
+        vendorName: resolvedVendorName,
       });
     },
     [api, persistSession]

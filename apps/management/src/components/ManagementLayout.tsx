@@ -95,6 +95,16 @@ export function ManagementLayout({
 
   if (!session) return null;
 
+  // Quán đối tác dùng giao diện Merchant KDS chuyên biệt (Top Bar & Bottom Nav riêng, sạch sẽ)
+  if (session.user.role === "VENDOR") {
+    return (
+      <div className="min-h-dvh bg-[#F5F1E9] text-[#16213E]">
+        <Toaster position="top-right" richColors />
+        {children}
+      </div>
+    );
+  }
+
   const badge = ROLE_BADGE[session.user.role];
   const BadgeIcon = badge.icon;
 

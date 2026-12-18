@@ -1,100 +1,1055 @@
-import { useState } from "react";
-import type { VendorConfirmationMode } from "@lhu-mini-mart/shared-types";
-import { CheckCircle2, ShieldAlert, ShieldCheck, Store } from "lucide-react";
-import { SANDBOX_COMPLIANCES, SANDBOX_VENDORS, type SandboxVendorWithMetrics } from "../../lib/sandbox-data";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import type {
+  AdminVendorAccount,
+  DeliveryZone,
+  VendorConfirmationMode,
+  VendorStatus,
+  VendorType,
+} from "@lhu-mini-mart/shared-types";
+import {
+  Check,
+  Copy,
+  KeyRound,
+  Lock,
+  Plus,
+  RefreshCw,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
+  Store,
+  Unlock,
+  UserCheck,
+  X,
+} from "lucide-react";
+import { toast } from "sonner";
+import { useAuth } from "../../lib/auth-context";
+import {
+  SANDBOX_COMPLIANCES,
+  SANDBOX_VENDORS,
+  SANDBOX_ZONES,
+} from "../../lib/sandbox-data";
+
+function buildSandboxAccounts(): AdminVendorAccount[] {
+  return SANDBOX_VENDORS.map((v, idx) => ({
+    vendor: {
+      id: v.id,
+      owner_user_id: v.owner_user_id,
+      name: v.name,
+      short_name: v.short_name,
+      vendor_type: v.vendor_type,
+      zone_id: v.zone_id,
+      confirmation_mode: v.confirmation_mode,
+      vendor_status: v.vendor_status,
+      total_portions_per_slot: v.total_portions_per_slot,
+      current_commission_rate: v.current_commission_rate,
+      map_x: v.map_x,
+      map_y: v.map_y,
+    },
+    account: {
+      user_id: v.owner_user_id,
+      email:
+        idx === 0
+          ? "comcoa@lhu-partner.vn"
+          : idx === 1
+            ? "banhmichub@lhu-partner.vn"
+            : idx === 2
+              ? "bunchihoa@lhu-partner.vn"
+              : "kholhu@lhu-minimart.id.vn",
+      full_name:
+        idx === 0
+          ? "Cô Lan — Cơm Tấm Cô A"
+          : idx === 1
+            ? "Chú Bình — Bánh Mì & Xôi"
+            : idx === 2
+              ? "Chị Hoa — Bún Thịt Nướng"
+              : "Quản trị Kho LHU",
+      phone: idx === 3 ? null : `090811220${idx + 1}`,
+      is_active: true,
+      locked_until: null,
+      created_at: "2026-09-01T07:00:00Z",
+    },
+    compliance: SANDBOX_COMPLIANCES[v.id] ?? null,
+  }));
+}
+
+function generateLocalSandboxPassword(): string {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789@#$%";
+  let out = "Lhu@";
+  for (let i = 0; i < 8; i += 1) {
+    out += chars[Math.floor(Math.random() * chars.length)] ?? "7";
+  }
+  return out;
+}
+
+const VENDOR_STATUS_META: Record<VendorStatus, { label: string; style: string }> = {
+  OPEN: {
+    label: "Đang nhận đơn",
+    style: "bg-[#EAF6F4] text-[#175F58] border-[#BDE3DD]",
+  },
+  PAUSED: {
+    label: "Tạm nghỉ",
+    style: "bg-[#F3EFE8] text-[#52607A] border-[#D6CCBC]",
+  },
+  OVERLOADED: {
+    label: "Đang quá tải",
+    style: "bg-[#FEF6E7] text-[#9A5E0A] border-[#F6D599]",
+  },
+  CLOSED_BY_SLOT: {
+    label: "Hết khung giờ",
+    style: "bg-[#F3EFE8] text-[#52607A] border-[#D6CCBC]",
+  },
+};
+
+const VENDOR_TYPE_LABEL: Record<VendorType, string> = {
+  PARTNER: "Quán đối tác",
+  LHU_INTERNAL: "Kho LHU",
+  STUDENT_SHOP: "Shop Sinh viên",
+};
+
+interface IssuedCredentialModalState {
+  readonly title: string;
+  readonly vendorName: string;
+  readonly email: string;
+  readonly password: string;
+  readonly note: string;
+}
 
 export function VendorsManagePage() {
-  const [vendors, setVendors] = useState<SandboxVendorWithMetrics[]>(SANDBOX_VENDORS);
-  const [toast, setToast] = useState<string | null>(null);
+  const { api, session } = useAuth();
+  const isLive = Boolean(session && !session.isSandboxMode);
 
-  function toggleConfirmationMode(vendorId: string) {
-    setVendors((prev) =>
-      prev.map((v) => {
-        if (v.id !== vendorId) return v;
-        const nextMode: VendorConfirmationMode =
-          v.confirmation_mode === "SELF_MANAGED" ? "LHU_ASSISTED" : "SELF_MANAGED";
-        return { ...v, confirmation_mode: nextMode };
-      })
-    );
-    setToast("Đã cập nhật cơ chế xác nhận Hybrid cho quán.");
-    window.setTimeout(() => setToast(null), 3000);
+  const [items, setItems] = useState<AdminVendorAccount[]>(() =>
+    isLive ? [] : buildSandboxAccounts()
+  );
+  const [zones, setZones] = useState<DeliveryZone[]>(() => (isLive ? [] : SANDBOX_ZONES));
+  const [loading, setLoading] = useState<boolean>(isLive);
+  const [typeFilter, setTypeFilter] = useState<"ALL" | VendorType>("ALL");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [busyVendorId, setBusyVendorId] = useState<string | null>(null);
+
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [formState, setFormState] = useState({
+    name: "",
+    short_name: "",
+    vendor_type: "PARTNER" as VendorType,
+    zone_id: SANDBOX_ZONES[0]?.id ?? "",
+    owner_full_name: "",
+    owner_email: "",
+    owner_phone: "",
+    initial_password: "",
+    total_portions_per_slot: 50,
+    commission_percent: 5,
+    confirmation_mode: "SELF_MANAGED" as VendorConfirmationMode,
+  });
+
+  const [resetTarget, setResetTarget] = useState<AdminVendorAccount | null>(null);
+  const [customResetPassword, setCustomResetPassword] = useState("");
+  const [resetting, setResetting] = useState(false);
+
+  const [credentialModal, setCredentialModal] = useState<IssuedCredentialModalState | null>(null);
+  const [copiedCredential, setCopiedCredential] = useState(false);
+
+  const loadData = useCallback(async () => {
+    if (!isLive) {
+      setItems(buildSandboxAccounts());
+      setZones(SANDBOX_ZONES);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    try {
+      const [accountsRes, zonesRes] = await Promise.all([
+        api.listAdminVendorAccounts(),
+        api.listZones(),
+      ]);
+      setItems(accountsRes);
+      setZones(zonesRes);
+      if (zonesRes[0]) {
+        setFormState((prev) => ({
+          ...prev,
+          zone_id: prev.zone_id && zonesRes.some((z) => z.id === prev.zone_id) ? prev.zone_id : zonesRes[0]!.id,
+        }));
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Không thể tải danh sách tài khoản quán");
+    } finally {
+      setLoading(false);
+    }
+  }, [api, isLive]);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return items.filter((entry) => {
+      if (typeFilter !== "ALL" && entry.vendor.vendor_type !== typeFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        entry.vendor.name.toLowerCase().includes(q) ||
+        entry.vendor.short_name.toLowerCase().includes(q) ||
+        entry.account.email.toLowerCase().includes(q) ||
+        entry.account.full_name.toLowerCase().includes(q) ||
+        (entry.account.phone?.includes(q) ?? false)
+      );
+    });
+  }, [items, searchQuery, typeFilter]);
+
+  const stats = useMemo(() => {
+    const total = items.length;
+    const activeAccounts = items.filter((i) => i.account.is_active).length;
+    const lockedAccounts = total - activeAccounts;
+    return { total, activeAccounts, lockedAccounts };
+  }, [items]);
+
+  async function handleProvisionSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!formState.name.trim() || !formState.short_name.trim()) {
+      toast.error("Vui lòng nhập tên quán và tên ngắn hiển thị");
+      return;
+    }
+    if (!formState.owner_full_name.trim() || !formState.owner_email.trim()) {
+      toast.error("Vui lòng nhập họ tên chủ quán và email đăng nhập");
+      return;
+    }
+    if (formState.initial_password.trim() && formState.initial_password.trim().length < 8) {
+      toast.error("Mật khẩu khởi tạo cần tối thiểu 8 ký tự (hoặc để trống để tự sinh)");
+      return;
+    }
+
+    setCreating(true);
+    try {
+      if (isLive) {
+        const res = await api.provisionVendorAccount({
+          name: formState.name.trim(),
+          short_name: formState.short_name.trim(),
+          vendor_type: formState.vendor_type,
+          zone_id: formState.zone_id,
+          owner_full_name: formState.owner_full_name.trim(),
+          owner_email: formState.owner_email.trim().toLowerCase(),
+          owner_phone: formState.owner_phone.trim() || null,
+          initial_password: formState.initial_password.trim() || null,
+          total_portions_per_slot: Number(formState.total_portions_per_slot) || 50,
+          current_commission_rate: Math.max(0, Math.min(0.5, formState.commission_percent / 100)),
+          confirmation_mode: formState.confirmation_mode,
+        });
+        setItems((prev) => [
+          { vendor: res.vendor, account: res.account, compliance: null },
+          ...prev,
+        ]);
+        setShowCreateModal(false);
+        setCredentialModal({
+          title: "Đã tạo quán & cấp tài khoản thành công",
+          vendorName: res.vendor.name,
+          email: res.account.email,
+          password: res.issued_password,
+          note: "Mật khẩu này chỉ hiển thị 1 lần. Hãy sao chép và gửi trực tiếp cho chủ quán đăng nhập Cổng Đối tác.",
+        });
+      } else {
+        const issuedPwd = formState.initial_password.trim() || generateLocalSandboxPassword();
+        const fakeId = crypto.randomUUID();
+        const fakeUserId = crypto.randomUUID();
+        const created: AdminVendorAccount = {
+          vendor: {
+            id: fakeId,
+            owner_user_id: fakeUserId,
+            name: formState.name.trim(),
+            short_name: formState.short_name.trim(),
+            vendor_type: formState.vendor_type,
+            zone_id: formState.zone_id || SANDBOX_ZONES[0]!.id,
+            confirmation_mode: formState.confirmation_mode,
+            vendor_status: "OPEN",
+            total_portions_per_slot: Number(formState.total_portions_per_slot) || 50,
+            current_commission_rate: Math.max(0, Math.min(0.5, formState.commission_percent / 100)),
+            map_x: 106.7955,
+            map_y: 10.9554,
+          },
+          account: {
+            user_id: fakeUserId,
+            email: formState.owner_email.trim().toLowerCase(),
+            full_name: formState.owner_full_name.trim(),
+            phone: formState.owner_phone.trim() || null,
+            is_active: true,
+            locked_until: null,
+            created_at: new Date().toISOString(),
+          },
+          compliance: null,
+        };
+        setItems((prev) => [created, ...prev]);
+        setShowCreateModal(false);
+        setCredentialModal({
+          title: "Đã tạo quán & cấp tài khoản (Chế độ thử nghiệm)",
+          vendorName: created.vendor.name,
+          email: created.account.email,
+          password: issuedPwd,
+          note: "Thông tin mẫu để kiểm tra luồng bàn giao tài khoản cho chủ quán.",
+        });
+      }
+
+      setFormState((prev) => ({
+        ...prev,
+        name: "",
+        short_name: "",
+        owner_full_name: "",
+        owner_email: "",
+        owner_phone: "",
+        initial_password: "",
+      }));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Không thể tạo tài khoản quán mới");
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function handleToggleAccountLock(entry: AdminVendorAccount) {
+    const nextActive = !entry.account.is_active;
+    setBusyVendorId(entry.vendor.id);
+    try {
+      if (isLive) {
+        const updated = await api.updateVendorAccountStatus(entry.vendor.id, {
+          is_active: nextActive,
+          pause_vendor_when_locking: !nextActive,
+          reason: nextActive ? "Admin mở khóa tài khoản quán" : "Admin tạm khóa tài khoản quán",
+        });
+        setItems((prev) => prev.map((it) => (it.vendor.id === entry.vendor.id ? updated : it)));
+      } else {
+        setItems((prev) =>
+          prev.map((it) =>
+            it.vendor.id === entry.vendor.id
+              ? {
+                  ...it,
+                  account: { ...it.account, is_active: nextActive, locked_until: null },
+                  vendor: {
+                    ...it.vendor,
+                    vendor_status: nextActive ? it.vendor.vendor_status : "PAUSED",
+                  },
+                }
+              : it
+          )
+        );
+      }
+      toast.success(
+        nextActive
+          ? `Đã mở khóa tài khoản đăng nhập cho ${entry.vendor.short_name}.`
+          : `Đã khóa tài khoản & tạm ngưng nhận đơn của ${entry.vendor.short_name}.`
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Không thể cập nhật trạng thái tài khoản");
+    } finally {
+      setBusyVendorId(null);
+    }
+  }
+
+  async function handleResetPasswordConfirm(e: FormEvent) {
+    e.preventDefault();
+    if (!resetTarget) return;
+    if (customResetPassword.trim() && customResetPassword.trim().length < 8) {
+      toast.error("Mật khẩu mới cần tối thiểu 8 ký tự (hoặc để trống để tự sinh)");
+      return;
+    }
+    setResetting(true);
+    try {
+      if (isLive) {
+        const res = await api.resetVendorAccountPassword(resetTarget.vendor.id, {
+          new_password: customResetPassword.trim() || undefined,
+          reason: "Admin đặt lại mật khẩu cho chủ quán",
+        });
+        setCredentialModal({
+          title: "Đã đặt lại mật khẩu tài khoản quán",
+          vendorName: resetTarget.vendor.name,
+          email: res.owner_email,
+          password: res.issued_password,
+          note: "Mật khẩu cũ đã hết hiệu lực ngay lập tức. Hãy gửi mật khẩu mới này cho chủ quán.",
+        });
+      } else {
+        const issued = customResetPassword.trim() || generateLocalSandboxPassword();
+        setCredentialModal({
+          title: "Đã đặt lại mật khẩu tài khoản quán",
+          vendorName: resetTarget.vendor.name,
+          email: resetTarget.account.email,
+          password: issued,
+          note: "Hãy gửi thông tin đăng nhập mới cho chủ quán.",
+        });
+      }
+      setResetTarget(null);
+      setCustomResetPassword("");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Không thể đặt lại mật khẩu");
+    } finally {
+      setResetting(false);
+    }
+  }
+
+  async function handleToggleHybridMode(entry: AdminVendorAccount) {
+    const nextMode: VendorConfirmationMode =
+      entry.vendor.confirmation_mode === "SELF_MANAGED" ? "LHU_ASSISTED" : "SELF_MANAGED";
+    setBusyVendorId(entry.vendor.id);
+    try {
+      if (isLive) {
+        const updatedVendor = await api.updateVendorConfirmationMode(entry.vendor.id, nextMode);
+        setItems((prev) =>
+          prev.map((it) =>
+            it.vendor.id === entry.vendor.id ? { ...it, vendor: updatedVendor } : it
+          )
+        );
+      } else {
+        setItems((prev) =>
+          prev.map((it) =>
+            it.vendor.id === entry.vendor.id
+              ? { ...it, vendor: { ...it.vendor, confirmation_mode: nextMode } }
+              : it
+          )
+        );
+      }
+      toast.success(
+        nextMode === "LHU_ASSISTED"
+          ? `Đã chuyển ${entry.vendor.short_name} sang chế độ Admin hỗ trợ xác nhận.`
+          : `Đã chuyển ${entry.vendor.short_name} sang chế độ Quán tự xác nhận đơn.`
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Không thể đổi chế độ xác nhận");
+    } finally {
+      setBusyVendorId(null);
+    }
+  }
+
+  async function handleChangeVendorStatus(entry: AdminVendorAccount, nextStatus: VendorStatus) {
+    setBusyVendorId(entry.vendor.id);
+    try {
+      if (isLive) {
+        const updatedVendor = await api.updateVendorStatus(entry.vendor.id, nextStatus);
+        setItems((prev) =>
+          prev.map((it) =>
+            it.vendor.id === entry.vendor.id ? { ...it, vendor: updatedVendor } : it
+          )
+        );
+      } else {
+        setItems((prev) =>
+          prev.map((it) =>
+            it.vendor.id === entry.vendor.id
+              ? { ...it, vendor: { ...it.vendor, vendor_status: nextStatus } }
+              : it
+          )
+        );
+      }
+      toast.success(`Đã cập nhật trạng thái quán ${entry.vendor.short_name}.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Không thể đổi trạng thái quán");
+    } finally {
+      setBusyVendorId(null);
+    }
+  }
+
+  async function handleCopyCredentials() {
+    if (!credentialModal) return;
+    const text = [
+      `LHU Mini Mart — Thông tin đăng nhập Quán Đối Tác`,
+      `Quán: ${credentialModal.vendorName}`,
+      `Email: ${credentialModal.email}`,
+      `Mật khẩu: ${credentialModal.password}`,
+    ].join("\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedCredential(true);
+      toast.success("Đã sao chép thông tin tài khoản vào bộ nhớ tạm");
+      window.setTimeout(() => setCopiedCredential(false), 2500);
+    } catch {
+      toast.info("Trình duyệt không hỗ trợ tự sao chép, vui lòng bôi đen để chép thủ công.");
+    }
   }
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="flex items-center gap-2 text-lg font-black text-[#1C1E21] sm:text-xl">
-          <Store className="h-5 w-5 text-[#FF5A1F]" />
-          Quán Đối tác, Hybrid &amp; ATTP
-        </h1>
-        <p className="text-sm text-slate-600">
-          Theo dõi cơ chế xác nhận Hybrid, tỷ lệ hoa hồng 5% và hồ sơ tuân thủ eKYC/ATTP (NĐ 248/2026).
-        </p>
+      {/* Header & Nút cấp tài khoản Quán */}
+      <div className="flex flex-col gap-3 rounded-2xl border border-[#E6DFD3] bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="flex items-center gap-2 text-lg font-extrabold tracking-tight text-[#16213E] sm:text-xl">
+            <Store className="h-5 w-5 text-[#D85A2A]" />
+            Quán Đối tác &amp; Kiểm soát Tài khoản
+          </h1>
+          <p className="mt-0.5 text-xs text-[#52607A] sm:text-sm">
+            Admin cấp tài khoản đăng nhập cho từng quán, đặt lại mật khẩu, khóa/mở quyền truy cập và
+            theo dõi ATTP/eKYC.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void loadData()}
+            disabled={loading}
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#E6DFD3] bg-[#FAF8F4] px-3 text-xs font-bold text-[#16213E] transition hover:border-[#16213E] disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+            Làm mới
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowCreateModal(true)}
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#16213E] px-4 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#D85A2A]"
+          >
+            <Plus className="h-4 w-4" />
+            Cấp tài khoản Quán mới
+          </button>
+        </div>
       </div>
 
-      {toast && (
-        <div role="status" className="flex items-center gap-2 rounded-xl bg-[#1C1E21] px-4 py-2.5 text-sm font-bold text-white">
-          <CheckCircle2 className="h-4 w-4 shrink-0 text-[#FF5A1F]" />
-          <span>{toast}</span>
+      {/* Thống kê nhanh + Tìm kiếm & Lọc */}
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
+        <div className="grid grid-cols-3 gap-2.5 lg:col-span-5">
+          <div className="rounded-2xl border border-[#E6DFD3] bg-white p-3.5">
+            <div className="text-[11px] font-bold text-[#52607A]">Tổng gian hàng</div>
+            <div className="mt-1 font-mono text-2xl font-extrabold text-[#16213E] tabular-nums">
+              {stats.total}
+            </div>
+          </div>
+          <div className="rounded-2xl border border-[#BDE3DD] bg-[#EAF6F4] p-3.5">
+            <div className="text-[11px] font-bold text-[#175F58]">TK đang mở</div>
+            <div className="mt-1 font-mono text-2xl font-extrabold text-[#175F58] tabular-nums">
+              {stats.activeAccounts}
+            </div>
+          </div>
+          <div className="rounded-2xl border border-[#F5C6B3] bg-[#FFF1EB] p-3.5">
+            <div className="text-[11px] font-bold text-[#B84217]">TK đang khóa</div>
+            <div className="mt-1 font-mono text-2xl font-extrabold text-[#B84217] tabular-nums">
+              {stats.lockedAccounts}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-col justify-between gap-2.5 rounded-2xl border border-[#E6DFD3] bg-white p-3.5 sm:flex-row sm:items-center lg:col-span-7">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#8492A6]" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Tìm tên quán, chủ quán, email hoặc SĐT..."
+              className="h-10 w-full rounded-xl border border-[#E6DFD3] bg-[#FAF8F4] pr-3 pl-9 text-xs font-medium text-[#16213E] placeholder:text-[#8492A6] focus:border-[#D85A2A] focus:bg-white focus:outline-none"
+            />
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {(["ALL", "PARTNER", "LHU_INTERNAL", "STUDENT_SHOP"] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setTypeFilter(t)}
+                className={`h-9 rounded-full px-3 text-xs font-bold transition ${
+                  typeFilter === t
+                    ? "bg-[#D85A2A] text-white"
+                    : "border border-[#E6DFD3] bg-[#FAF8F4] text-[#52607A] hover:text-[#16213E]"
+                }`}
+              >
+                {t === "ALL" ? "Tất cả" : VENDOR_TYPE_LABEL[t]}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Danh sách Quán & Tài khoản */}
+      {loading ? (
+        <div className="rounded-2xl border border-[#E6DFD3] bg-white p-8 text-center text-sm font-semibold text-[#52607A]">
+          Đang tải danh sách quán và tài khoản...
+        </div>
+      ) : filteredItems.length === 0 ? (
+        <div className="rounded-2xl border border-[#E6DFD3] bg-white p-8 text-center">
+          <Store className="mx-auto h-9 w-9 text-[#8492A6]" />
+          <div className="mt-2 text-sm font-extrabold text-[#16213E]">
+            Chưa có quán phù hợp bộ lọc
+          </div>
+          <p className="mt-1 text-xs text-[#52607A]">
+            Bấm &ldquo;Cấp tài khoản Quán mới&rdquo; để khởi tạo quán đối tác và bàn giao mật khẩu.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
+          {filteredItems.map((entry) => {
+            const { vendor, account, compliance } = entry;
+            const statusMeta = VENDOR_STATUS_META[vendor.vendor_status];
+            const isBusy = busyVendorId === vendor.id;
+            const zoneName = zones.find((z) => z.id === vendor.zone_id)?.name;
+
+            return (
+              <article
+                key={vendor.id}
+                className={`rounded-2xl border bg-white p-4 shadow-[0_1px_2px_rgba(22,33,62,0.04)] transition ${
+                  account.is_active ? "border-[#E6DFD3]" : "border-red-300 bg-red-50/20"
+                }`}
+              >
+                {/* Header quán */}
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="rounded-full bg-[#F5F1E9] px-2 py-0.5 text-[10px] font-extrabold text-[#52607A]">
+                        {VENDOR_TYPE_LABEL[vendor.vendor_type]}
+                      </span>
+                      {zoneName && (
+                        <span className="truncate text-[11px] font-semibold text-[#8492A6]">
+                          · {zoneName}
+                        </span>
+                      )}
+                    </div>
+                    <h2 className="mt-1 truncate text-base font-extrabold text-[#16213E]">
+                      {vendor.name}
+                    </h2>
+                    <div className="mt-0.5 text-xs font-medium text-[#52607A]">
+                      Hoa hồng{" "}
+                      <strong className="font-mono text-[#16213E]">
+                        {Math.round(vendor.current_commission_rate * 100)}%
+                      </strong>{" "}
+                      · Công suất{" "}
+                      <strong className="font-mono text-[#16213E]">
+                        {vendor.total_portions_per_slot}
+                      </strong>{" "}
+                      suất/đợt
+                    </div>
+                  </div>
+
+                  <select
+                    aria-label={`Trạng thái hoạt động của ${vendor.short_name}`}
+                    value={vendor.vendor_status}
+                    disabled={isBusy || !account.is_active}
+                    onChange={(e) =>
+                      void handleChangeVendorStatus(entry, e.target.value as VendorStatus)
+                    }
+                    className={`h-8 shrink-0 rounded-full border px-2.5 text-[11px] font-extrabold focus:outline-none disabled:opacity-60 ${statusMeta.style}`}
+                  >
+                    <option value="OPEN">Đang nhận đơn</option>
+                    <option value="PAUSED">Tạm nghỉ</option>
+                    <option value="OVERLOADED">Quá tải</option>
+                    <option value="CLOSED_BY_SLOT">Hết khung giờ</option>
+                  </select>
+                </div>
+
+                {/* Khối Tài khoản đăng nhập do Admin kiểm soát */}
+                <div className="mt-3 rounded-xl border border-[#E6DFD3] bg-[#FAF8F4] p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#16213E]">
+                      <UserCheck className="h-3.5 w-3.5 text-[#1F7A72]" />
+                      <span>Tài khoản đăng nhập Quán</span>
+                    </div>
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                        account.is_active
+                          ? "bg-[#EAF6F4] text-[#175F58]"
+                          : "bg-red-100 text-red-800"
+                      }`}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          account.is_active ? "bg-[#1F7A72]" : "bg-red-600"
+                        }`}
+                      />
+                      {account.is_active ? "Đang hoạt động" : "Admin đã khóa TK"}
+                    </span>
+                  </div>
+
+                  <div className="mt-2 grid grid-cols-1 gap-1 text-xs text-[#52607A] sm:grid-cols-2">
+                    <div className="truncate">
+                      Chủ quán: <strong className="text-[#16213E]">{account.full_name}</strong>
+                    </div>
+                    <div className="truncate font-mono text-[11px] font-semibold text-[#16213E]">
+                      {account.email}
+                    </div>
+                    {account.phone && (
+                      <div className="font-mono text-[11px]">SĐT: {account.phone}</div>
+                    )}
+                  </div>
+
+                  <div className="mt-2.5 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => {
+                        setResetTarget(entry);
+                        setCustomResetPassword("");
+                      }}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E6DFD3] bg-white px-3 text-xs font-bold text-[#16213E] transition hover:border-[#16213E] disabled:opacity-50"
+                    >
+                      <KeyRound className="h-3.5 w-3.5 text-[#D85A2A]" />
+                      Đặt lại mật khẩu
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => void handleToggleAccountLock(entry)}
+                      className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-bold transition disabled:opacity-50 ${
+                        account.is_active
+                          ? "border-red-200 bg-white text-red-700 hover:bg-red-50"
+                          : "border-[#BDE3DD] bg-[#1F7A72] text-white hover:bg-[#175F58]"
+                      }`}
+                    >
+                      {account.is_active ? (
+                        <>
+                          <Lock className="h-3.5 w-3.5" />
+                          Khóa tài khoản
+                        </>
+                      ) : (
+                        <>
+                          <Unlock className="h-3.5 w-3.5" />
+                          Mở khóa tài khoản
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Compliance & Hybrid */}
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#EFEAE0] pt-3 text-xs">
+                  <div className="flex flex-wrap items-center gap-2 text-[#52607A]">
+                    {compliance ? (
+                      <span className="inline-flex items-center gap-1 font-bold text-[#16213E]">
+                        {compliance.is_eligible ? (
+                          <ShieldCheck className="h-3.5 w-3.5 text-[#1F7A72]" />
+                        ) : (
+                          <ShieldAlert className="h-3.5 w-3.5 text-[#D98A1F]" />
+                        )}
+                        ATTP: {compliance.food_safety_status}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-[#8492A6]">
+                        <ShieldAlert className="h-3.5 w-3.5" />
+                        Chưa cập nhật hồ sơ ATTP
+                      </span>
+                    )}
+                    <span className="text-[#D6CCBC]">|</span>
+                    <span>
+                      Xác nhận:{" "}
+                      <strong className="text-[#16213E]">
+                        {vendor.confirmation_mode === "SELF_MANAGED"
+                          ? "Quán tự bấm"
+                          : "Admin hỗ trợ"}
+                      </strong>
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => void handleToggleHybridMode(entry)}
+                    className="rounded-lg border border-[#F5C6B3] bg-[#FFF1EB] px-2.5 py-1.5 text-[11px] font-extrabold text-[#B84217] transition hover:border-[#D85A2A] disabled:opacity-50"
+                  >
+                    Đổi sang{" "}
+                    {vendor.confirmation_mode === "SELF_MANAGED" ? "Admin hỗ trợ" : "Quán tự bấm"}
+                  </button>
+                </div>
+              </article>
+            );
+          })}
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        {vendors.map((v) => {
-          const compliance = SANDBOX_COMPLIANCES[v.id];
-          return (
-            <div key={v.id} className="rounded-2xl border border-slate-200 bg-white p-4">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className="text-base font-black text-slate-950">{v.name}</div>
-                  <div className="text-xs font-semibold text-slate-500">
-                    Hoa hồng hiện tại: <strong>{Math.round(v.current_commission_rate * 100)}%</strong> ·
-                    Công suất: {v.total_portions_per_slot} suất/đợt
-                  </div>
+      {/* MODAL 1: Cấp tài khoản Quán mới (1 bước) */}
+      {showCreateModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Cấp tài khoản Quán đối tác mới"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#16213E]/60 p-4 backdrop-blur-[2px]"
+        >
+          <div className="max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-2xl border border-[#E6DFD3] bg-white p-5 shadow-xl">
+            <div className="flex items-start justify-between gap-2 border-b border-[#EFEAE0] pb-3">
+              <div>
+                <h2 className="text-base font-extrabold text-[#16213E]">
+                  Tạo Quán &amp; Cấp Tài khoản Đăng nhập
+                </h2>
+                <p className="mt-0.5 text-xs text-[#52607A]">
+                  Tạo đồng thời hồ sơ quán và tài khoản VENDOR thuộc quyền kiểm soát của Admin.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCreateModal(false)}
+                aria-label="Đóng"
+                className="rounded-lg p-1.5 text-[#52607A] hover:bg-[#F5F1E9]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleProvisionSubmit} className="mt-4 space-y-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-bold text-[#16213E]">
+                    Tên quán hiển thị *
+                  </label>
+                  <input
+                    required
+                    value={formState.name}
+                    onChange={(e) => setFormState((s) => ({ ...s, name: e.target.value }))}
+                    placeholder="VD: Cơm Tấm Cô Ba — Cổng Cơ sở 3"
+                    className="mt-1 h-10 w-full rounded-xl border border-[#E6DFD3] bg-[#FAF8F4] px-3 text-sm text-[#16213E] focus:border-[#D85A2A] focus:bg-white focus:outline-none"
+                  />
                 </div>
-                <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-extrabold text-slate-800">
-                  {v.vendor_status}
-                </span>
+
+                <div>
+                  <label className="block text-xs font-bold text-[#16213E]">
+                    Tên ngắn (hiện trên tem/bản đồ) *
+                  </label>
+                  <input
+                    required
+                    value={formState.short_name}
+                    onChange={(e) => setFormState((s) => ({ ...s, short_name: e.target.value }))}
+                    placeholder="VD: Cơm Cô Ba"
+                    className="mt-1 h-10 w-full rounded-xl border border-[#E6DFD3] bg-[#FAF8F4] px-3 text-sm text-[#16213E] focus:border-[#D85A2A] focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-[#16213E]">Vùng giao hàng *</label>
+                  <select
+                    value={formState.zone_id}
+                    onChange={(e) => setFormState((s) => ({ ...s, zone_id: e.target.value }))}
+                    className="mt-1 h-10 w-full rounded-xl border border-[#E6DFD3] bg-[#FAF8F4] px-3 text-sm text-[#16213E] focus:border-[#D85A2A] focus:bg-white focus:outline-none"
+                  >
+                    {zones.map((z) => (
+                      <option key={z.id} value={z.id}>
+                        {z.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-[#16213E]">
+                    Công suất suất/đợt
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={5000}
+                    value={formState.total_portions_per_slot}
+                    onChange={(e) =>
+                      setFormState((s) => ({
+                        ...s,
+                        total_portions_per_slot: Number(e.target.value),
+                      }))
+                    }
+                    className="mt-1 h-10 w-full rounded-xl border border-[#E6DFD3] bg-[#FAF8F4] px-3 font-mono text-sm text-[#16213E] focus:border-[#D85A2A] focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-[#16213E]">
+                    Hoa hồng (%) — chuẩn quán là 5%
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={50}
+                    step={0.5}
+                    value={formState.commission_percent}
+                    onChange={(e) =>
+                      setFormState((s) => ({ ...s, commission_percent: Number(e.target.value) }))
+                    }
+                    className="mt-1 h-10 w-full rounded-xl border border-[#E6DFD3] bg-[#FAF8F4] px-3 font-mono text-sm text-[#16213E] focus:border-[#D85A2A] focus:bg-white focus:outline-none"
+                  />
+                </div>
               </div>
 
-              {compliance && (
-                <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
-                  <div className="flex items-center justify-between font-extrabold">
-                    <span className="inline-flex items-center gap-1">
-                      {compliance.is_eligible ? (
-                        <ShieldCheck className="h-4 w-4 text-emerald-700" />
-                      ) : (
-                        <ShieldAlert className="h-4 w-4 text-amber-700" />
-                      )}
-                      Hồ sơ pháp lý: {compliance.is_eligible ? "Đủ điều kiện" : "Cần bổ sung ATTP"}
-                    </span>
-                    <span className="text-slate-600">
-                      STK: {compliance.payout_bank_code} {compliance.payout_bank_account_masked}
-                    </span>
+              <div className="rounded-xl border border-[#E6DFD3] bg-[#FAF8F4] p-3.5">
+                <div className="mb-2.5 text-xs font-extrabold uppercase tracking-wide text-[#D85A2A]">
+                  Tài khoản đăng nhập cấp cho Chủ quán
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-xs font-bold text-[#16213E]">
+                      Họ tên chủ quán *
+                    </label>
+                    <input
+                      required
+                      value={formState.owner_full_name}
+                      onChange={(e) =>
+                        setFormState((s) => ({ ...s, owner_full_name: e.target.value }))
+                      }
+                      placeholder="VD: Nguyễn Thị Ba"
+                      className="mt-1 h-10 w-full rounded-xl border border-[#E6DFD3] bg-white px-3 text-sm text-[#16213E] focus:border-[#D85A2A] focus:outline-none"
+                    />
                   </div>
-                  <div className="mt-1 text-slate-600">
-                    eKYC: <strong>{compliance.ekyc_status}</strong> · ATTP:{" "}
-                    <strong>{compliance.food_safety_status}</strong>
+                  <div>
+                    <label className="block text-xs font-bold text-[#16213E]">
+                      Số điện thoại (tùy chọn)
+                    </label>
+                    <input
+                      value={formState.owner_phone}
+                      onChange={(e) => setFormState((s) => ({ ...s, owner_phone: e.target.value }))}
+                      placeholder="090xxxxxxx"
+                      className="mt-1 h-10 w-full rounded-xl border border-[#E6DFD3] bg-white px-3 font-mono text-sm text-[#16213E] focus:border-[#D85A2A] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-[#16213E]">
+                      Email đăng nhập *
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      value={formState.owner_email}
+                      onChange={(e) => setFormState((s) => ({ ...s, owner_email: e.target.value }))}
+                      placeholder="comcoba@lhu-partner.vn"
+                      className="mt-1 h-10 w-full rounded-xl border border-[#E6DFD3] bg-white px-3 font-mono text-sm text-[#16213E] focus:border-[#D85A2A] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-[#16213E]">
+                      Mật khẩu khởi tạo (để trống = tự sinh)
+                    </label>
+                    <input
+                      type="text"
+                      value={formState.initial_password}
+                      onChange={(e) =>
+                        setFormState((s) => ({ ...s, initial_password: e.target.value }))
+                      }
+                      placeholder="Tự sinh mật khẩu mạnh 12 ký tự"
+                      className="mt-1 h-10 w-full rounded-xl border border-[#E6DFD3] bg-white px-3 font-mono text-sm text-[#16213E] focus:border-[#D85A2A] focus:outline-none"
+                    />
                   </div>
                 </div>
-              )}
+              </div>
 
-              <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                <span className="text-xs font-bold text-[#4B5563]">
-                  Cơ chế xác nhận: <strong className="text-[#1C1E21]">{v.confirmation_mode}</strong>
-                </span>
+              <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => toggleConfirmationMode(v.id)}
-                  className="touch-ops h-11 rounded-xl border border-[#FFE0D1] bg-[#FFF4EE] px-3.5 text-xs font-extrabold text-[#C2410C] hover:border-[#FF5A1F]"
+                  onClick={() => setShowCreateModal(false)}
+                  className="h-10 rounded-xl border border-[#E6DFD3] bg-white px-4 text-xs font-bold text-[#52607A] hover:text-[#16213E]"
                 >
-                  Đổi sang {v.confirmation_mode === "SELF_MANAGED" ? "LHU_ASSISTED" : "SELF_MANAGED"}
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={creating}
+                  className="h-10 rounded-xl bg-[#16213E] px-5 text-xs font-extrabold text-white transition hover:bg-[#D85A2A] disabled:opacity-60"
+                >
+                  {creating ? "Đang khởi tạo..." : "Tạo quán & Cấp tài khoản"}
                 </button>
               </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 2: Đặt lại mật khẩu */}
+      {resetTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Đặt lại mật khẩu tài khoản quán"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#16213E]/60 p-4 backdrop-blur-[2px]"
+        >
+          <form
+            onSubmit={handleResetPasswordConfirm}
+            className="w-full max-w-md rounded-2xl border border-[#E6DFD3] bg-white p-5 shadow-xl"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="text-base font-extrabold text-[#16213E]">
+                  Đặt lại mật khẩu cho {resetTarget.vendor.short_name}
+                </h2>
+                <p className="mt-0.5 font-mono text-xs text-[#52607A]">
+                  {resetTarget.account.email}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setResetTarget(null)}
+                className="rounded-lg p-1 text-[#52607A] hover:bg-[#F5F1E9]"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </div>
-          );
-        })}
-      </div>
+
+            <div className="mt-4">
+              <label className="block text-xs font-bold text-[#16213E]">
+                Mật khẩu mới (để trống hệ thống sẽ tự sinh mật khẩu mạnh)
+              </label>
+              <input
+                type="text"
+                value={customResetPassword}
+                onChange={(e) => setCustomResetPassword(e.target.value)}
+                placeholder="VD: LhuPartner@2026"
+                className="mt-1.5 h-10 w-full rounded-xl border border-[#E6DFD3] bg-[#FAF8F4] px-3 font-mono text-sm text-[#16213E] focus:border-[#D85A2A] focus:bg-white focus:outline-none"
+              />
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setResetTarget(null)}
+                className="h-10 rounded-xl border border-[#E6DFD3] bg-white px-4 text-xs font-bold text-[#52607A]"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                disabled={resetting}
+                className="h-10 rounded-xl bg-[#D85A2A] px-4 text-xs font-extrabold text-white transition hover:bg-[#BF481C] disabled:opacity-60"
+              >
+                {resetting ? "Đang cấp lại..." : "Xác nhận đặt lại"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL 3: Bàn giao thông tin đăng nhập (hiển thị 1 lần) */}
+      {credentialModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Thông tin bàn giao tài khoản quán"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#16213E]/60 p-4 backdrop-blur-[2px]"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-[#E6DFD3] bg-white p-5 shadow-xl">
+            <div className="flex items-center gap-2 text-[#1F7A72]">
+              <ShieldCheck className="h-5 w-5" />
+              <h2 className="text-base font-extrabold text-[#16213E]">{credentialModal.title}</h2>
+            </div>
+            <p className="mt-1.5 text-xs leading-relaxed text-[#52607A]">{credentialModal.note}</p>
+
+            <div className="mt-4 space-y-2 rounded-xl border border-[#E6DFD3] bg-[#FAF8F4] p-3.5 text-xs">
+              <div className="flex justify-between gap-2">
+                <span className="text-[#52607A]">Quán:</span>
+                <strong className="text-right text-[#16213E]">{credentialModal.vendorName}</strong>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-[#52607A]">Email đăng nhập:</span>
+                <strong className="font-mono text-[#16213E]">{credentialModal.email}</strong>
+              </div>
+              <div className="flex justify-between gap-2 border-t border-[#EFEAE0] pt-2">
+                <span className="text-[#52607A]">Mật khẩu:</span>
+                <strong className="rounded bg-[#FFF1EB] px-2 py-0.5 font-mono text-sm text-[#B84217] select-all">
+                  {credentialModal.password}
+                </strong>
+              </div>
+            </div>
+
+            <div className="mt-5 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => void handleCopyCredentials()}
+                className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#16213E] px-4 text-xs font-extrabold text-white transition hover:bg-[#D85A2A]"
+              >
+                {copiedCredential ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                {copiedCredential ? "Đã sao chép!" : "Sao chép gửi Zalo"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setCredentialModal(null)}
+                className="h-10 rounded-xl border border-[#E6DFD3] bg-white px-4 text-xs font-bold text-[#52607A]"
+              >
+                Đóng
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

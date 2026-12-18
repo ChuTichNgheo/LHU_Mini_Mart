@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.modules.vendors.models import (
     ComplianceStatus,
@@ -13,6 +14,9 @@ from app.modules.vendors.models import (
     VendorStatus,
     VendorType,
 )
+
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_VN_PHONE_RE = re.compile(r"^0[35789]\d{8}$")
 
 
 def mask_bank_account(raw_account: str | None) -> str | None:
@@ -118,3 +122,81 @@ class VendorComplianceOut(BaseModel):
     payout_bank_code: str | None
     payout_bank_account_masked: str | None
     is_eligible: bool
+
+
+class VendorAccountProvisionRequest(BaseModel):
+    """Admin tạo quán đối tác & cấp tài khoản đăng nhập (User role=VENDOR) trong 1 bước."""
+
+    owner_full_name: str = Field(..., min_length=2, max_length=120)
+    owner_email: str = Field(..., max_length=254)
+    owner_phone: str | None = Field(default=None, max_length=15)
+    initial_password: str | None = Field(default=None, min_length=8, max_length=128)
+    name: str = Field(..., min_length=2, max_length=120)
+    short_name: str = Field(..., min_length=2, max_length=32)
+    vendor_type: VendorType = VendorType.PARTNER
+    zone_id: uuid.UUID
+    confirmation_mode: VendorConfirmationMode = VendorConfirmationMode.SELF_MANAGED
+    total_portions_per_slot: int = Field(default=50, ge=0, le=5000)
+    current_commission_rate: float = Field(default=0.05, ge=0.0, le=0.5)
+    map_x: float = Field(default=106.7955)
+    map_y: float = Field(default=10.9554)
+
+    @field_validator("owner_email")
+    @classmethod
+    def check_owner_email(cls, value: str) -> str:
+        cleaned = value.strip().lower()
+        if not _EMAIL_RE.match(cleaned) or len(cleaned) > 254:
+            raise ValueError("Địa chỉ email tài khoản quán không hợp lệ")
+        return cleaned
+
+    @field_validator("owner_phone")
+    @classmethod
+    def check_owner_phone(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        if not _VN_PHONE_RE.match(cleaned):
+            raise ValueError("Số điện thoại Việt Nam không hợp lệ (10 số, bắt đầu 03/05/07/08/09)")
+        return cleaned
+
+
+class VendorOwnerAccountOut(BaseModel):
+    user_id: uuid.UUID
+    email: str
+    full_name: str
+    phone: str | None
+    is_active: bool
+    locked_until: datetime | None
+    created_at: datetime
+
+
+class AdminVendorAccountOut(BaseModel):
+    vendor: VendorOut
+    account: VendorOwnerAccountOut
+    compliance: VendorComplianceOut | None = None
+
+
+class VendorAccountProvisionOut(BaseModel):
+    vendor: VendorOut
+    account: VendorOwnerAccountOut
+    issued_password: str
+
+
+class VendorAccountStatusUpdate(BaseModel):
+    is_active: bool
+    pause_vendor_when_locking: bool = True
+    reason: str | None = Field(default=None, max_length=200)
+
+
+class VendorPasswordResetRequest(BaseModel):
+    new_password: str | None = Field(default=None, min_length=8, max_length=128)
+    reason: str | None = Field(default=None, max_length=200)
+
+
+class VendorPasswordResetOut(BaseModel):
+    vendor_id: uuid.UUID
+    owner_email: str
+    issued_password: str
+    unlocked_account: bool

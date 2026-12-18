@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 import uuid
 from datetime import UTC, datetime
 
@@ -9,10 +10,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_audit_log
-from app.core.errors import ForbiddenError, NotFoundError
+from app.core.errors import ConflictError, ForbiddenError, NotFoundError, UnauthorizedError
 from app.core.rbac import CurrentUser, UserRole
+from app.core.security import hash_password
 from app.core.slug import slugify_vi
-from app.modules.auth.models import User
+from app.modules.auth.models import LhuVerifiedStatus, User
 from app.modules.campuses.models import DeliveryZone
 from app.modules.catalog.models import Product
 from app.modules.catalog.schemas import ProductOut
@@ -25,6 +27,10 @@ from app.modules.vendors.models import (
     VendorType,
 )
 from app.modules.vendors.schemas import (
+    AdminVendorAccountOut,
+    VendorAccountProvisionOut,
+    VendorAccountProvisionRequest,
+    VendorAccountStatusUpdate,
     VendorCommissionHistoryOut,
     VendorCommissionUpdate,
     VendorComplianceOut,
@@ -32,6 +38,9 @@ from app.modules.vendors.schemas import (
     VendorCreate,
     VendorHybridModeUpdate,
     VendorOut,
+    VendorOwnerAccountOut,
+    VendorPasswordResetOut,
+    VendorPasswordResetRequest,
     VendorPublicDetailOut,
     VendorStatusUpdate,
     mask_bank_account,
@@ -59,6 +68,295 @@ def _ensure_owner_or_admin(vendor: Vendor, actor: CurrentUser) -> None:
     raise ForbiddenError(
         message="Bạn chỉ được thao tác trên quán đối tác thuộc quyền quản lý của mình",
         code="VENDOR_ACCESS_DENIED",
+    )
+
+
+def _generate_strong_vendor_password(length: int = 12) -> str:
+    """Sinh mật khẩu ngẫu nhiên mạnh (hoa, thường, số, ký tự đặc biệt)."""
+    upper = "ABCDEFGHJKLMNPQRSTUVWXYZ"
+    lower = "abcdefghijkmnopqrstuvwxyz"
+    digits = "23456789"
+    specials = "@#$%!"
+    pool = upper + lower + digits + specials
+    chars = [
+        secrets.choice(upper),
+        secrets.choice(lower),
+        secrets.choice(digits),
+        secrets.choice(specials),
+        *(secrets.choice(pool) for _ in range(max(4, length - 4))),
+    ]
+    secrets.SystemRandom().shuffle(chars)
+    return "".join(chars)
+
+
+def _to_owner_account_out(user: User) -> VendorOwnerAccountOut:
+    return VendorOwnerAccountOut(
+        user_id=user.id,
+        email=user.email,
+        full_name=user.full_name,
+        phone=user.phone,
+        is_active=user.is_active,
+        locked_until=user.locked_until,
+        created_at=user.created_at,
+    )
+
+
+async def ensure_vendor_account_active(db: AsyncSession, actor: CurrentUser) -> None:
+    """Chặn ngay các thao tác của chủ quán nếu Admin đã khóa tài khoản (kể cả khi còn JWT)."""
+    if actor.role != UserRole.VENDOR:
+        return
+    user = await db.get(User, actor.id)
+    if user is None or not user.is_active:
+        raise UnauthorizedError(
+            message="Tài khoản quán đang bị tạm khóa bởi quản trị viên LHU Mini Mart",
+            code="ACCOUNT_DISABLED",
+        )
+
+
+async def get_my_vendor(db: AsyncSession, actor: CurrentUser) -> VendorOut:
+    await ensure_vendor_account_active(db, actor)
+    stmt = (
+        select(Vendor)
+        .where(Vendor.owner_user_id == actor.id)
+        .order_by(Vendor.created_at.desc())
+    )
+    vendor = (await db.execute(stmt)).scalars().first()
+    if vendor is None:
+        raise NotFoundError(
+            message="Tài khoản này chưa được gắn với quán đối tác nào",
+            code="VENDOR_NOT_FOUND",
+        )
+    return VendorOut.model_validate(vendor)
+
+
+async def list_admin_vendor_accounts(
+    db: AsyncSession,
+    *,
+    vendor_type: VendorType | None = None,
+) -> list[AdminVendorAccountOut]:
+    stmt = select(Vendor).order_by(Vendor.created_at.desc())
+    if vendor_type is not None:
+        stmt = stmt.where(Vendor.vendor_type == vendor_type.value)
+    vendors = (await db.execute(stmt)).scalars().all()
+    if not vendors:
+        return []
+
+    owner_ids = {v.owner_user_id for v in vendors}
+    vendor_ids = {v.id for v in vendors}
+
+    users_rows = (
+        (await db.execute(select(User).where(User.id.in_(owner_ids)))).scalars().all()
+    )
+    users_by_id = {u.id: u for u in users_rows}
+
+    comp_rows = (
+        (
+            await db.execute(
+                select(VendorCompliance).where(VendorCompliance.vendor_id.in_(vendor_ids))
+            )
+        )
+        .scalars()
+        .all()
+    )
+    comp_by_vendor = {c.vendor_id: c for c in comp_rows}
+
+    results: list[AdminVendorAccountOut] = []
+    for vendor in vendors:
+        owner = users_by_id.get(vendor.owner_user_id)
+        if owner is None:
+            continue
+        comp = comp_by_vendor.get(vendor.id)
+        results.append(
+            AdminVendorAccountOut(
+                vendor=VendorOut.model_validate(vendor),
+                account=_to_owner_account_out(owner),
+                compliance=_to_compliance_out(comp) if comp is not None else None,
+            )
+        )
+    return results
+
+
+async def provision_vendor_account(
+    db: AsyncSession,
+    payload: VendorAccountProvisionRequest,
+    admin: CurrentUser,
+) -> VendorAccountProvisionOut:
+    """Admin tạo quán đối tác & cấp tài khoản VENDOR trong 1 transaction nguyên tử."""
+    existing_email = (
+        await db.execute(select(User.id).where(User.email == payload.owner_email))
+    ).scalar_one_or_none()
+    if existing_email is not None:
+        raise ConflictError(
+            message="Email này đã tồn tại trên hệ thống, vui lòng dùng email khác cho quán",
+            code="EMAIL_ALREADY_EXISTS",
+        )
+
+    if await db.get(DeliveryZone, payload.zone_id) is None:
+        raise NotFoundError(message="Không tìm thấy vùng giao hàng", code="ZONE_NOT_FOUND")
+
+    issued_password = (
+        payload.initial_password.strip()
+        if payload.initial_password and payload.initial_password.strip()
+        else _generate_strong_vendor_password()
+    )
+
+    owner = User(
+        email=payload.owner_email,
+        password_hash=hash_password(issued_password),
+        full_name=payload.owner_full_name.strip(),
+        phone=payload.owner_phone,
+        role=UserRole.VENDOR.value,
+        lhu_verified_status=LhuVerifiedStatus.VERIFIED.value,
+        is_active=True,
+    )
+    db.add(owner)
+    await db.flush()
+
+    resolved_slug = await _ensure_unique_vendor_slug(db, payload.name)
+    vendor = Vendor(
+        owner_user_id=owner.id,
+        name=payload.name.strip(),
+        short_name=payload.short_name.strip(),
+        slug=resolved_slug,
+        vendor_type=payload.vendor_type.value,
+        zone_id=payload.zone_id,
+        confirmation_mode=payload.confirmation_mode.value,
+        vendor_status=VendorStatus.OPEN.value,
+        total_portions_per_slot=payload.total_portions_per_slot,
+        current_commission_rate=payload.current_commission_rate,
+        map_x=payload.map_x,
+        map_y=payload.map_y,
+    )
+    db.add(vendor)
+    await db.flush()
+
+    db.add(VendorCompliance(vendor_id=vendor.id))
+    db.add(
+        VendorCommissionHistory(
+            vendor_id=vendor.id,
+            rate=vendor.current_commission_rate,
+            effective_from=datetime.now(UTC),
+        )
+    )
+
+    await record_audit_log(
+        db,
+        actor_id=admin.id,
+        actor_role=admin.role.value,
+        action="VENDOR_ACCOUNT_PROVISIONED",
+        target_table="vendors",
+        target_id=vendor.id,
+        payload_json={
+            "vendor_name": vendor.name,
+            "owner_email": owner.email,
+            "vendor_type": vendor.vendor_type,
+            "commission_rate": vendor.current_commission_rate,
+        },
+    )
+    await db.commit()
+    await db.refresh(owner)
+    await db.refresh(vendor)
+
+    return VendorAccountProvisionOut(
+        vendor=VendorOut.model_validate(vendor),
+        account=_to_owner_account_out(owner),
+        issued_password=issued_password,
+    )
+
+
+async def update_vendor_account_status(
+    db: AsyncSession,
+    vendor_id: uuid.UUID,
+    payload: VendorAccountStatusUpdate,
+    admin: CurrentUser,
+) -> AdminVendorAccountOut:
+    """Admin khóa hoặc mở khóa tài khoản đăng nhập của Quán đối tác."""
+    vendor = await db.get(Vendor, vendor_id)
+    if vendor is None:
+        raise NotFoundError(message="Không tìm thấy quán đối tác", code="VENDOR_NOT_FOUND")
+    owner = await db.get(User, vendor.owner_user_id)
+    if owner is None:
+        raise NotFoundError(message="Không tìm thấy tài khoản chủ quán", code="OWNER_NOT_FOUND")
+
+    previous_active = owner.is_active
+    owner.is_active = payload.is_active
+    if payload.is_active:
+        owner.failed_login_attempts = 0
+        owner.locked_until = None
+    elif payload.pause_vendor_when_locking:
+        vendor.vendor_status = VendorStatus.PAUSED.value
+
+    await record_audit_log(
+        db,
+        actor_id=admin.id,
+        actor_role=admin.role.value,
+        action="VENDOR_ACCOUNT_UNLOCKED" if payload.is_active else "VENDOR_ACCOUNT_LOCKED",
+        target_table="users",
+        target_id=owner.id,
+        payload_json={
+            "vendor_id": str(vendor.id),
+            "from_active": previous_active,
+            "to_active": owner.is_active,
+            "vendor_status": vendor.vendor_status,
+            "reason": payload.reason,
+        },
+    )
+    await db.commit()
+    await db.refresh(owner)
+    await db.refresh(vendor)
+
+    comp = await db.get(VendorCompliance, vendor.id)
+    return AdminVendorAccountOut(
+        vendor=VendorOut.model_validate(vendor),
+        account=_to_owner_account_out(owner),
+        compliance=_to_compliance_out(comp) if comp is not None else None,
+    )
+
+
+async def reset_vendor_account_password(
+    db: AsyncSession,
+    vendor_id: uuid.UUID,
+    payload: VendorPasswordResetRequest,
+    admin: CurrentUser,
+) -> VendorPasswordResetOut:
+    """Admin đặt lại mật khẩu cho tài khoản quán và gỡ khóa đăng nhập sai (nếu có)."""
+    vendor = await db.get(Vendor, vendor_id)
+    if vendor is None:
+        raise NotFoundError(message="Không tìm thấy quán đối tác", code="VENDOR_NOT_FOUND")
+    owner = await db.get(User, vendor.owner_user_id)
+    if owner is None:
+        raise NotFoundError(message="Không tìm thấy tài khoản chủ quán", code="OWNER_NOT_FOUND")
+
+    issued_password = (
+        payload.new_password.strip()
+        if payload.new_password and payload.new_password.strip()
+        else _generate_strong_vendor_password()
+    )
+    was_locked = owner.locked_until is not None or owner.failed_login_attempts > 0
+    owner.password_hash = hash_password(issued_password)
+    owner.failed_login_attempts = 0
+    owner.locked_until = None
+
+    await record_audit_log(
+        db,
+        actor_id=admin.id,
+        actor_role=admin.role.value,
+        action="VENDOR_ACCOUNT_PASSWORD_RESET",
+        target_table="users",
+        target_id=owner.id,
+        payload_json={
+            "vendor_id": str(vendor.id),
+            "owner_email": owner.email,
+            "unlocked_brute_force": was_locked,
+            "reason": payload.reason,
+        },
+    )
+    await db.commit()
+    return VendorPasswordResetOut(
+        vendor_id=vendor.id,
+        owner_email=owner.email,
+        issued_password=issued_password,
+        unlocked_account=was_locked,
     )
 
 
@@ -198,6 +496,7 @@ async def update_vendor_status(
     actor: CurrentUser,
 ) -> VendorOut:
     """Cập nhật trạng thái lớp 2 của quán (độc lập với trạng thái cơ sở)."""
+    await ensure_vendor_account_active(db, actor)
     vendor = await db.get(Vendor, vendor_id)
     if vendor is None:
         raise NotFoundError(message="Không tìm thấy quán đối tác", code="VENDOR_NOT_FOUND")

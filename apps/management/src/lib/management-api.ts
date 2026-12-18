@@ -5,6 +5,7 @@ import {
   type LhuMiniMartApiClient,
 } from "@lhu-mini-mart/api-client";
 import type {
+  AdminVendorAccount,
   AiMenuDraftItem,
   AllocationSnapshot,
   ApiError,
@@ -30,11 +31,16 @@ import type {
   SlotItemCap,
   SettlementBatch,
   Vendor,
+  VendorAccountProvisionRequest,
+  VendorAccountProvisionResponse,
   VendorCompliance,
   VendorConfirmationMode,
   VendorOrder,
+  VendorOrderFeedItem,
+  VendorPasswordResetResponse,
   VendorSettlement,
   VendorStatus,
+  VendorType,
 } from "@lhu-mini-mart/shared-types";
 
 function resolveDefaultApiBaseUrl(): string {
@@ -97,7 +103,27 @@ export class ManagementApiClient {
     return (json as ApiSuccessEnvelope<T>).data;
   }
 
-  // --- Vendor Portal (T11) ---
+  // --- Vendor Portal (T11 & Merchant KDS v3) ---
+  getMyVendor(): Promise<Vendor> {
+    return this.request<Vendor>("/api/v1/vendors/me", { method: "GET" });
+  }
+
+  listMyVendorOrders(vendorId?: string): Promise<VendorOrderFeedItem[]> {
+    const qs = vendorId ? `?vendor_id=${encodeURIComponent(vendorId)}` : "";
+    return this.request<VendorOrderFeedItem[]>(`/api/v1/orders/vendor-orders/mine${qs}`, {
+      method: "GET",
+    });
+  }
+
+  listVendorProducts(vendorId: string, includeInactive = true): Promise<Product[]> {
+    return this.request<Product[]>(
+      `/api/v1/catalog/products?vendor_id=${encodeURIComponent(vendorId)}&include_inactive=${
+        includeInactive ? "true" : "false"
+      }`,
+      { method: "GET" }
+    );
+  }
+
   confirmVendorOrder(vendorOrderId: string): Promise<VendorOrder> {
     return this.request<VendorOrder>(`/api/v1/orders/vendor-orders/${vendorOrderId}/confirm`, {
       method: "POST",
@@ -265,11 +291,48 @@ export class ManagementApiClient {
 
   updateVendorConfirmationMode(
     vendorId: string,
-    confirmationMode: VendorConfirmationMode
+    confirmationMode: VendorConfirmationMode,
+    reason = "Admin cập nhật cơ chế xác nhận Hybrid"
   ): Promise<Vendor> {
     return this.request<Vendor>(`/api/v1/vendors/${vendorId}/confirmation-mode`, {
       method: "PATCH",
-      body: JSON.stringify({ confirmation_mode: confirmationMode }),
+      body: JSON.stringify({ confirmation_mode: confirmationMode, reason }),
+    });
+  }
+
+  listAdminVendorAccounts(vendorType?: VendorType): Promise<AdminVendorAccount[]> {
+    const qs = vendorType ? `?vendor_type=${encodeURIComponent(vendorType)}` : "";
+    return this.request<AdminVendorAccount[]>(`/api/v1/vendors/admin/accounts${qs}`, {
+      method: "GET",
+    });
+  }
+
+  provisionVendorAccount(
+    payload: VendorAccountProvisionRequest
+  ): Promise<VendorAccountProvisionResponse> {
+    return this.request<VendorAccountProvisionResponse>("/api/v1/vendors/admin/provision", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  updateVendorAccountStatus(
+    vendorId: string,
+    payload: { is_active: boolean; pause_vendor_when_locking?: boolean; reason?: string }
+  ): Promise<AdminVendorAccount> {
+    return this.request<AdminVendorAccount>(`/api/v1/vendors/${vendorId}/account-status`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  resetVendorAccountPassword(
+    vendorId: string,
+    payload: { new_password?: string; reason?: string } = {}
+  ): Promise<VendorPasswordResetResponse> {
+    return this.request<VendorPasswordResetResponse>(`/api/v1/vendors/${vendorId}/reset-password`, {
+      method: "POST",
+      body: JSON.stringify(payload),
     });
   }
 
