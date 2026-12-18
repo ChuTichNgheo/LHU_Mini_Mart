@@ -67,6 +67,7 @@ async def handle_customer_chat(db: AsyncSession, payload: AiChatRequest) -> AiCh
     slots = await tool_check_delivery_slot(db)
 
     # 2. Gọi Gemini / Vertex Express kèm tri thức toàn bộ web khi đã cấu hình GEMINI_API_KEY
+    blog_posts: list[dict[str, str]] = []
     if cfg.GEMINI_API_KEY.strip() and cfg.APP_ENV != "test":
         campuses = await tool_list_campuses_summary(db)
         blog_posts = await tool_list_published_blog_summaries(db, limit=20)
@@ -96,7 +97,7 @@ async def handle_customer_chat(db: AsyncSession, payload: AiChatRequest) -> AiCh
                 suggested_items=verified_items,
             )
 
-    # 3. Fallback an toàn bám dữ liệu DB thật (hiểu chào hỏi & hỏi giới thiệu web)
+    # 3. Fallback an toàn bám dữ liệu DB thật (hiểu chào hỏi, giới thiệu web & Cẩm nang)
     lowered_msg = payload.message.strip().lower()
     if any(k in lowered_msg for k in ("xin chào", "chào", "hello", "hi", "bạn là ai")):
         return AiChatResponse(
@@ -109,7 +110,31 @@ async def handle_customer_chat(db: AsyncSession, payload: AiChatRequest) -> AiCh
             tools_used=tools_used,
             suggested_items=[],
         )
-    if any(k in lowered_msg for k in ("web mình có gì", "web có gì", "có những gì", "chức năng")):
+    if any(k in lowered_msg for k in ("cẩm nang", "cam nang", "blog", "bài viết", "bai viet")):
+        if not blog_posts:
+            blog_posts = await tool_list_published_blog_summaries(db, limit=5)
+        if blog_posts:
+            titles = "; ".join(p["title"] for p in blog_posts[:3])
+            reply = (
+                f"Mục Cẩm nang (/blog) hiện có {len(blog_posts)} bài viết thực tế cho sinh viên "
+                f"LHU (4 chủ đề: Ăn gì quanh LHU, Mùa thi & học tập, Đời sống KTX, Mẹo tiết kiệm). "
+                f"Nổi bật: {titles}."
+            )
+        else:
+            reply = (
+                "Mục Cẩm nang (/blog) tổng hợp bài viết thực tế về ăn uống quanh 9 cơ sở LHU, "
+                "kinh nghiệm phòng thi, đời sống KTX và mẹo tiết kiệm cho sinh viên."
+            )
+        return AiChatResponse(
+            reply=reply,
+            mode="REAL_DB_TOOLS",
+            tools_used=tools_used,
+            suggested_items=[],
+        )
+    if any(
+        k in lowered_msg
+        for k in ("web mình có gì", "web bạn có gì", "web có gì", "có những gì", "chức năng")
+    ):
         return AiChatResponse(
             reply=(
                 "LHU Mini Mart có 3 nguồn hàng thật (Kho LHU nước uống/ăn vặt/phòng thi, "

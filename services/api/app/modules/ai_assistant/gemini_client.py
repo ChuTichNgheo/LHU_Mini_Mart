@@ -20,9 +20,12 @@ from app.modules.ai_assistant.schemas import AiChatHistoryTurn, AiSuggestedItem
 
 logger = logging.getLogger("lhu_mini_mart.ai.gemini")
 
-_VERTEX_EXPRESS_BASE = "https://aiplatform.googleapis.com/v1/publishers/google/models"
+_VERTEX_EXPRESS_V1_BASE = "https://aiplatform.googleapis.com/v1/publishers/google/models"
+_VERTEX_EXPRESS_V1BETA1_BASE = (
+    "https://aiplatform.googleapis.com/v1beta1/publishers/google/models"
+)
 _GENAI_DEV_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
-_FALLBACK_MODELS = ("gemini-2.5-flash", "gemini-2.0-flash")
+_FALLBACK_MODELS = ("gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite")
 
 _RESPONSE_SCHEMA: dict[str, object] = {
     "type": "OBJECT",
@@ -62,13 +65,57 @@ def _resolve_endpoints(api_key: str) -> list[tuple[str, str]]:
     """Trả về thứ tự (tên_provider, base_url) ưu tiên đúng với loại key."""
     if api_key.startswith("AQ."):
         return [
-            ("vertex_express", _VERTEX_EXPRESS_BASE),
+            ("vertex_v1", _VERTEX_EXPRESS_V1_BASE),
+            ("vertex_v1beta1", _VERTEX_EXPRESS_V1BETA1_BASE),
             ("genai_dev", _GENAI_DEV_BASE),
         ]
     return [
         ("genai_dev", _GENAI_DEV_BASE),
-        ("vertex_express", _VERTEX_EXPRESS_BASE),
+        ("vertex_v1", _VERTEX_EXPRESS_V1_BASE),
+        ("vertex_v1beta1", _VERTEX_EXPRESS_V1BETA1_BASE),
     ]
+
+
+def _build_request_body(
+    *,
+    system_instruction: str,
+    contents: list[dict[str, object]],
+    model_name: str,
+    structured: bool,
+) -> dict[str, object]:
+    """Tạo payload chuẩn cho Gemini 2.5/2.0, tắt thinkingBudget để tránh nuốt maxOutputTokens."""
+    gen_config: dict[str, object] = {
+        "temperature": 0.45,
+        "maxOutputTokens": 1024,
+    }
+    if structured:
+        gen_config["responseMimeType"] = "application/json"
+        gen_config["responseSchema"] = _RESPONSE_SCHEMA
+        if "2.5" in model_name:
+            gen_config["thinkingConfig"] = {"thinkingBudget": 0}
+
+    return {
+        "systemInstruction": {"parts": [{"text": system_instruction}]},
+        "contents": contents,
+        "generationConfig": gen_config,
+    }
+
+
+def _extract_error_summary(response: httpx.Response, api_key: str) -> str:
+    """Trích thông điệp lỗi ngắn từ Google để debug Render Logs, tuyệt đối không lộ API key."""
+    try:
+        err = response.json().get("error")
+        if isinstance(err, dict):
+            status = str(err.get("status") or "")
+            msg = str(err.get("message") or "")
+            summary = f"{status}: {msg}".strip(": ")
+        else:
+            summary = response.text[:180]
+    except ValueError:
+        summary = response.text[:180]
+    if api_key:
+        summary = summary.replace(api_key, "***")
+    return summary[:200]
 
 
 def _build_system_instruction(
@@ -177,7 +224,9 @@ def _extract_json_payload(data: dict[str, object]) -> tuple[str, list[str]] | No
         return None
 
     raw_text = "".join(
-        str(part.get("text", "")) for part in parts if isinstance(part, dict)
+        str(part.get("text", ""))
+        for part in parts
+        if isinstance(part, dict) and not part.get("thought")
     ).strip()
     if not raw_text:
         return None
@@ -240,17 +289,6 @@ async def call_gemini_customer_assistant(
         contents.append({"role": gemini_role, "parts": [{"text": turn.text}]})
     contents.append({"role": "user", "parts": [{"text": message}]})
 
-    body: dict[str, object] = {
-        "systemInstruction": {"parts": [{"text": system_instruction}]},
-        "contents": contents,
-        "generationConfig": {
-            "temperature": 0.45,
-            "maxOutputTokens": 450,
-            "responseMimeType": "application/json",
-            "responseSchema": _RESPONSE_SCHEMA,
-        },
-    }
-
     preferred = settings.GEMINI_MODEL.strip() or "gemini-2.5-flash"
     models_to_try: list[str] = [preferred]
     for fallback_model in _FALLBACK_MODELS:
@@ -259,64 +297,110 @@ async def call_gemini_customer_assistant(
 
     endpoints = _resolve_endpoints(api_key)
 
-    async with httpx.AsyncClient(timeout=15.0) as client:
+    async with httpx.AsyncClient(timeout=18.0) as client:
         for provider_name, base_url in endpoints:
             for model_name in models_to_try:
                 url = f"{base_url}/{model_name}:generateContent"
-                try:
-                    response = await client.post(
-                        url,
-                        headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
-                        json=body,
+                endpoint_rejected = False
+                for structured in (True, False):
+                    body = _build_request_body(
+                        system_instruction=system_instruction,
+                        contents=contents,
+                        model_name=model_name,
+                        structured=structured,
                     )
-                except httpx.HTTPError as exc:
-                    logger.warning(
-                        "AI request error provider=%s model=%s err=%s",
-                        provider_name,
-                        model_name,
-                        type(exc).__name__,
+                    try:
+                        response = await client.post(
+                            url,
+                            headers={
+                                "x-goog-api-key": api_key,
+                                "Content-Type": "application/json",
+                            },
+                            json=body,
+                        )
+                    except httpx.HTTPError as exc:
+                        logger.warning(
+                            "AI request error provider=%s model=%s err=%s",
+                            provider_name,
+                            model_name,
+                            type(exc).__name__,
+                        )
+                        endpoint_rejected = True
+                        break
+
+                    if response.status_code == 400 and structured:
+                        logger.warning(
+                            "AI 400 structured provider=%s model=%s detail=%s; retrying plain",
+                            provider_name,
+                            model_name,
+                            _extract_error_summary(response, api_key),
+                        )
+                        continue
+
+                    if response.status_code in (404, 429):
+                        logger.warning(
+                            "AI %s provider=%s model=%s detail=%s; trying next model",
+                            response.status_code,
+                            provider_name,
+                            model_name,
+                            _extract_error_summary(response, api_key),
+                        )
+                        break
+
+                    if response.status_code in (401, 403):
+                        logger.warning(
+                            "AI auth %s provider=%s detail=%s; trying next endpoint",
+                            response.status_code,
+                            provider_name,
+                            _extract_error_summary(response, api_key),
+                        )
+                        endpoint_rejected = True
+                        break
+
+                    if response.status_code != 200:
+                        logger.warning(
+                            "AI non-200 provider=%s model=%s status=%s detail=%s",
+                            provider_name,
+                            model_name,
+                            response.status_code,
+                            _extract_error_summary(response, api_key),
+                        )
+                        break
+
+                    try:
+                        payload = response.json()
+                    except ValueError:
+                        continue
+
+                    extracted = _extract_json_payload(payload)
+                    if extracted is None:
+                        candidates = (
+                            payload.get("candidates") if isinstance(payload, dict) else None
+                        )
+                        finish_reason = (
+                            candidates[0].get("finishReason")
+                            if isinstance(candidates, list)
+                            and candidates
+                            and isinstance(candidates[0], dict)
+                            else "UNKNOWN"
+                        )
+                        logger.warning(
+                            "AI 200 empty output provider=%s model=%s structured=%s finish=%s",
+                            provider_name,
+                            model_name,
+                            structured,
+                            finish_reason,
+                        )
+                        continue
+
+                    reply_text, selected_ids = extracted
+                    return GeminiChatResult(
+                        reply=reply_text,
+                        selected_product_ids=selected_ids,
+                        model_used=f"{provider_name}:{model_name}",
                     )
+
+                if endpoint_rejected:
                     break
-
-                if response.status_code == 404:
-                    logger.warning(
-                        "AI model 404 provider=%s model=%s, trying next model",
-                        provider_name,
-                        model_name,
-                    )
-                    continue
-
-                if response.status_code in (401, 403):
-                    logger.warning(
-                        "AI auth rejected provider=%s status=%s, trying alternate endpoint",
-                        provider_name,
-                        response.status_code,
-                    )
-                    break
-
-                if response.status_code != 200:
-                    logger.warning(
-                        "AI non-200 provider=%s model=%s status=%s",
-                        provider_name,
-                        model_name,
-                        response.status_code,
-                    )
-                    break
-
-                try:
-                    payload = response.json()
-                except ValueError:
-                    return None
-
-                extracted = _extract_json_payload(payload)
-                if extracted is None:
-                    return None
-
-                reply_text, selected_ids = extracted
-                return GeminiChatResult(
-                    reply=reply_text,
-                    selected_product_ids=selected_ids,
-                    model_used=f"{provider_name}:{model_name}",
-                )
 
     return None

@@ -304,13 +304,29 @@ async def test_gemini_json_extraction_and_hallucination_guardrail(
     from app.modules.ai_assistant import service as ai_service
     from app.modules.ai_assistant.gemini_client import (
         GeminiChatResult,
+        _build_request_body,
         _extract_json_payload,
         _resolve_endpoints,
     )
     from app.modules.ai_assistant.schemas import AiChatRequest, AiSuggestedItem
 
-    assert _resolve_endpoints("AQ.Ab8RN6I_sample")[0][0] == "vertex_express"
+    assert [name for name, _ in _resolve_endpoints("AQ.Ab8RN6I_sample")] == [
+        "vertex_v1",
+        "vertex_v1beta1",
+        "genai_dev",
+    ]
     assert _resolve_endpoints("AIzaSy_sample")[0][0] == "genai_dev"
+
+    body_25 = _build_request_body(
+        system_instruction="test",
+        contents=[{"role": "user", "parts": [{"text": "hi"}]}],
+        model_name="gemini-2.5-flash",
+        structured=True,
+    )
+    gen_cfg = body_25["generationConfig"]
+    assert isinstance(gen_cfg, dict)
+    assert gen_cfg["maxOutputTokens"] == 1024
+    assert gen_cfg["thinkingConfig"] == {"thinkingBudget": 0}
 
     real_id = uuid.uuid4()
     fake_id = str(uuid.uuid4())
@@ -321,12 +337,13 @@ async def test_gemini_json_extraction_and_hallucination_guardrail(
                 {
                     "content": {
                         "parts": [
+                            {"thought": True, "text": "suy luan noi bo khong duoc gop vao json"},
                             {
                                 "text": (
                                     '```json\n{"reply": "Gợi ý Cơm tấm 28.000đ nhé!", '
                                     f'"selected_product_ids": ["{real_id}", "{fake_id}"]}}\n```'
                                 )
-                            }
+                            },
                         ]
                     }
                 }
