@@ -60,6 +60,7 @@ class Settings(BaseSettings):
     SEPAY_API_KEY: str = ""
     SEPAY_WEBHOOK_SECRET: str = ""
     GEMINI_API_KEY: str = ""
+    GEMINI_MODEL: str = "gemini-2.5-flash"
     OLLAMA_BASE_URL: str = "http://localhost:11434"
 
     # Media Storage Adapter (Local volume mặc định -> Cloudflare R2 khi lên Production)

@@ -293,3 +293,79 @@ async def test_fastmcp_ai_chat_and_vendor_menu_guardrail_isolation(
     read_res = await client.patch(f"/api/v1/notifications/{notif_id}/read", headers=owner_headers)
     assert read_res.status_code == 200
     assert read_res.json()["data"]["is_read"] is True
+
+
+async def test_gemini_json_extraction_and_hallucination_guardrail(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Đảm bảo Gemini client parse JSON an toàn và service lọc bỏ product_id bịa đặt."""
+    import uuid
+
+    from app.modules.ai_assistant import service as ai_service
+    from app.modules.ai_assistant.gemini_client import GeminiChatResult, _extract_json_payload
+    from app.modules.ai_assistant.schemas import AiChatRequest, AiSuggestedItem
+
+    real_id = uuid.uuid4()
+    fake_id = str(uuid.uuid4())
+
+    extracted = _extract_json_payload(
+        {
+            "candidates": [
+                {
+                    "content": {
+                        "parts": [
+                            {
+                                "text": (
+                                    '```json\n{"reply": "Gợi ý Cơm tấm 28.000đ nhé!", '
+                                    f'"selected_product_ids": ["{real_id}", "{fake_id}"]}}\n```'
+                                )
+                            }
+                        ]
+                    }
+                }
+            ]
+        }
+    )
+    assert extracted is not None
+    reply_text, ids = extracted
+    assert "28.000đ" in reply_text
+    assert ids == [str(real_id), fake_id]
+
+    fake_cfg = Settings(
+        APP_ENV="development",
+        GEMINI_API_KEY="AQ.test-key-for-unit-test",
+        DATABASE_URL="sqlite+aiosqlite:///:memory:",
+    )
+    real_item = AiSuggestedItem(
+        product_id=real_id,
+        name="Cơm tấm sườn bì chả Cô A",
+        source_type="PARTNER_FOOD",
+        base_price=28000,
+    )
+
+    async def _fake_search(*_args: object, **_kwargs: object) -> list[AiSuggestedItem]:
+        return [real_item]
+
+    async def _fake_slots(*_args: object, **_kwargs: object) -> list[dict[str, str]]:
+        return [{"label": "Đợt Trưa", "order_cutoff_at": "11:30", "pickup_window": "12:00-12:30"}]
+
+    async def _fake_gemini(*_args: object, **_kwargs: object) -> GeminiChatResult:
+        return GeminiChatResult(
+            reply="Trưa nay thử Cơm tấm sườn bì chả 28.000đ giao trạm Ngăn A–F nhé!",
+            selected_product_ids=[str(real_id), fake_id],
+            model_used="gemini-2.5-flash",
+        )
+
+    monkeypatch.setattr(ai_service, "get_settings", lambda: fake_cfg)
+    monkeypatch.setattr(ai_service, "tool_search_products", _fake_search)
+    monkeypatch.setattr(ai_service, "tool_check_delivery_slot", _fake_slots)
+    monkeypatch.setattr(ai_service, "call_gemini_customer_assistant", _fake_gemini)
+
+    result = await ai_service.handle_customer_chat(
+        None,  # type: ignore[arg-type]
+        AiChatRequest(message="Trưa nay ăn gì ngon ở cơ sở 3?"),
+    )
+    assert result.mode == "GEMINI_PROXY"
+    assert "gemini:gemini-2.5-flash" in result.tools_used
+    assert len(result.suggested_items) == 1
+    assert result.suggested_items[0].product_id == real_id

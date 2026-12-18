@@ -27,13 +27,13 @@
 ## 3. Bản đồ Code Thực tế (Tự động cập nhật — Không sửa tay bên trong thẻ)
 
 <!-- AUTO_SYNC:START -->
-_Tự động đồng bộ lúc: `2026-12-16 15:42 UTC` bởi `scripts/sync-context.mjs`_
+_Tự động đồng bộ lúc: `2026-12-18 16:18 UTC` bởi `scripts/sync-context.mjs`_
 
 | Khu vực | Số file | Trạng thái | Phân bổ chính |
 | :--- | :---: | :--- | :--- |
 | `apps/customer` | `99` | Đang hoạt động | 9 file gốc, `public` (2), `public/images` (4), `src/app` (28), `src/components` (7), +2 mục khác |
-| `apps/management` | `47` | Đang hoạt động | 6 file gốc, `src` (4), `src/components` (3), `src/features` (27), `src/lib` (7) |
-| `services/api` | `125` | Đang hoạt động | 4 file gốc, `alembic` (2), `alembic/versions` (7), `app` (2), `app/core` (15), +3 mục khác |
+| `apps/management` | `48` | Đang hoạt động | 7 file gốc, `src` (4), `src/components` (3), `src/features` (27), `src/lib` (7) |
+| `services/api` | `129` | Đang hoạt động | 4 file gốc, `alembic` (2), `alembic/versions` (7), `app` (2), `app/core` (15), +4 mục khác |
 | `packages/` | `31` | Đang hoạt động | `api-client` (2), `api-client/src` (2), `api-client/tests` (1), `lhu-delivery-engine` (2), `lhu-delivery-engine/src` (7), +4 mục khác |
 | `deploy/` | `7` | Đang hoạt động | 2 file gốc, `caddy` (1), `docker` (3), `nginx` (1) |
 | `scripts/` | `9` | Đang hoạt động | `backup` (6), 3 file gốc |
@@ -41,8 +41,8 @@ _Tự động đồng bộ lúc: `2026-12-16 15:42 UTC` bởi `scripts/sync-cont
 
 **File code/script hiện có (tóm tắt gọn):**
 - **apps/customer:** `apps/customer/.env`, `apps/customer/.env.example`, `apps/customer/next-env.d.ts`, `apps/customer/next.config.ts`, `apps/customer/package.json`, `apps/customer/postcss.config.mjs` *(+93 file khác)*
-- **apps/management:** `apps/management/.env.example`, `apps/management/index.html`, `apps/management/package.json`, `apps/management/src/App.tsx`, `apps/management/src/components/LoginScreen.tsx`, `apps/management/src/components/ManagementLayout.tsx` *(+41 file khác)*
-- **services/api:** `services/api/.env.example`, `services/api/.env.local`, `services/api/alembic/env.py`, `services/api/alembic/script.py.mako`, `services/api/alembic/versions/0001_init_audit_logs.py`, `services/api/alembic/versions/0002_auth_campuses_vendors.py` *(+119 file khác)*
+- **apps/management:** `apps/management/.env.example`, `apps/management/.env.local`, `apps/management/index.html`, `apps/management/package.json`, `apps/management/src/App.tsx`, `apps/management/src/components/LoginScreen.tsx` *(+42 file khác)*
+- **services/api:** `services/api/.env.example`, `services/api/.env.local`, `services/api/alembic/env.py`, `services/api/alembic/script.py.mako`, `services/api/alembic/versions/0001_init_audit_logs.py`, `services/api/alembic/versions/0002_auth_campuses_vendors.py` *(+123 file khác)*
 - **packages:** `packages/api-client/package.json`, `packages/api-client/src/client.ts`, `packages/api-client/src/index.ts`, `packages/api-client/tests/client.test.ts`, `packages/api-client/tsconfig.json`, `packages/lhu-delivery-engine/package.json` *(+25 file khác)*
 - **deploy:** `deploy/.env.production.example`, `deploy/caddy/Caddyfile`, `deploy/docker/api.Dockerfile`, `deploy/docker/customer.Dockerfile`, `deploy/docker/management.Dockerfile`, `deploy/nginx/management.conf` *(+1 file khác)*
 - **scripts:** `scripts/backup/audit_secrets.py`, `scripts/backup/backup.ps1`, `scripts/backup/backup.sh`, `scripts/backup/README.md`, `scripts/backup/restore.ps1`, `scripts/backup/restore.sh` *(+3 file khác)*
@@ -52,6 +52,6 @@ _Tự động đồng bộ lúc: `2026-12-16 15:42 UTC` bởi `scripts/sync-cont
 
 ## 4. Tối đa 3 Thay đổi Gần nhất (Rolling Window — Xóa dòng cũ nhất khi thêm mới)
 
-1. `2026-12-16`: Tối ưu **Mobile Storefront UX/UI (`apps/customer`)** — Gộp chọn Trạm nhận hàng lên Header Mobile + icon Avatar gọn; rút gọn banner thành Compact Strip 1 dòng không lặp giờ `11:30`/`9 cơ sở LHU`; tách lối tắt (`Phòng thi`/`Đặt lại`) khỏi 1 hàng Danh mục + nút Lọc giá cố định + nút chuyển 2 cột ↔ 1 cột ngang; tối giản `ProductCard`, tăng padding đáy chống đè giỏ hàng, sửa placeholder tìm kiếm & đồng bộ dấu chấm tiền VNĐ (`VndFlow` chuẩn `vi-VN`).
-2. `2026-12-16`: Chuyển toàn bộ nền Xanh Băng (`#EDF3FA`) & viền xanh lạnh (`#D8E2EE`/`#C2D1E3`) sang **nền Kem Hòa Quyện (`#F5F1E9` + thẻ `#FFFFFF`/`#FAF8F4` + viền `#E6DFD3`)** đồng bộ cho cả `apps/customer` và `apps/management` (giữ nguyên Deep Navy `#16213E`, Terracotta `#D85A2A`, 3D Clay & MapLibre Dark Tactical).
-3. `2026-12-16`: Thiết lập **Môi trường AI Dài hạn (Multi-Year Antigravity Setup)** — Xóa toàn bộ tàn dư đồ án cũ; tạo mới `docs/adr/`, `docs/DOMAIN_CONTEXT.md`, `docs/RUNBOOK.md`; đồng bộ tài liệu & `AGENTS.md`; dựng bộ **7 skills điều hướng** trong `.agents/skills/`; tạo `scripts/check-ai-env.mjs` + `scripts/safety-guard.mjs`.
+1. `2026-12-18`: Nối **Google Gemini API (`gemini-2.5-flash` + fallback `2.0-flash`)** thật cho Trợ lý AI (`services/api/app/modules/ai_assistant/gemini_client.py`) kèm 3 lớp bảo vệ (bám sát danh mục & giờ đợt DB thật, lọc chống bịa `product_id`, khóa phạm vi LHU, hỗ trợ lịch sử 6 lượt chat & nút `+` thêm giỏ cho sản phẩm thật).
+2. `2026-12-18`: Nạp hoàn chỉnh **20 bài viết chuẩn SEO & lọc AI** (4 chuyên mục × 5 bài) vào Supabase qua `services/api/scripts/seed_seo_blog_20.py`, đã xác minh live trên API (`20/20` bài) và `sitemap.xml` (`20/20` URL) kèm tối ưu tốc độ chuyển trang (`loading.tsx`, SSR cache 30s, `--turbopack`).
+3. `2026-12-16`: Tối ưu **Mobile Storefront UX/UI (`apps/customer`)** — Gộp chọn Trạm nhận hàng lên Header Mobile + icon Avatar gọn; rút gọn banner thành Compact Strip 1 dòng không lặp giờ `11:30`/`9 cơ sở LHU`; tách lối tắt (`Phòng thi`/`Đặt lại`) khỏi 1 hàng Danh mục + nút Lọc giá cố định + nút chuyển 2 cột ↔ 1 cột ngang; tối giản `ProductCard`, tăng padding đáy chống đè giỏ hàng, sửa placeholder tìm kiếm & đồng bộ dấu chấm tiền VNĐ (`VndFlow` chuẩn `vi-VN`).

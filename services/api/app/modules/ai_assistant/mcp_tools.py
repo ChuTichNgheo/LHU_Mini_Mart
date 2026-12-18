@@ -69,14 +69,18 @@ def normalize_dish_name(name: str) -> str:
 
 
 async def tool_search_products(
-    db: AsyncSession, *, query: str | None = None, max_price_vnd: int | None = None
+    db: AsyncSession,
+    *,
+    query: str | None = None,
+    max_price_vnd: int | None = None,
+    limit: int = 6,
 ) -> list[AiSuggestedItem]:
     stmt = select(Product).where(Product.is_active.is_(True)).order_by(Product.base_price)
     if max_price_vnd is not None:
         stmt = stmt.where(Product.base_price <= max_price_vnd)
     if query and query.strip():
         stmt = stmt.where(Product.name.ilike(f"%{query.strip()}%"))
-    rows = (await db.execute(stmt.limit(6))).scalars().all()
+    rows = (await db.execute(stmt.limit(max(1, min(limit, 30))))).scalars().all()
     return [
         AiSuggestedItem(
             product_id=p.id, name=p.name, source_type=p.source_type, base_price=p.base_price

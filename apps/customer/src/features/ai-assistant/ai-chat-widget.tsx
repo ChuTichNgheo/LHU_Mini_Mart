@@ -1,8 +1,10 @@
 "use client";
 
 import { ApiClientError, type AiChatReply } from "@lhu-mini-mart/api-client";
-import { Bot, Plus, Send, Sparkles, X } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import type { Product, ProductSourceType } from "@lhu-mini-mart/shared-types";
+import { Plus, Send, Sparkles, X } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { toast } from "sonner";
 import { useApiClient } from "@/components/api-provider";
 import { useCart } from "@/features/cart/cart-context";
 import { formatVnd } from "@/features/cart/cart-logic";
@@ -33,15 +35,15 @@ const QUICK_PROMPTS = [
   },
 ];
 
-function buildFallbackAiReply(
+function buildOfflineReply(
   query: string,
   needTag?: "EXAM_ROOM" | "END_OF_MONTH" | "RAINY_DAY"
-): { text: string; items: AiChatReply["suggested_items"] } {
+): { text: string; items?: AiChatReply["suggested_items"] } {
   const lower = query.toLowerCase();
   if (needTag === "EXAM_ROOM" || lower.includes("thi") || lower.includes("bút")) {
     const picks = [FALLBACK_PRODUCTS[8], FALLBACK_PRODUCTS[9], FALLBACK_PRODUCTS[5]];
     return {
-      text: "Gợi ý Combo Phòng Thi gọn nhẹ từ Kho LHU (giao ngay trong đợt 11:30, tổng chỉ 30.000đ):",
+      text: "Gợi ý Combo Phòng Thi gọn nhẹ từ Kho LHU (tổng 30.000đ):",
       items: picks.map((p) => ({
         product_id: p.id,
         name: p.name,
@@ -62,15 +64,39 @@ function buildFallbackAiReply(
       })),
     };
   }
-  const picks = [FALLBACK_PRODUCTS[0], FALLBACK_PRODUCTS[4]];
   return {
-    text: "Gợi ý bữa trưa bán chạy nhất quanh Cơ sở 3 (0% đội giá, nhận tại trạm ngăn A–F):",
-    items: picks.map((p) => ({
-      product_id: p.id,
-      name: p.name,
-      base_price: p.base_price,
-      source_type: p.source_type,
-    })),
+    text: "Kết nối tới Trợ lý AI tạm gián đoạn. Bạn thử gửi lại sau vài giây hoặc hỏi rõ món ăn, đồ uống hay đồ phòng thi bạn đang tìm nhé!",
+  };
+}
+
+function toCartProduct(
+  item: AiChatReply["suggested_items"][number],
+  liveProducts: Product[]
+): Product {
+  const matchedLive = liveProducts.find((p) => p.id === item.product_id);
+  if (matchedLive) return matchedLive;
+  const matchedFallback = FALLBACK_PRODUCTS.find((p) => p.id === item.product_id);
+  if (matchedFallback) return matchedFallback;
+
+  const validSource: ProductSourceType =
+    item.source_type === "PARTNER_FOOD" ||
+    item.source_type === "LHU_RETAIL" ||
+    item.source_type === "STUDENT_SHOP"
+      ? item.source_type
+      : "LHU_RETAIL";
+
+  return {
+    id: item.product_id,
+    vendor_id: "22222222-2222-4222-8222-222222222203",
+    category_id: "33333333-3333-4333-8333-333333333301",
+    source_type: validSource,
+    sku: null,
+    name: item.name,
+    description: null,
+    base_price: item.base_price,
+    capacity_units: 1,
+    image_url: null,
+    is_active: true,
   };
 }
 
@@ -80,6 +106,8 @@ export function AiChatWidget() {
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
+  const [liveProducts, setLiveProducts] = useState<Product[]>([]);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: "welcome",
@@ -94,9 +122,37 @@ export function AiChatWidget() {
     return () => window.removeEventListener("lhu:open-ai", onOpenAi);
   }, []);
 
+  useEffect(() => {
+    if (!open || liveProducts.length > 0) return;
+    let active = true;
+    void api
+      .listProducts()
+      .then((list) => {
+        if (active && list.length > 0) setLiveProducts(list);
+      })
+      .catch(() => {
+        // Bỏ qua nếu offline
+      });
+    return () => {
+      active = false;
+    };
+  }, [api, open, liveProducts.length]);
+
+  useEffect(() => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    }
+  }, [messages, sending]);
+
   async function sendQuery(text: string, needTag?: "EXAM_ROOM" | "END_OF_MONTH" | "RAINY_DAY") {
     const trimmed = text.trim();
     if (!trimmed || sending) return;
+
+    // Gửi tối đa 6 lượt hội thoại gần nhất (bỏ lời chào welcome) để Gemini hiểu ngữ cảnh nối tiếp
+    const history = messages
+      .filter((m) => m.id !== "welcome")
+      .slice(-6)
+      .map((m) => ({ role: m.role, text: m.text.slice(0, 580) }));
 
     setMessages((prev) => [...prev, { id: `u-${Date.now()}`, role: "user", text: trimmed }]);
     setInput("");
@@ -106,6 +162,7 @@ export function AiChatWidget() {
       const reply = await api.chatWithAi({
         message: trimmed,
         need_tag: needTag,
+        history,
       });
       setMessages((prev) => [
         ...prev,
@@ -123,14 +180,14 @@ export function AiChatWidget() {
           { id: `e-${Date.now()}`, role: "assistant", text: err.message },
         ]);
       } else {
-        const fallback = buildFallbackAiReply(trimmed, needTag);
+        const offline = buildOfflineReply(trimmed, needTag);
         setMessages((prev) => [
           ...prev,
           {
             id: `sb-${Date.now()}`,
             role: "assistant",
-            text: fallback.text,
-            items: fallback.items,
+            text: offline.text,
+            items: offline.items,
           },
         ]);
       }
@@ -169,64 +226,72 @@ export function AiChatWidget() {
               </button>
             </div>
 
-            <div className="flex-1 space-y-3 overflow-y-auto bg-[#F5F1E9] p-3">
+            <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto bg-[#F5F1E9] p-3">
               {messages.map((m) => (
                 <div
                   key={m.id}
                   className={`flex flex-col ${m.role === "user" ? "items-end" : "items-start"}`}
                 >
                   <div
-                    className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
+                    className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-line ${
                       m.role === "user"
-                        ? "bg-[#1C1E21] text-white"
-                        : "border border-[#E5E7EB] bg-white text-[#1C1E21]"
+                        ? "bg-[#16213E] text-white"
+                        : "border border-[#E6DFD3] bg-white text-[#16213E]"
                     }`}
                   >
                     {m.text}
                   </div>
                   {m.items && m.items.length > 0 && (
                     <div className="mt-1.5 w-[92%] space-y-1.5">
-                      {m.items.map((item) => {
-                        const matchedProduct = FALLBACK_PRODUCTS.find((p) => p.id === item.product_id);
-                        return (
-                          <div
-                            key={item.product_id}
-                            className="flex items-center justify-between gap-2 rounded-xl border border-[#E5E7EB] bg-white px-2.5 py-2 text-[11px]"
-                          >
-                            <div className="min-w-0">
-                              <span className="block truncate font-bold text-[#1C1E21]">
-                                {item.name}
-                              </span>
-                              <span className="tabular-nums font-extrabold text-[#D9410B]">
-                                {formatVnd(item.base_price)}
-                              </span>
-                            </div>
-                            {matchedProduct && (
-                              <button
-                                type="button"
-                                onClick={() => addItem(matchedProduct, 1)}
-                                aria-label={`Thêm ${item.name} vào giỏ`}
-                                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#FF5A1F] text-white transition hover:bg-[#E04810] active:scale-90"
-                              >
-                                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                              </button>
-                            )}
+                      {m.items.map((item) => (
+                        <div
+                          key={item.product_id}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-[#E6DFD3] bg-white px-2.5 py-2 text-[11px]"
+                        >
+                          <div className="min-w-0">
+                            <span className="block truncate font-bold text-[#16213E]">
+                              {item.name}
+                            </span>
+                            <span className="font-mono-code font-extrabold text-[#D85A2A]">
+                              {formatVnd(item.base_price)}
+                            </span>
                           </div>
-                        );
-                      })}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const product = toCartProduct(item, liveProducts);
+                              addItem(product, 1);
+                              toast.success(`Đã thêm ${item.name} vào giỏ`);
+                            }}
+                            aria-label={`Thêm ${item.name} vào giỏ`}
+                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#D85A2A] text-white transition hover:bg-[#BF481C] active:scale-90"
+                          >
+                            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                      ))}
                     </div>
                   )}
                 </div>
               ))}
+
+              {sending && (
+                <div className="flex items-start">
+                  <div className="rounded-2xl border border-[#E6DFD3] bg-white px-3.5 py-2 text-xs text-[#52607A]">
+                    Trợ lý AI đang trả lời...
+                  </div>
+                </div>
+              )}
             </div>
 
-            <div className="no-scrollbar flex gap-1.5 overflow-x-auto border-t border-[#E5E7EB] bg-white px-3 py-2">
+            <div className="no-scrollbar flex gap-1.5 overflow-x-auto border-t border-[#E6DFD3] bg-white px-3 py-2">
               {QUICK_PROMPTS.map((qp) => (
                 <button
                   key={qp.label}
                   type="button"
+                  disabled={sending}
                   onClick={() => void sendQuery(qp.text, qp.need)}
-                  className="shrink-0 rounded-full border border-[#E5E7EB] bg-[#F8F9FA] px-2.5 py-1 text-[11px] font-bold text-[#1C1E21] transition hover:border-[#FF5A1F] hover:text-[#D9410B]"
+                  className="shrink-0 rounded-full border border-[#E6DFD3] bg-[#FAF8F4] px-2.5 py-1 text-[11px] font-bold text-[#16213E] transition hover:border-[#D85A2A] hover:text-[#B84217] disabled:opacity-50"
                 >
                   {qp.label}
                 </button>
@@ -235,20 +300,20 @@ export function AiChatWidget() {
 
             <form
               onSubmit={handleSubmit}
-              className="flex items-center gap-2 border-t border-[#E5E7EB] bg-white p-2.5"
+              className="flex items-center gap-2 border-t border-[#E6DFD3] bg-white p-2.5"
             >
               <input
                 type="text"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 placeholder="Hỏi món ăn, đồ dùng..."
-                className="flex-1 rounded-full border border-[#E5E7EB] bg-[#F8F9FA] px-3.5 py-2 text-xs text-[#1C1E21] focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
+                className="flex-1 rounded-full border border-[#E6DFD3] bg-[#FAF8F4] px-3.5 py-2 text-xs text-[#16213E] focus:border-[#D85A2A] focus:bg-white focus:outline-none"
               />
               <button
                 type="submit"
-                disabled={sending}
+                disabled={sending || !input.trim()}
                 aria-label="Gửi tin nhắn AI"
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-[#FF5A1F] text-white transition hover:bg-[#E04810] disabled:opacity-60"
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-[#D85A2A] text-white transition hover:bg-[#BF481C] disabled:opacity-60"
               >
                 <Send className="h-4 w-4" />
               </button>

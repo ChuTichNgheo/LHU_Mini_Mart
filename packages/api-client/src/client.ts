@@ -78,10 +78,16 @@ export interface HealthData {
   };
 }
 
+export interface AiChatHistoryTurn {
+  role: "user" | "assistant";
+  text: string;
+}
+
 export interface AiChatPayload {
   message: string;
   budget_vnd?: number;
   need_tag?: "EXAM_ROOM" | "RAINY_DAY" | "END_OF_MONTH" | "LUNCH" | "STUDY_GROUP";
+  history?: AiChatHistoryTurn[];
 }
 
 export interface AiChatReply {

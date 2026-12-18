@@ -11,12 +11,18 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 AiConfidenceLevel = Literal["HIGH", "MEDIUM", "LOW"]
 
 
+class AiChatHistoryTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    text: str = Field(..., min_length=1, max_length=600)
+
+
 class AiChatRequest(BaseModel):
     message: str = Field(..., min_length=2, max_length=600)
     budget_vnd: int | None = Field(default=None, ge=5000, le=500_000)
     need_tag: Literal["EXAM_ROOM", "RAINY_DAY", "END_OF_MONTH", "LUNCH", "STUDY_GROUP"] | None = (
         None
     )
+    history: list[AiChatHistoryTurn] = Field(default_factory=list, max_length=6)
 
 
 class AiSuggestedItem(BaseModel):

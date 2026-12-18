@@ -8,8 +8,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_audit_log
+from app.core.config import get_settings
 from app.core.errors import ForbiddenError, NotFoundError
 from app.core.rbac import CurrentUser, UserRole
+from app.modules.ai_assistant.gemini_client import call_gemini_customer_assistant
 from app.modules.ai_assistant.mcp_tools import (
     normalize_dish_name,
     tool_check_delivery_slot,
@@ -41,24 +43,61 @@ def _ensure_vendor_owner_or_admin(vendor: Vendor, actor: CurrentUser) -> None:
 
 
 async def handle_customer_chat(db: AsyncSession, payload: AiChatRequest) -> AiChatResponse:
-    """Trợ lý AI sinh viên đọc dữ liệu thật qua FastMCP tools (không bịa sản phẩm/giá)."""
+    """Trợ lý AI sinh viên: gọi Gemini API (nếu có key) bám sát dữ liệu thật từ FastMCP tools."""
+    cfg = get_settings()
     tools_used: list[str] = []
-    suggested = []
 
+    # 1. Đọc danh mục thật & khung giờ đợt giao từ PostgreSQL (chống AI bịa món/giá)
     if payload.budget_vnd is not None:
         tools_used.append("suggest_combo_by_budget")
         suggested = await tool_suggest_combo_by_budget(db, budget_vnd=payload.budget_vnd)
+        catalog_for_llm = await tool_search_products(
+            db, query=None, max_price_vnd=payload.budget_vnd, limit=24
+        )
     else:
         tools_used.append("search_products")
-        suggested = await tool_search_products(db, query=None, max_price_vnd=35000)
+        catalog_for_llm = await tool_search_products(
+            db, query=None, max_price_vnd=None, limit=24
+        )
+        suggested = catalog_for_llm[:4]
 
     tools_used.append("check_delivery_slot")
     slots = await tool_check_delivery_slot(db)
 
+    # 2. Gọi Gemini API thật khi đã cấu hình GEMINI_API_KEY (tránh gọi mạng trong APP_ENV=test)
+    if cfg.GEMINI_API_KEY.strip() and cfg.APP_ENV != "test":
+        gemini_result = await call_gemini_customer_assistant(
+            settings=cfg,
+            message=payload.message,
+            history=payload.history,
+            catalog=catalog_for_llm,
+            slots=slots,
+            budget_vnd=payload.budget_vnd,
+            need_tag=payload.need_tag,
+        )
+        if gemini_result is not None:
+            # Guardrail: chỉ giữ lại các product_id thật sự tồn tại trong danh mục DB
+            catalog_by_id = {str(item.product_id): item for item in catalog_for_llm}
+            verified_items = [
+                catalog_by_id[pid]
+                for pid in gemini_result.selected_product_ids
+                if pid in catalog_by_id
+            ]
+            return AiChatResponse(
+                reply=gemini_result.reply,
+                mode="GEMINI_PROXY",
+                tools_used=[*tools_used, f"gemini:{gemini_result.model_used}"],
+                suggested_items=verified_items,
+            )
+
+    # 3. Fallback an toàn bám dữ liệu DB thật nếu chưa có key / đang test / Gemini tạm gián đoạn
     if suggested:
         total = sum(i.base_price for i in suggested)
-        names = ", ".join(f"{i.name} ({i.base_price:,}đ)" for i in suggested)
-        reply = f"Gợi ý từ dữ liệu đang mở bán tại LHU Mini Mart: {names} — Tổng {total:,}đ."
+        names = ", ".join(
+            f"{i.name} ({f'{i.base_price:,}'.replace(',', '.')}đ)" for i in suggested
+        )
+        total_fmt = f"{total:,}".replace(",", ".")
+        reply = f"Gợi ý từ dữ liệu đang mở bán tại LHU Mini Mart: {names} — Tổng {total_fmt}đ."
     else:
         reply = "Hiện chưa có sản phẩm phù hợp với mức ngân sách bạn yêu cầu trong đợt này."
 
