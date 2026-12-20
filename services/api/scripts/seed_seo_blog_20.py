@@ -138,11 +138,17 @@ async def seed_posts() -> None:
     # Tự động gọi On-Demand Revalidate nếu đã cấu hình URL + Secret
     if cfg.CUSTOMER_REVALIDATE_URL and cfg.REVALIDATE_SECRET:
         try:
+            revalidate_paths = [
+                "/",
+                "/blog",
+                "/sitemap.xml",
+                *[f"/blog/{dto.slug}" for dto, _ in validated],
+            ]
             async with httpx.AsyncClient(timeout=15.0) as client:
                 resp = await client.post(
                     cfg.CUSTOMER_REVALIDATE_URL,
                     headers={"x-revalidate-secret": cfg.REVALIDATE_SECRET},
-                    json={"paths": ["/", "/blog", "/sitemap.xml"]},
+                    json={"paths": revalidate_paths},
                 )
                 print(f"[seed_seo_blog_20] Revalidate status={resp.status_code}")
         except Exception as exc:  # noqa: BLE001

@@ -13,7 +13,7 @@ from __future__ import annotations
 import os
 
 SITE_BASE = os.getenv(
-    "SEO_ASSET_BASE_URL", "https://www.nguyen-thanh-loc-126000081.id.vn"
+    "SEO_ASSET_BASE_URL", "https://nguyen-thanh-loc-126000081.id.vn"
 ).rstrip("/")
 
 IMG_FOOD = f"{SITE_BASE}/images/clay/food.jpg"

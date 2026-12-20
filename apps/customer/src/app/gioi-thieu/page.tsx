@@ -8,6 +8,7 @@ export const metadata: Metadata = {
   title: "Giới thiệu LHU Mini Mart — 0% Đội giá & Góc Khởi nghiệp Sinh viên",
   description:
     "Tìm hiểu mô hình LHU Mini Mart phục vụ cộng đồng Đại học Lạc Hồng: cơm quán đối tác 0% đội giá, kho tiện ích nội bộ và Góc Khởi nghiệp Sinh viên LHU.",
+  alternates: { canonical: "/gioi-thieu" },
 };
 
 export default function AboutPage() {

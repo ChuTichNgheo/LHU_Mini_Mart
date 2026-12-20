@@ -25,9 +25,77 @@ export function getSiteUrl(): string {
   return (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
 }
 
-function getApiClient() {
+/**
+ * Chuẩn hóa URL ảnh/asset về đúng domain canonical (loại bỏ www. gây 308 redirect
+ * hoặc biến đường dẫn tương đối thành URL tuyệt đối).
+ */
+export function normalizeSiteAssetUrl(
+  rawUrl: string | null | undefined,
+  siteUrl: string = getSiteUrl()
+): string | null {
+  if (!rawUrl) return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("/")) {
+    return `${siteUrl}${trimmed}`;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    const canonical = new URL(siteUrl);
+    const stripWww = (host: string) => host.replace(/^www\./i, "").toLowerCase();
+    if (stripWww(parsed.hostname) === stripWww(canonical.hostname)) {
+      return `${canonical.origin}${parsed.pathname}${parsed.search}`;
+    }
+    return trimmed;
+  } catch {
+    return trimmed;
+  }
+}
+
+/**
+ * Fetch wrapper tương thích Next.js 15 ISR (`next: { revalidate }`) kèm timeout & retry 1 lần
+ * để Googlebot crawl hàng loạt không bị miss cache hay lỗi cold-start API thành soft-404 noindex.
+ */
+function createIsrFetch(revalidateSeconds = 60): typeof fetch {
+  return async (input, init) => {
+    const isGet = !init?.method || init.method.toUpperCase() === "GET";
+    const nextInit: RequestInit = {
+      ...init,
+      ...(isGet ? { next: { revalidate: revalidateSeconds } } : {}),
+    };
+
+    const runOnce = async () => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8_000);
+      try {
+        return await globalThis.fetch(input, {
+          ...nextInit,
+          signal: init?.signal ?? controller.signal,
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    try {
+      const res = await runOnce();
+      if (isGet && res.status >= 500) {
+        return await runOnce();
+      }
+      return res;
+    } catch (err) {
+      if (isGet) {
+        return await runOnce();
+      }
+      throw err;
+    }
+  };
+}
+
+function getApiClient(revalidateSeconds = 60) {
   return createLhuApiClient({
     baseUrl: process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000",
+    fetchImpl: createIsrFetch(revalidateSeconds),
   });
 }
 
@@ -41,15 +109,33 @@ export interface StorefrontBootstrapData {
 
 export async function fetchStorefrontBootstrap(): Promise<StorefrontBootstrapData> {
   return withServerCache("storefront:bootstrap", async () => {
-    const api = getApiClient();
+    const api = getApiClient(60);
     try {
-      const [campuses, slots, categories, products] = await Promise.all([
+      const [campusesRes, slotsRes, categoriesRes, productsRes] = await Promise.allSettled([
         api.listCampuses(),
         api.listSlots(),
         api.listCategories(),
         api.listProducts(),
       ]);
-      return { campuses, slots, categories, products, usingFallback: false };
+
+      const apiCampuses = campusesRes.status === "fulfilled" ? campusesRes.value : [];
+      const apiSlots = slotsRes.status === "fulfilled" ? slotsRes.value : [];
+      const apiCategories = categoriesRes.status === "fulfilled" ? categoriesRes.value : [];
+      const apiProducts = productsRes.status === "fulfilled" ? productsRes.value : [];
+
+      const usedFallback =
+        apiCampuses.length === 0 ||
+        apiSlots.length === 0 ||
+        apiCategories.length === 0 ||
+        apiProducts.length === 0;
+
+      return {
+        campuses: apiCampuses.length > 0 ? apiCampuses : FALLBACK_CAMPUSES,
+        slots: apiSlots.length > 0 ? apiSlots : FALLBACK_SLOTS,
+        categories: apiCategories.length > 0 ? apiCategories : FALLBACK_CATEGORIES,
+        products: apiProducts.length > 0 ? apiProducts : FALLBACK_PRODUCTS,
+        usingFallback: usedFallback,
+      };
     } catch {
       return {
         campuses: FALLBACK_CAMPUSES,
@@ -152,21 +238,30 @@ export async function fetchCategoryPageData(slug: string): Promise<{
   allCategories: Category[];
   products: Product[];
 } | null> {
-  const api = getApiClient();
+  const api = getApiClient(60);
   try {
     const [allCategories, products] = await Promise.all([
       api.listCategories(),
       api.listProducts({ category_slug: slug }),
     ]);
-    const category = allCategories.find((c) => c.slug === slug);
-    if (!category) return null;
-    return { category, allCategories, products };
+    if (allCategories.length > 0) {
+      const category = allCategories.find((c) => c.slug === slug);
+      if (category) {
+        return { category, allCategories, products };
+      }
+    }
   } catch {
-    const category = FALLBACK_CATEGORIES.find((c) => c.slug === slug);
-    if (!category) return null;
-    const products = FALLBACK_PRODUCTS.filter((p) => p.category_id === category.id);
-    return { category, allCategories: FALLBACK_CATEGORIES, products };
+    // Fallback xuống dữ liệu danh mục chuẩn LHU bên dưới
   }
+
+  const fallbackCategory = FALLBACK_CATEGORIES.find((c) => c.slug === slug);
+  if (!fallbackCategory) return null;
+  const fallbackProducts = FALLBACK_PRODUCTS.filter((p) => p.category_id === fallbackCategory.id);
+  return {
+    category: fallbackCategory,
+    allCategories: FALLBACK_CATEGORIES,
+    products: fallbackProducts,
+  };
 }
 
 export async function fetchVendorDetailBySlug(slug: string): Promise<{
@@ -218,7 +313,7 @@ export async function fetchCampusPageData(code: string): Promise<{
 }
 
 export async function fetchBlogDetailWithFallback(slug: string): Promise<BlogPostDetail | null> {
-  const api = getApiClient();
+  const api = getApiClient(60);
   try {
     return await api.getBlogPost(slug);
   } catch {
@@ -231,7 +326,8 @@ export async function fetchBlogDetailWithFallback(slug: string): Promise<BlogPos
 
 export async function fetchAllProductsForLookup(): Promise<Product[]> {
   try {
-    return await getApiClient().listProducts();
+    const products = await getApiClient(60).listProducts();
+    return products.length > 0 ? products : FALLBACK_PRODUCTS;
   } catch {
     return FALLBACK_PRODUCTS;
   }
@@ -244,23 +340,30 @@ export async function fetchSitemapEntities(): Promise<{
   vendors: Vendor[];
   posts: BlogPostSummary[];
 }> {
-  const api = getApiClient();
-  try {
-    const [campuses, categories, products, vendors, posts] = await Promise.all([
-      api.listCampuses(),
-      api.listCategories(),
-      api.listProducts(),
-      api.listVendors(),
-      api.listBlogPosts(),
-    ]);
-    return { campuses, categories, products, vendors, posts };
-  } catch {
-    return {
-      campuses: FALLBACK_CAMPUSES,
-      categories: FALLBACK_CATEGORIES,
-      products: FALLBACK_PRODUCTS,
-      vendors: FALLBACK_VENDORS,
-      posts: FALLBACK_BLOG_DETAILS,
-    };
-  }
+  const api = getApiClient(300);
+  const [campusesRes, categoriesRes, productsRes, vendorsRes, postsRes] = await Promise.allSettled([
+    api.listCampuses(),
+    api.listCategories(),
+    api.listProducts(),
+    api.listVendors(),
+    api.listBlogPosts(),
+  ]);
+
+  const campuses = campusesRes.status === "fulfilled" && campusesRes.value.length > 0
+    ? campusesRes.value
+    : FALLBACK_CAMPUSES;
+  const categories = categoriesRes.status === "fulfilled" && categoriesRes.value.length > 0
+    ? categoriesRes.value
+    : FALLBACK_CATEGORIES;
+  const products = productsRes.status === "fulfilled" && productsRes.value.length > 0
+    ? productsRes.value
+    : FALLBACK_PRODUCTS;
+  const vendors = vendorsRes.status === "fulfilled" && vendorsRes.value.length > 0
+    ? vendorsRes.value
+    : FALLBACK_VENDORS;
+  const posts = postsRes.status === "fulfilled" && postsRes.value.length > 0
+    ? postsRes.value
+    : FALLBACK_BLOG_DETAILS;
+
+  return { campuses, categories, products, vendors, posts };
 }

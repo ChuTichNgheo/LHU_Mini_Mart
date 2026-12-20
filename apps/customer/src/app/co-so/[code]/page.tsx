@@ -10,22 +10,46 @@ import {
   buildLocalBusinessSchema,
   type FaqItem,
 } from "@/lib/json-ld";
-import { fetchCampusPageData, getSiteUrl } from "@/lib/seo-server";
+import { fetchCampusPageData, fetchSitemapEntities, getSiteUrl } from "@/lib/seo-server";
 
 export const revalidate = 60;
+export const dynamicParams = true;
 
 interface CampusPageProps {
   params: Promise<{ code: string }>;
 }
 
+export async function generateStaticParams(): Promise<Array<{ code: string }>> {
+  const { campuses } = await fetchSitemapEntities();
+  return campuses.map((c) => ({ code: c.short_code.toLowerCase() }));
+}
+
 export async function generateMetadata({ params }: CampusPageProps): Promise<Metadata> {
   const { code } = await params;
   const data = await fetchCampusPageData(code);
-  if (!data) return { title: "Không tìm thấy cơ sở LHU" };
+  if (!data) {
+    return {
+      title: "Không tìm thấy cơ sở LHU",
+      robots: { index: false, follow: false },
+    };
+  }
+
+  const siteUrl = getSiteUrl();
+  const canonicalUrl = `${siteUrl}/co-so/${data.campus.short_code.toLowerCase()}`;
+  const title = `Đặt đồ ăn & Tiện ích tại Cơ sở ${data.campus.short_code} — ${data.campus.name}`;
+  const description = `Giao cơm giá gốc 0% đội giá, nước uống & đồ phòng thi tại Trạm Ngăn A–F ${data.campus.name}, Đại học Lạc Hồng. Phí ship chỉ từ 3.000đ/đợt.`;
 
   return {
-    title: `Đặt đồ ăn & Tiện ích tại Cơ sở ${data.campus.short_code} — ${data.campus.name}`,
-    description: `Giao cơm giá gốc 0% đội giá, nước uống & đồ phòng thi tại Trạm Ngăn A–F ${data.campus.name}, Đại học Lạc Hồng. Phí ship chỉ từ 3.000đ/đợt.`,
+    title,
+    description,
+    alternates: { canonical: canonicalUrl },
+    robots: { index: true, follow: true },
+    openGraph: {
+      type: "website",
+      url: canonicalUrl,
+      title,
+      description,
+    },
   };
 }
 

@@ -7,20 +7,33 @@ import { formatVnd } from "@/features/cart/cart-logic";
 import { InteractiveProductGrid } from "@/features/seo/interactive-product-grid";
 import { ProductDetailPurchase } from "@/features/seo/product-detail-purchase";
 import { buildBreadcrumbSchema, buildProductSchema } from "@/lib/json-ld";
-import { fetchProductDetailBySlug, getSiteUrl } from "@/lib/seo-server";
+import { fetchProductDetailBySlug, fetchSitemapEntities, getSiteUrl } from "@/lib/seo-server";
 
 export const revalidate = 60;
+export const dynamicParams = true;
 
 interface ProductPageProps {
   params: Promise<{ slug: string }>;
 }
 
+export async function generateStaticParams(): Promise<Array<{ slug: string }>> {
+  const { products } = await fetchSitemapEntities();
+  return products.map((p) => ({ slug: p.slug ?? p.id }));
+}
+
 export async function generateMetadata({ params }: ProductPageProps): Promise<Metadata> {
   const { slug } = await params;
   const data = await fetchProductDetailBySlug(slug);
-  if (!data) return { title: "Không tìm thấy sản phẩm" };
+  if (!data) {
+    return {
+      title: "Không tìm thấy sản phẩm",
+      robots: { index: false, follow: false },
+    };
+  }
 
   const { product, vendor } = data.detail;
+  const siteUrl = getSiteUrl();
+  const canonicalUrl = `${siteUrl}/san-pham/${product.slug ?? product.id}`;
   const title = product.seo_title || `${product.name} — ${formatVnd(product.base_price)}`;
   const description =
     product.seo_description ||
@@ -29,9 +42,12 @@ export async function generateMetadata({ params }: ProductPageProps): Promise<Me
   return {
     title,
     description,
+    alternates: { canonical: canonicalUrl },
+    robots: { index: true, follow: true },
     openGraph: {
       title,
       description,
+      url: canonicalUrl,
       type: "website",
     },
   };

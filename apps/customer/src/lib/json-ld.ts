@@ -196,30 +196,58 @@ export function buildFaqSchema(faqs: FaqItem[]) {
   };
 }
 
+function normalizeAssetUrl(rawUrl: string | null | undefined, siteUrl: string): string | null {
+  if (!rawUrl) return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("/")) return `${siteUrl}${trimmed}`;
+  try {
+    const parsed = new URL(trimmed);
+    const canonical = new URL(siteUrl);
+    const stripWww = (host: string) => host.replace(/^www\./i, "").toLowerCase();
+    if (stripWww(parsed.hostname) === stripWww(canonical.hostname)) {
+      return `${canonical.origin}${parsed.pathname}${parsed.search}`;
+    }
+    return trimmed;
+  } catch {
+    return trimmed;
+  }
+}
+
 export function buildArticleSchema(siteUrl: string, post: BlogPostDetail) {
+  const articleUrl = `${siteUrl}/blog/${post.slug}`;
+  const normalizedImage = normalizeAssetUrl(post.cover_image_url, siteUrl);
+  const publishedIso = post.published_at ?? new Date().toISOString();
+  const modifiedIso = post.updated_at ?? publishedIso;
+
   return {
     "@context": "https://schema.org",
     "@type": "Article",
     headline: post.title,
     description: post.meta_description || post.excerpt,
-    image: post.cover_image_url
-      ? post.cover_image_url.startsWith("http")
-        ? post.cover_image_url
-        : `${siteUrl}${post.cover_image_url}`
-      : `${siteUrl}/opengraph-image`,
-    datePublished: post.published_at ?? new Date().toISOString(),
+    inLanguage: "vi-VN",
+    url: articleUrl,
+    image: [normalizedImage ?? `${siteUrl}/opengraph-image`],
+    datePublished: publishedIso,
+    dateModified: modifiedIso,
+    keywords: post.tags.join(", "),
     author: {
       "@type": "Organization",
       name: "Ban Biên tập LHU Mini Mart",
+      url: siteUrl,
     },
     publisher: {
       "@type": "Organization",
       name: "LHU Mini Mart",
+      url: siteUrl,
       logo: {
         "@type": "ImageObject",
         url: `${siteUrl}/icon.svg`,
       },
     },
-    mainEntityOfPage: `${siteUrl}/blog/${post.slug}`,
+    mainEntityOfPage: {
+      "@type": "WebPage",
+      "@id": articleUrl,
+    },
   };
 }

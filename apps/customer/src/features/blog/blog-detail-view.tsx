@@ -14,15 +14,18 @@ interface BlogDetailViewProps {
   post: BlogPostDetail;
   productsBySlug?: Record<string, Product>;
   faqs?: FaqItem[];
+  coverImageUrl?: string | null;
 }
 
 export function BlogDetailView({
   post,
   productsBySlug = {},
   faqs = [],
+  coverImageUrl,
 }: BlogDetailViewProps) {
   const blocks = parseSafeMarkdownBlocks(post.content_markdown);
   const toc = extractTocItems(blocks);
+  const resolvedCover = coverImageUrl ?? (post.cover_image_url || null);
 
   return (
     <article className="mx-auto max-w-3xl space-y-5">
@@ -49,9 +52,25 @@ export function BlogDetailView({
           {post.title}
         </h1>
         <p className="mt-2 text-sm leading-relaxed text-[#52607A] sm:text-base">{post.excerpt}</p>
-        <p className="mt-3 text-xs text-[#8492A6]">
-          Nguồn ảnh: <span className="font-semibold text-[#52607A]">{post.cover_image_credit}</span>
-        </p>
+        {resolvedCover ? (
+          <figure className="mt-4 overflow-hidden rounded-2xl border border-[#D8E2EE] bg-white">
+            <img
+              src={resolvedCover}
+              alt={post.title}
+              width={1200}
+              height={675}
+              fetchPriority="high"
+              className="aspect-[16/9] w-full object-cover"
+            />
+            <figcaption className="border-t border-[#E6DFD3] px-3.5 py-2 text-xs text-[#52607A]">
+              Nguồn ảnh: <span className="font-semibold text-[#16213E]">{post.cover_image_credit}</span>
+            </figcaption>
+          </figure>
+        ) : (
+          <p className="mt-3 text-xs text-[#8492A6]">
+            Nguồn ảnh: <span className="font-semibold text-[#52607A]">{post.cover_image_credit}</span>
+          </p>
+        )}
       </header>
 
       {/* Mục lục tự động (Auto TOC) */}
@@ -156,6 +175,38 @@ export function BlogDetailView({
           </div>
         </section>
       )}
+
+      {/* Liên kết nội bộ hữu ích cho sinh viên LHU */}
+      <nav
+        aria-label="Khám phá nhanh tại LHU Mini Mart"
+        className="flex flex-wrap items-center gap-2 rounded-2xl border border-[#D8E2EE] bg-[#FAF9F5] p-4 text-xs font-bold"
+      >
+        <span className="text-[#52607A]">Khám phá thêm:</span>
+        <Link
+          href="/"
+          className="rounded-full border border-[#D8E2EE] bg-white px-3 py-1 text-[#16213E] transition hover:border-[#D85A2A] hover:text-[#D85A2A]"
+        >
+          Thực đơn giá gốc hôm nay
+        </Link>
+        <Link
+          href="/co-so/3"
+          className="rounded-full border border-[#D8E2EE] bg-white px-3 py-1 text-[#16213E] transition hover:border-[#D85A2A] hover:text-[#D85A2A]"
+        >
+          Trạm Cơ sở 3
+        </Link>
+        <Link
+          href="/co-so/k"
+          className="rounded-full border border-[#D8E2EE] bg-white px-3 py-1 text-[#16213E] transition hover:border-[#D85A2A] hover:text-[#D85A2A]"
+        >
+          Trạm KTX LHU
+        </Link>
+        <Link
+          href="/huong-dan-mua-hang"
+          className="rounded-full border border-[#D8E2EE] bg-white px-3 py-1 text-[#16213E] transition hover:border-[#D85A2A] hover:text-[#D85A2A]"
+        >
+          Hướng dẫn 4 chạm
+        </Link>
+      </nav>
 
       {/* Bài viết liên quan */}
       {post.related_posts.length > 0 && (

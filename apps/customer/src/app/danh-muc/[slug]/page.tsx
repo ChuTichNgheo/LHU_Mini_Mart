@@ -5,22 +5,46 @@ import { resolveCategoryVisual } from "@/components/category-tokens";
 import { JsonLd } from "@/components/json-ld";
 import { InteractiveProductGrid } from "@/features/seo/interactive-product-grid";
 import { buildBreadcrumbSchema } from "@/lib/json-ld";
-import { fetchCategoryPageData, getSiteUrl } from "@/lib/seo-server";
+import { fetchCategoryPageData, fetchSitemapEntities, getSiteUrl } from "@/lib/seo-server";
 
 export const revalidate = 60;
+export const dynamicParams = true;
 
 interface CategoryPageProps {
   params: Promise<{ slug: string }>;
 }
 
+export async function generateStaticParams(): Promise<Array<{ slug: string }>> {
+  const { categories } = await fetchSitemapEntities();
+  return categories.map((cat) => ({ slug: cat.slug }));
+}
+
 export async function generateMetadata({ params }: CategoryPageProps): Promise<Metadata> {
   const { slug } = await params;
   const data = await fetchCategoryPageData(slug);
-  if (!data) return { title: "Không tìm thấy danh mục" };
+  if (!data) {
+    return {
+      title: "Không tìm thấy danh mục",
+      robots: { index: false, follow: false },
+    };
+  }
+
+  const siteUrl = getSiteUrl();
+  const canonicalUrl = `${siteUrl}/danh-muc/${data.category.slug}`;
+  const title = `${data.category.name} — Giá gốc giao 9 cơ sở LHU`;
+  const description = `Đặt ${data.category.name.toLowerCase()} tại LHU Mini Mart: giá gốc tại quán 0% đội giá, nhận gọn tại Trạm Ngăn A–F Đại học Lạc Hồng.`;
 
   return {
-    title: `${data.category.name} — Giá gốc giao 9 cơ sở LHU`,
-    description: `Đặt ${data.category.name.toLowerCase()} tại LHU Mini Mart: giá gốc tại quán 0% đội giá, nhận gọn tại Trạm Ngăn A–F Đại học Lạc Hồng.`,
+    title,
+    description,
+    alternates: { canonical: canonicalUrl },
+    robots: { index: true, follow: true },
+    openGraph: {
+      type: "website",
+      url: canonicalUrl,
+      title,
+      description,
+    },
   };
 }
 

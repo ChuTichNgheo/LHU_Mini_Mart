@@ -5,32 +5,55 @@ import { JsonLd } from "@/components/json-ld";
 import { FALLBACK_CATEGORIES } from "@/features/products/fallback-catalog-data";
 import { InteractiveProductGrid } from "@/features/seo/interactive-product-grid";
 import { buildBreadcrumbSchema, buildLocalBusinessSchema } from "@/lib/json-ld";
-import { fetchVendorDetailBySlug, getSiteUrl } from "@/lib/seo-server";
+import { fetchSitemapEntities, fetchVendorDetailBySlug, getSiteUrl } from "@/lib/seo-server";
 
 export const revalidate = 60;
+export const dynamicParams = true;
 
 interface VendorPageProps {
   params: Promise<{ slug: string }>;
 }
 
+export async function generateStaticParams(): Promise<Array<{ slug: string }>> {
+  const { vendors } = await fetchSitemapEntities();
+  return vendors.map((v) => ({ slug: v.slug ?? v.id }));
+}
+
 export async function generateMetadata({ params }: VendorPageProps): Promise<Metadata> {
   const { slug } = await params;
   const data = await fetchVendorDetailBySlug(slug);
-  if (!data) return { title: "Không tìm thấy quán / gian hàng" };
+  if (!data) {
+    return {
+      title: "Không tìm thấy quán / gian hàng",
+      robots: { index: false, follow: false },
+    };
+  }
 
   const { vendor } = data.detail;
+  const siteUrl = getSiteUrl();
+  const canonicalUrl = `${siteUrl}/quan/${vendor.slug ?? vendor.id}`;
   const tag =
     vendor.vendor_type === "STUDENT_SHOP"
       ? "Góc Khởi nghiệp Sinh viên LHU"
       : vendor.vendor_type === "LHU_INTERNAL"
         ? "Kho Bán lẻ LHU"
         : "Quán Đối tác 0% đội giá";
+  const title = `${vendor.name} — ${tag}`;
+  const description =
+    vendor.story ??
+    `Đặt món trực tiếp từ ${vendor.name} giao tới 9 cơ sở Đại học Lạc Hồng qua LHU Mini Mart.`;
 
   return {
-    title: `${vendor.name} — ${tag}`,
-    description:
-      vendor.story ??
-      `Đặt món trực tiếp từ ${vendor.name} giao tới 9 cơ sở Đại học Lạc Hồng qua LHU Mini Mart.`,
+    title,
+    description,
+    alternates: { canonical: canonicalUrl },
+    robots: { index: true, follow: true },
+    openGraph: {
+      type: "website",
+      url: canonicalUrl,
+      title,
+      description,
+    },
   };
 }
 

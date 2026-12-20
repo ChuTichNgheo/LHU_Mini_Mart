@@ -12,13 +12,21 @@ import {
 import {
   fetchAllProductsForLookup,
   fetchBlogDetailWithFallback,
+  fetchSitemapEntities,
   getSiteUrl,
+  normalizeSiteAssetUrl,
 } from "@/lib/seo-server";
 
 export const revalidate = 60;
+export const dynamicParams = true;
 
 interface BlogDetailPageProps {
   params: Promise<{ slug: string }>;
+}
+
+export async function generateStaticParams(): Promise<Array<{ slug: string }>> {
+  const { posts } = await fetchSitemapEntities();
+  return posts.map((post) => ({ slug: post.slug }));
 }
 
 export async function generateMetadata({
@@ -27,16 +35,58 @@ export async function generateMetadata({
   const { slug } = await params;
   const post = await fetchBlogDetailWithFallback(slug);
   if (!post) {
-    return { title: "Không tìm thấy bài viết" };
+    return {
+      title: "Không tìm thấy bài viết",
+      robots: { index: false, follow: false },
+    };
   }
+  const siteUrl = getSiteUrl();
+  const canonicalUrl = `${siteUrl}/blog/${post.slug}`;
+  const coverImage =
+    normalizeSiteAssetUrl(post.cover_image_url, siteUrl) ?? `${siteUrl}/opengraph-image`;
+  const seoTitle = post.meta_title || post.title;
+  const seoDescription = post.meta_description || post.excerpt;
+
   return {
-    title: post.meta_title || post.title,
-    description: post.meta_description || post.excerpt,
+    title: seoTitle,
+    description: seoDescription,
+    keywords: post.tags,
+    alternates: {
+      canonical: canonicalUrl,
+    },
+    robots: {
+      index: true,
+      follow: true,
+      googleBot: {
+        index: true,
+        follow: true,
+        "max-image-preview": "large",
+        "max-snippet": -1,
+        "max-video-preview": -1,
+      },
+    },
     openGraph: {
       type: "article",
-      title: post.meta_title || post.title,
-      description: post.meta_description || post.excerpt,
-      images: post.cover_image_url ? [{ url: post.cover_image_url }] : undefined,
+      locale: "vi_VN",
+      url: canonicalUrl,
+      siteName: "LHU Mini Mart",
+      title: seoTitle,
+      description: seoDescription,
+      publishedTime: post.published_at ?? undefined,
+      modifiedTime: post.updated_at ?? post.published_at ?? undefined,
+      tags: post.tags,
+      images: [
+        {
+          url: coverImage,
+          alt: post.title,
+        },
+      ],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: seoTitle,
+      description: seoDescription,
+      images: [coverImage],
     },
   };
 }
@@ -85,7 +135,12 @@ export default async function BlogDetailPage({ params }: BlogDetailPageProps) {
           buildBreadcrumbSchema(breadcrumbs),
         ]}
       />
-      <BlogDetailView post={post} productsBySlug={productsBySlug} faqs={faqs} />
+      <BlogDetailView
+        post={post}
+        productsBySlug={productsBySlug}
+        faqs={faqs}
+        coverImageUrl={normalizeSiteAssetUrl(post.cover_image_url, siteUrl)}
+      />
     </>
   );
 }

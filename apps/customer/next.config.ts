@@ -6,6 +6,9 @@ const nextConfig: NextConfig = {
   compress: true,
   reactStrictMode: true,
   poweredByHeader: false,
+  // Bắt buộc render metadata (<title>, canonical, meta robots, OG) ngay trong <head>
+  // cho mọi crawler (Googlebot, Bingbot, AI bots) và đảm bảo notFound() trả HTTP 404 thật thay vì soft-404.
+  htmlLimitedBots: /.*/,
   transpilePackages: [
     "@lhu-mini-mart/shared-types",
     "@lhu-mini-mart/lhu-delivery-engine",

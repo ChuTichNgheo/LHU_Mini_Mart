@@ -63,6 +63,17 @@ export const metadata: Metadata = {
   description:
     "Nền tảng đặt đồ ăn theo đợt giá gốc tại quán, nước uống, đồ ăn vặt và đồ dùng học tập giao tận 9 cơ sở Đại học Lạc Hồng.",
   manifest: "/manifest.json",
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      "max-image-preview": "large",
+      "max-snippet": -1,
+      "max-video-preview": -1,
+    },
+  },
   openGraph: {
     type: "website",
     locale: "vi_VN",
@@ -71,6 +82,12 @@ export const metadata: Metadata = {
     title: "LHU Mini Mart — Cửa hàng Nội bộ ĐH Lạc Hồng",
     description:
       "Đặt hàng đa ngành trong 4 chạm, nhận tại trạm ngăn A–F quanh LHU với giá gốc tại quán.",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "LHU Mini Mart — Đồ ăn, Nước uống & Đồ dùng Học tập ĐH Lạc Hồng",
+    description:
+      "Đặt đồ ăn giá gốc tại quán 0% đội giá, giao theo đợt tới 9 cơ sở Đại học Lạc Hồng.",
   },
   verification: gscVerification ? { google: gscVerification } : undefined,
 };

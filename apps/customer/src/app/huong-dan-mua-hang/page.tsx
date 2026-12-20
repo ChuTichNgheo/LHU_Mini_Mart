@@ -8,6 +8,7 @@ export const metadata: Metadata = {
   title: "Hướng dẫn Mua hàng 4 Chạm & Nhận hàng Mã B482 — LHU Mini Mart",
   description:
     "Hướng dẫn từng bước đặt cơm giá gốc, thanh toán VietQR 24/7 và nhận hàng siêu nhanh trong 15 giây tại Trạm Ngăn A–F Đại học Lạc Hồng.",
+  alternates: { canonical: "/huong-dan-mua-hang" },
 };
 
 export default function BuyingGuidePage() {

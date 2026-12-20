@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  FALLBACK_BLOG_DETAILS,
   FALLBACK_CAMPUSES,
   FALLBACK_CATEGORIES,
   FALLBACK_PRODUCTS,
   FALLBACK_VENDORS,
 } from "@/features/products/fallback-catalog-data";
 import {
+  buildArticleSchema,
   buildBreadcrumbSchema,
   buildFaqSchema,
   buildLocalBusinessSchema,
@@ -62,5 +64,20 @@ describe("JSON-LD Schema builders", () => {
     const faq = buildFaqSchema([{ question: "Phí ship?", answer: "Từ 3.000đ mỗi đợt." }]);
     expect(faq["@type"]).toBe("FAQPage");
     expect(faq.mainEntity).toHaveLength(1);
+  });
+
+  it("normalizes www cover image URLs and emits WebPage mainEntityOfPage in Article schema", () => {
+    const post = {
+      ...FALLBACK_BLOG_DETAILS[0],
+      cover_image_url: "https://www.lhumart.vn/images/clay/food.jpg",
+    };
+    const article = buildArticleSchema(siteUrl, post);
+    expect(article["@type"]).toBe("Article");
+    expect(article.image).toEqual(["https://lhumart.vn/images/clay/food.jpg"]);
+    expect(article.inLanguage).toBe("vi-VN");
+    expect(article.mainEntityOfPage).toEqual({
+      "@type": "WebPage",
+      "@id": `${siteUrl}/blog/${post.slug}`,
+    });
   });
 });

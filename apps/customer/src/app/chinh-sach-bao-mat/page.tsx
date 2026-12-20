@@ -7,6 +7,7 @@ export const metadata: Metadata = {
   title: "Chính sách Bảo mật Privacy-by-Design — LHU Mini Mart",
   description:
     "Cam kết bảo vệ dữ liệu cá nhân theo Luật 91/2025/QH15: tuyệt đối không in MSSV, họ tên đầy đủ hay số điện thoại lên tem giấy dán túi hàng.",
+  alternates: { canonical: "/chinh-sach-bao-mat" },
 };
 
 export default function PrivacyPolicyPage() {

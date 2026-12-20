@@ -8,6 +8,7 @@ export const metadata: Metadata = {
   title: "Chính sách Giao hàng Theo đợt & Trạm Ngăn A–F LHU",
   description:
     "Biểu phí giao theo đợt minh bạch từ 3.000đ tới 9 cơ sở Đại học Lạc Hồng, cơ chế nhận hàng Trạm Ngăn A–F và Tự giao sân trường 0đ ship.",
+  alternates: { canonical: "/chinh-sach-giao-hang" },
 };
 
 export default function ShippingPolicyPage() {
