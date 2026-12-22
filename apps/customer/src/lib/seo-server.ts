@@ -52,21 +52,31 @@ export function normalizeSiteAssetUrl(
   }
 }
 
+let buildApiUnreachableUntil = 0;
+
 /**
  * Fetch wrapper tương thích Next.js 15 ISR (`next: { revalidate }`) kèm timeout & retry 1 lần
- * để Googlebot crawl hàng loạt không bị miss cache hay lỗi cold-start API thành soft-404 noindex.
+ * ở runtime để Googlebot crawl hàng loạt không bị miss cache hay lỗi cold-start API thành soft-404.
+ * Trong lúc `next build` (`phase-production-build`), dùng timeout ngắn (2.5s) và circuit breaker
+ * để không bao giờ treo quá 60s khi API tạm offline — vẫn giữ ISR cập nhật dữ liệu thật ở runtime.
  */
-function createIsrFetch(revalidateSeconds = 60): typeof fetch {
+export function createIsrFetch(revalidateSeconds = 60): typeof fetch {
   return async (input, init) => {
+    const isBuildPhase = process.env.NEXT_PHASE === "phase-production-build";
+    if (isBuildPhase && Date.now() < buildApiUnreachableUntil) {
+      throw new Error("API temporarily skipped during static build (fast fallback)");
+    }
+
     const isGet = !init?.method || init.method.toUpperCase() === "GET";
     const nextInit: RequestInit = {
       ...init,
       ...(isGet ? { next: { revalidate: revalidateSeconds } } : {}),
     };
+    const timeoutMs = isBuildPhase ? 2_500 : 8_000;
 
     const runOnce = async () => {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 8_000);
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
         return await globalThis.fetch(input, {
           ...nextInit,
@@ -79,11 +89,15 @@ function createIsrFetch(revalidateSeconds = 60): typeof fetch {
 
     try {
       const res = await runOnce();
-      if (isGet && res.status >= 500) {
+      if (!isBuildPhase && isGet && res.status >= 500) {
         return await runOnce();
       }
       return res;
     } catch (err) {
+      if (isBuildPhase) {
+        buildApiUnreachableUntil = Date.now() + 60_000;
+        throw err;
+      }
       if (isGet) {
         return await runOnce();
       }

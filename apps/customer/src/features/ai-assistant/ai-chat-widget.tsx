@@ -9,6 +9,7 @@ import { useApiClient } from "@/components/api-provider";
 import { useCart } from "@/features/cart/cart-context";
 import { formatVnd } from "@/features/cart/cart-logic";
 import { useFeatureFlags } from "@/features/config/feature-flags-context";
+import { FB_CONTACT_URL, ZALO_CONTACT_URL } from "@/features/contact/contact-links";
 import { FALLBACK_PRODUCTS } from "@/features/products/fallback-catalog-data";
 
 interface ChatMessage {
@@ -180,7 +181,7 @@ export function AiChatWidget() {
         }`}
       >
         <a
-          href="https://zalo.me/0901234567"
+          href={ZALO_CONTACT_URL}
           target="_blank"
           rel="noopener noreferrer"
           aria-label="Chat Zalo LHU Mini Mart"
@@ -192,7 +193,7 @@ export function AiChatWidget() {
         </a>
 
         <a
-          href="https://www.facebook.com/lhuminimart"
+          href={FB_CONTACT_URL}
           target="_blank"
           rel="noopener noreferrer"
           aria-label="Fanpage Facebook LHU Mini Mart"

@@ -24,6 +24,7 @@ import {
 import { useCart } from "@/features/cart/cart-context";
 import { CartDrawer } from "@/features/cart/cart-drawer";
 import { useFeatureFlags } from "@/features/config/feature-flags-context";
+import { FB_CONTACT_URL, ZALO_CONTACT_URL } from "@/features/contact/contact-links";
 import { triggerHaptic } from "@/lib/haptics";
 
 export function openAiAssistant() {
@@ -352,7 +353,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               </Link>
             )}
             <a
-              href="https://zalo.me/0901234567"
+              href={ZALO_CONTACT_URL}
               target="_blank"
               rel="noopener noreferrer"
               className="font-semibold text-[#0068FF] hover:underline"
@@ -360,7 +361,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               Zalo
             </a>
             <a
-              href="https://www.facebook.com/lhuminimart"
+              href={FB_CONTACT_URL}
               target="_blank"
               rel="noopener noreferrer"
               className="font-semibold text-[#1877F2] hover:underline"

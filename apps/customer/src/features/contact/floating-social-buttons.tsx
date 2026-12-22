@@ -1,10 +1,11 @@
 "use client";
 
 import { MessageCircle } from "lucide-react";
+import { FB_CONTACT_URL, ZALO_CONTACT_URL } from "@/features/contact/contact-links";
 
 export function FloatingSocialButtons() {
-  const zaloUrl = process.env.NEXT_PUBLIC_ZALO_URL ?? "https://zalo.me";
-  const fbUrl = process.env.NEXT_PUBLIC_FB_URL ?? "https://m.me";
+  const zaloUrl = ZALO_CONTACT_URL;
+  const fbUrl = FB_CONTACT_URL;
 
   return (
     <div className="fixed bottom-20 left-3 z-20 flex flex-col gap-2 md:bottom-6 md:left-5">
