@@ -22,7 +22,13 @@ export function buildOrganizationSchema(siteUrl: string) {
     "@type": "Organization",
     name: "LHU Mini Mart",
     url: siteUrl,
-    logo: `${siteUrl}/icon.svg`,
+    logo: {
+      "@type": "ImageObject",
+      url: `${siteUrl}/icon-512.png`,
+      width: 512,
+      height: 512,
+    },
+    image: `${siteUrl}/icon-512.png`,
     description:
       "Sàn thương mại điện tử đa ngành nội bộ Đại học Lạc Hồng (LHU): cơm quán đối tác 0% đội giá, kho bán lẻ tiện ích và Góc Khởi nghiệp Sinh viên LHU.",
     address: {
@@ -40,6 +46,7 @@ export function buildWebSiteSchema(siteUrl: string) {
     "@context": "https://schema.org",
     "@type": "WebSite",
     name: "LHU Mini Mart",
+    alternateName: ["LHU Mini Mart — ĐH Lạc Hồng", "Siêu thị Sinh viên LHU"],
     url: siteUrl,
     inLanguage: "vi-VN",
     potentialAction: {
@@ -242,7 +249,9 @@ export function buildArticleSchema(siteUrl: string, post: BlogPostDetail) {
       url: siteUrl,
       logo: {
         "@type": "ImageObject",
-        url: `${siteUrl}/icon.svg`,
+        url: `${siteUrl}/icon-512.png`,
+        width: 512,
+        height: 512,
       },
     },
     mainEntityOfPage: {

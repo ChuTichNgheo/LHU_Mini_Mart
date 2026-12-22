@@ -12,7 +12,6 @@ import {
   Search,
   Settings,
   ShieldCheck,
-  ShoppingBasket,
   Store,
   Tag,
   X,
@@ -162,9 +161,13 @@ export function ManagementLayout({
       {/* Logo Header */}
       <div className="flex items-center justify-between gap-2.5 px-4 pt-5 pb-4">
         <div className="flex min-w-0 items-center gap-2.5">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-[#0A4396] shadow-xs">
-            <ShoppingBasket className="h-5 w-5" strokeWidth={2.2} aria-hidden="true" />
-          </span>
+          <img
+            src="/icon.svg"
+            alt="LHU Mini Mart"
+            width={40}
+            height={40}
+            className="h-10 w-10 shrink-0 rounded-xl shadow-xs ring-1 ring-white/25"
+          />
           <div className="min-w-0 leading-tight">
             <div className="truncate text-[15px] font-bold tracking-tight text-white">
               LHU Quản lý

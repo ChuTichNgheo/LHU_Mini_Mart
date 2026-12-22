@@ -29,12 +29,12 @@
 ## 3. Bản đồ Code Thực tế (Tự động cập nhật — Không sửa tay bên trong thẻ)
 
 <!-- AUTO_SYNC:START -->
-_Tự động đồng bộ lúc: `2026-12-22 13:38 UTC` bởi `scripts/sync-context.mjs`_
+_Tự động đồng bộ lúc: `2026-12-22 13:53 UTC` bởi `scripts/sync-context.mjs`_
 
 | Khu vực | Số file | Trạng thái | Phân bổ chính |
 | :--- | :---: | :--- | :--- |
-| `apps/customer` | `95` | Đang hoạt động | 9 file gốc, `public` (2), `src/app` (29), `src/components` (6), `src/features` (43), +1 mục khác |
-| `apps/management` | `51` | Đang hoạt động | 7 file gốc, `src` (4), `src/components` (3), `src/features` (28), `src/lib` (9) |
+| `apps/customer` | `100` | Đang hoạt động | 9 file gốc, `public` (7), `src/app` (29), `src/components` (6), `src/features` (43), +1 mục khác |
+| `apps/management` | `58` | Đang hoạt động | 7 file gốc, `public` (7), `src` (4), `src/components` (3), `src/features` (28), +1 mục khác |
 | `services/api` | `138` | Đang hoạt động | 4 file gốc, `alembic` (2), `alembic/versions` (8), `app` (2), `app/core` (17), +4 mục khác |
 | `packages/` | `31` | Đang hoạt động | `api-client` (2), `api-client/src` (2), `api-client/tests` (1), `lhu-delivery-engine` (2), `lhu-delivery-engine/src` (7), +4 mục khác |
 | `deploy/` | `7` | Đang hoạt động | 2 file gốc, `caddy` (1), `docker` (3), `nginx` (1) |
@@ -42,8 +42,8 @@ _Tự động đồng bộ lúc: `2026-12-22 13:38 UTC` bởi `scripts/sync-cont
 | `docs/` | `14` | Đang hoạt động | `adr` (4), 9 file gốc, `modules` (1) |
 
 **File code/script hiện có (tóm tắt gọn):**
-- **apps/customer:** `apps/customer/.env`, `apps/customer/.env.example`, `apps/customer/next-env.d.ts`, `apps/customer/next.config.ts`, `apps/customer/package.json`, `apps/customer/postcss.config.mjs` *(+89 file khác)*
-- **apps/management:** `apps/management/.env.example`, `apps/management/.env.local`, `apps/management/index.html`, `apps/management/package.json`, `apps/management/src/App.tsx`, `apps/management/src/components/LoginScreen.tsx` *(+45 file khác)*
+- **apps/customer:** `apps/customer/.env`, `apps/customer/.env.example`, `apps/customer/next-env.d.ts`, `apps/customer/next.config.ts`, `apps/customer/package.json`, `apps/customer/postcss.config.mjs` *(+94 file khác)*
+- **apps/management:** `apps/management/.env.example`, `apps/management/.env.local`, `apps/management/index.html`, `apps/management/package.json`, `apps/management/public/apple-touch-icon.png`, `apps/management/public/favicon-48x48.png` *(+52 file khác)*
 - **services/api:** `services/api/.env.example`, `services/api/.env.local`, `services/api/alembic/env.py`, `services/api/alembic/script.py.mako`, `services/api/alembic/versions/0001_init_audit_logs.py`, `services/api/alembic/versions/0002_auth_campuses_vendors.py` *(+132 file khác)*
 - **packages:** `packages/api-client/package.json`, `packages/api-client/src/client.ts`, `packages/api-client/src/index.ts`, `packages/api-client/tests/client.test.ts`, `packages/api-client/tsconfig.json`, `packages/lhu-delivery-engine/package.json` *(+25 file khác)*
 - **deploy:** `deploy/.env.production.example`, `deploy/caddy/Caddyfile`, `deploy/docker/api.Dockerfile`, `deploy/docker/customer.Dockerfile`, `deploy/docker/management.Dockerfile`, `deploy/nginx/management.conf` *(+1 file khác)*

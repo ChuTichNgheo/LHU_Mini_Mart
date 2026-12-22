@@ -8,7 +8,6 @@ import {
   MapPin,
   MessageCircle,
   Search,
-  ShoppingBasket,
   ShoppingCart,
   User,
   UtensilsCrossed,
@@ -153,9 +152,13 @@ export function AppShell({ children }: { children: ReactNode }) {
               onClick={() => setSearchQuery("")}
               className="group flex shrink-0 items-center gap-2.5"
             >
-              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#EBF3FF] text-[#0A4396] transition group-hover:bg-[#0A4396] group-hover:text-white">
-                <ShoppingBasket className="h-5 w-5" strokeWidth={1.9} aria-hidden="true" />
-              </span>
+              <img
+                src="/icon.svg"
+                alt="LHU Mini Mart"
+                width={36}
+                height={36}
+                className="h-9 w-9 shrink-0 rounded-xl shadow-xs transition group-hover:scale-[1.03]"
+              />
               <span className="leading-tight">
                 <span className="block text-[18px] font-bold tracking-tight text-[#0A4396]">
                   LHU Mini Mart
@@ -306,6 +309,14 @@ export function AppShell({ children }: { children: ReactNode }) {
       <footer className="hidden border-t border-[#E5E7EB] bg-white lg:block">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-5 text-xs text-[#64748B]">
           <div className="flex items-center gap-2">
+            <img
+              src="/icon.svg"
+              alt=""
+              width={20}
+              height={20}
+              aria-hidden="true"
+              className="h-5 w-5 shrink-0 rounded-md"
+            />
             <span className="font-bold text-[#0A4396]">LHU Mini Mart</span>
             <span>·</span>
             <span>Siêu thị &amp; Đồ ăn Sinh viên ĐH Lạc Hồng · Giá gốc 0% đội giá</span>

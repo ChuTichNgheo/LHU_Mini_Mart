@@ -28,8 +28,12 @@ www.{$DOMAIN_ROOT} {
 	}
 
 	# Cache mạnh tài nguyên tĩnh Next.js để tối ưu PageSpeed Mobile >= 80
-	@next_static path /_next/static/* /icon.svg /manifest.json
+	@next_static path /_next/static/*
 	header @next_static Cache-Control "public, max-age=31536000, immutable"
+
+	# Cache hợp lý cho bộ favicon/logo/manifest để trình duyệt & Googlebot dễ nhận cập nhật mới
+	@brand_icons path /favicon.ico /favicon-48x48.png /icon-192.png /icon-512.png /apple-touch-icon.png /icon.svg /manifest.json
+	header @brand_icons Cache-Control "public, max-age=86400, stale-while-revalidate=604800"
 
 	reverse_proxy customer:3000 {
 		header_up X-Forwarded-Proto {scheme}

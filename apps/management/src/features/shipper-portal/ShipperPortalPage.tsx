@@ -367,12 +367,21 @@ export function ShipperPortalPage() {
       <header className="sticky top-0 z-30 shadow-xs">
         <div className="bg-[#0A4396] text-white">
           <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-3.5">
-            <div className="min-w-0 leading-tight">
-              <div className="truncate text-[17px] font-bold tracking-tight text-white">
-                LHU Quản lý
-              </div>
-              <div className="mt-0.5 truncate text-xs text-white/80">
-                Đợt Trưa · 12:00 · {shipperDisplayName}
+            <div className="flex min-w-0 items-center gap-2.5">
+              <img
+                src="/icon.svg"
+                alt="LHU Mini Mart"
+                width={34}
+                height={34}
+                className="h-[34px] w-[34px] shrink-0 rounded-lg ring-1 ring-white/25"
+              />
+              <div className="min-w-0 leading-tight">
+                <div className="truncate text-[17px] font-bold tracking-tight text-white">
+                  LHU Quản lý
+                </div>
+                <div className="mt-0.5 truncate text-xs text-white/80">
+                  Đợt Trưa · 12:00 · {shipperDisplayName}
+                </div>
               </div>
             </div>
 

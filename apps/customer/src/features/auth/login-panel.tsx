@@ -17,7 +17,6 @@ import {
   MapPin,
   RefreshCw,
   ShieldCheck,
-  ShoppingBasket,
   Store,
   UserPlus,
 } from "lucide-react";
@@ -392,9 +391,13 @@ export function LoginPanel() {
         {/* Royal Blue Brand Header */}
         <div className="bg-[#0A4396] px-6 py-5 text-white">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/15">
-              <ShoppingBasket className="h-5 w-5" strokeWidth={1.9} aria-hidden="true" />
-            </span>
+            <img
+              src="/icon.svg"
+              alt="LHU Mini Mart"
+              width={36}
+              height={36}
+              className="h-9 w-9 shrink-0 rounded-xl ring-1 ring-white/25"
+            />
             <div>
               <h1 className="text-lg font-bold leading-tight">
                 {activeTab === "login" ? "Đăng nhập LHU Mini Mart" : "Tạo tài khoản LHU Mini Mart"}

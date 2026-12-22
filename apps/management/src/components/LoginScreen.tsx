@@ -5,7 +5,6 @@ import {
   Bike,
   Lock,
   ShieldCheck,
-  ShoppingBasket,
   Store,
 } from "lucide-react";
 import { z } from "zod";
@@ -80,9 +79,13 @@ export function LoginScreen() {
       <div className="mx-auto w-full max-w-4xl space-y-4">
         {/* Mobile Brand Header */}
         <div className="text-center lg:hidden">
-          <div className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-xl bg-[#0A4396] text-white shadow-xs">
-            <ShoppingBasket className="h-6 w-6" aria-hidden="true" />
-          </div>
+          <img
+            src="/icon.svg"
+            alt="LHU Mini Mart"
+            width={48}
+            height={48}
+            className="mx-auto h-12 w-12 rounded-xl shadow-xs"
+          />
           <h1 className="mt-2.5 text-xl font-bold tracking-tight text-[#111827]">
             LHU Quản lý
           </h1>
@@ -134,9 +137,13 @@ export function LoginScreen() {
           >
             <div>
               <div className="hidden items-center gap-3 lg:flex">
-                <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-white text-[#0A4396]">
-                  <ShoppingBasket className="h-6 w-6" aria-hidden="true" />
-                </span>
+                <img
+                  src="/icon.svg"
+                  alt="LHU Mini Mart"
+                  width={44}
+                  height={44}
+                  className="h-11 w-11 shrink-0 rounded-xl shadow-xs ring-1 ring-white/25"
+                />
                 <div>
                   <div className="text-lg font-bold tracking-tight text-white">LHU Quản lý</div>
                   <div className="text-xs text-white/75">Hệ thống vận hành nội bộ</div>
