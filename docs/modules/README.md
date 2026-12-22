@@ -22,7 +22,7 @@ Danh mục ánh xạ chính xác giữa **17 module Backend** (`services/api/app
 | `blog` | `blog`, `contact`, `seo` | `cms-seo` | Shoppable Blog (`[[product:slug]]`), chuyên mục, tìm kiếm, bài liên quan, SERP Preview, On-Demand Revalidate ISR, form liên hệ & nút Zalo/Facebook. |
 | `ai_assistant` | `ai-assistant` | `dev-console`, `vendor-portal` | Trợ lý AI hiểu toàn bộ web (sản phẩm, quán/Shop SV, 9 cơ sở, trạm A–F, mã giảm giá, Blog SEO) qua Google Gemini Developer API khóa chuẩn `AQ.` (`gemini-3.5-flash-lite`), quản trị hạn mức lượt gọi theo phút/ngày động trên Admin Dev Console, và quét ảnh menu quán tạo bản nháp `DRAFT`. |
 | `notifications` | PWA Alerts | `dashboard` | Nhắc giờ khóa đợt, nhắc nhận hàng tại trạm, cảnh báo quán trễ xác nhận >5p, Telegram Ops Bot cho chủ sàn. |
-| `ops` | `checkout`, `orders` | `dashboard`, `dev-console`, `vendor-portal`, `shipper-portal` | SSE Event Bus (`/api/v1/ops/stream`), Telemetry, Feature Flags (`site_settings`), Webhook Logs + Replay, Audit Logs, Test Telegram, chạy worker nhả suất & Backup DB 1 chạm. |
+| `ops` | `checkout`, `orders`, `config` | `dashboard`, `dev-console`, `vendor-portal`, `shipper-portal` | SSE Event Bus (`/api/v1/ops/stream`), Telemetry, Feature Flags (`GET /api/v1/config/flags`, `PUT /api/v1/ops/feature-flags`, `site_settings`), Webhook Logs + Replay, Audit Logs, Test Telegram, chạy worker nhả suất & Backup DB 1 chạm. |
 
 ---
 

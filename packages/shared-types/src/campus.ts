@@ -52,26 +52,67 @@ export const SHIPPER_STATUSES = ["AVAILABLE", "ON_DUTY", "OFFLINE"] as const;
 export const ShipperStatusSchema = z.enum(SHIPPER_STATUSES);
 export type ShipperStatus = z.infer<typeof ShipperStatusSchema>;
 
-export const DeliveryZoneSchema = z.object({
-  id: UuidSchema,
-  code: z
-    .string()
-    .trim()
-    .regex(/^ZONE_[A-Z0-9_]{1,20}$/, "Mã vùng phải theo dạng ZONE_A, ZONE_B..."),
-  name: z.string().trim().min(2).max(100),
-  is_active: z.boolean(),
+/** Kinh độ WGS84 (`map_x` = lng): [-180, 180]. */
+export const LongitudeSchema = z.number().finite().min(-180).max(180);
+/** Vĩ độ WGS84 (`map_y` = lat): [-90, 90]. */
+export const LatitudeSchema = z.number().finite().min(-90).max(90);
+
+export const LngLatTupleSchema = z.tuple([LongitudeSchema, LatitudeSchema]);
+export type LngLatTuple = z.infer<typeof LngLatTupleSchema>;
+
+/** Payload gắn/gỡ ghim vị trí WGS84 cho Cơ sở, Trạm nhận hàng hoặc Quán/Shop. */
+export const MapPinUpdateSchema = z
+  .object({
+    map_x: LongitudeSchema.nullable(),
+    map_y: LatitudeSchema.nullable(),
+    is_pinned: z.boolean().default(true),
+  })
+  .refine((v) => (v.map_x === null) === (v.map_y === null), {
+    message: "Cần truyền đủ cả kinh độ (map_x) và vĩ độ (map_y) hoặc để cả hai trống",
+  })
+  .refine((v) => !v.is_pinned || (v.map_x !== null && v.map_y !== null), {
+    message: "Cần cung cấp đủ kinh độ (map_x) và vĩ độ (map_y) khi gắn ghim lên bản đồ",
+  });
+export type MapPinUpdate = z.infer<typeof MapPinUpdateSchema>;
+
+/** Cấu hình tâm, mức zoom & khung/đa giác bản đồ LHU lưu trong site_settings['map_bounds']. */
+export const MapBoundsConfigSchema = z.object({
+  center_lng: LongitudeSchema,
+  center_lat: LatitudeSchema,
+  zoom: z.number().finite().min(1).max(22),
+  min_zoom: z.number().finite().min(1).max(22).nullable().optional(),
+  max_zoom: z.number().finite().min(1).max(22).nullable().optional(),
+  bounds: z.tuple([LngLatTupleSchema, LngLatTupleSchema]).nullable().optional(),
+  polygon: z.array(LngLatTupleSchema).default([]),
 });
-export type DeliveryZone = z.infer<typeof DeliveryZoneSchema>;
+export type MapBoundsConfig = z.infer<typeof MapBoundsConfigSchema>;
+
+/** Nhóm cơ sở lưu nhanh do Admin tự đặt tên (VD: "Cụm chính", "Tối KTX"). */
+export const CampusPresetSchema = z.object({
+  id: z.string().trim().min(1).max(64),
+  name: z.string().trim().min(1).max(80),
+  campus_ids: z.array(UuidSchema).min(1),
+  description: z.string().trim().max(200).nullable().optional(),
+});
+export type CampusPreset = z.infer<typeof CampusPresetSchema>;
+
+export const CampusBulkStatusUpdateSchema = z.object({
+  campus_ids: z.array(UuidSchema).min(1).max(50),
+  status: CampusStatusSchema,
+});
+export type CampusBulkStatusUpdate = z.infer<typeof CampusBulkStatusUpdateSchema>;
 
 export const CampusSchema = z.object({
   id: UuidSchema,
   short_code: CampusShortCodeSchema,
   name: z.string().trim().min(2).max(120),
-  zone_id: UuidSchema.nullable(),
   status: CampusStatusSchema,
-  /** Tọa độ kinh độ / vĩ độ thực tế cho MapLibre GL JS (Admin) hoặc tọa độ chuẩn hóa. */
-  map_x: z.number().finite(),
-  map_y: z.number().finite(),
+  /** Kinh độ WGS84 (lng), NULL nếu Admin chưa gắn ghim. */
+  map_x: LongitudeSchema.nullable(),
+  /** Vĩ độ WGS84 (lat), NULL nếu Admin chưa gắn ghim. */
+  map_y: LatitudeSchema.nullable(),
+  /** Chỉ những điểm Admin tự gắn ghim mới hiển thị trên bản đồ điều phối. */
+  is_pinned: z.boolean(),
 });
 export type Campus = z.infer<typeof CampusSchema>;
 
@@ -106,13 +147,13 @@ export type PickupLocation = z.infer<typeof PickupLocationSchema>;
 
 export const PickupStationSchema = z.object({
   id: UuidSchema,
-  zone_id: UuidSchema,
   campus_id: UuidSchema,
   name: z.string().trim().min(2).max(120),
   compartments: z.array(CompartmentCodeSchema).min(1).max(6),
   status: StationStatusSchema,
-  map_x: z.number().finite(),
-  map_y: z.number().finite(),
+  map_x: LongitudeSchema.nullable(),
+  map_y: LatitudeSchema.nullable(),
+  is_pinned: z.boolean(),
 });
 export type PickupStation = z.infer<typeof PickupStationSchema>;
 
@@ -132,7 +173,7 @@ export type DeliverySlot = z.infer<typeof DeliverySlotSchema>;
 export const ShipperSchema = z.object({
   id: UuidSchema,
   user_id: UuidSchema,
-  zone_id: UuidSchema,
+  campus_ids: z.array(UuidSchema).default([]),
   basket_capacity_units: z.number().int().min(1).max(200),
   status: ShipperStatusSchema,
 });
@@ -150,15 +191,15 @@ export const DeliveryFeeRulesSchema = z.object({
 });
 export type DeliveryFeeRules = z.infer<typeof DeliveryFeeRulesSchema>;
 
-/** Bản chụp khóa cấu hình cho một đợt giao cụ thể (chống thay đổi hồi tố đơn đã chốt). */
+/** Bản chụp khóa cấu hình Shipper ↔ Cơ sở ↔ Trạm cho một đợt giao cụ thể. */
 export const AllocationSnapshotSchema = z.object({
   id: UuidSchema,
   slot_id: UuidSchema,
   service_date: IsoDateSchema,
-  zone_config_json: z.record(z.string(), z.unknown()),
+  campus_routes_json: z.record(z.string(), z.unknown()),
   station_config_json: z.record(z.string(), z.unknown()),
   shipper_assignment_json: z.record(z.string(), z.unknown()),
-  fee_rules: DeliveryFeeRulesSchema,
+  fee_rules_json: DeliveryFeeRulesSchema,
   locked_at: IsoDateTimeSchema,
 });
 export type AllocationSnapshot = z.infer<typeof AllocationSnapshotSchema>;

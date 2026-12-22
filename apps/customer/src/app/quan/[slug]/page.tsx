@@ -1,7 +1,9 @@
+import { Store } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { JsonLd } from "@/components/json-ld";
+import { StudentShopFlagGate } from "@/features/blog/blog-flag-gate";
 import { FALLBACK_CATEGORIES } from "@/features/products/fallback-catalog-data";
 import { InteractiveProductGrid } from "@/features/seo/interactive-product-grid";
 import { buildBreadcrumbSchema, buildLocalBusinessSchema } from "@/lib/json-ld";
@@ -34,7 +36,7 @@ export async function generateMetadata({ params }: VendorPageProps): Promise<Met
   const canonicalUrl = `${siteUrl}/quan/${vendor.slug ?? vendor.id}`;
   const tag =
     vendor.vendor_type === "STUDENT_SHOP"
-      ? "Góc Khởi nghiệp Sinh viên LHU"
+      ? "Góc Shop Sinh viên LHU"
       : vendor.vendor_type === "LHU_INTERNAL"
         ? "Kho Bán lẻ LHU"
         : "Quán Đối tác 0% đội giá";
@@ -67,7 +69,6 @@ export default async function VendorPage({ params }: VendorPageProps) {
   const siteUrl = getSiteUrl();
   const isStudentShop = vendor.vendor_type === "STUDENT_SHOP";
   const isInternal = vendor.vendor_type === "LHU_INTERNAL";
-  const supportsMeetup = vendor.supported_fulfillment?.includes("CAMPUS_MEETUP");
 
   const breadcrumbs = [
     { name: "Trang chủ", url: siteUrl },
@@ -75,103 +76,95 @@ export default async function VendorPage({ params }: VendorPageProps) {
   ];
 
   return (
-    <div className="space-y-5">
-      <JsonLd
-        data={[
-          buildLocalBusinessSchema(siteUrl, { vendor }),
-          buildBreadcrumbSchema(breadcrumbs),
-        ]}
-      />
+    <StudentShopFlagGate isStudentShop={isStudentShop}>
+      <div className="space-y-5">
+        <JsonLd
+          data={[
+            buildLocalBusinessSchema(siteUrl, { vendor }),
+            buildBreadcrumbSchema(breadcrumbs),
+          ]}
+        />
 
-      <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs font-semibold text-[#52607A]">
-        <Link href="/" className="hover:text-[#16213E]">
-          Trang chủ
-        </Link>
-        <span>/</span>
-        <span className="text-[#16213E]">{vendor.short_name}</span>
-      </nav>
+        <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs font-medium text-[#64748B]">
+          <Link href="/" className="hover:text-[#0A4396]">
+            Trang chủ
+          </Link>
+          <span>/</span>
+          <span className="font-semibold text-[#111827]">{vendor.short_name}</span>
+        </nav>
 
-      {/* Header Quán đối tác hoặc Shop Sinh viên LHU */}
-      <header className="clay-surface rounded-3xl border border-[#D8E2EE] bg-[#FAF9F5] p-5 sm:p-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span
-                className={`font-mono-code rounded-md border px-2.5 py-0.5 text-[11px] font-bold ${
-                  isStudentShop
-                    ? "border-[#BDE3DD] bg-[#EAF6F4] text-[#175F58]"
+        <header className="rounded-2xl border border-[#E5E7EB] bg-white p-5 sm:p-6">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded-full bg-[#EBF3FF] px-3 py-0.5 text-xs font-semibold text-[#0A4396]">
+                  {isStudentShop
+                    ? "Shop Sinh viên LHU"
                     : isInternal
-                      ? "border-[#D8E2EE] bg-white text-[#16213E]"
-                      : "border-[#F6DCA8] bg-[#FEF6E7] text-[#9A5E0A]"
-                }`}
+                      ? "Kho bán lẻ LHU"
+                      : "Quán đối tác · 0% đội giá"}
+                </span>
+                {is_verified_partner && (
+                  <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
+                    ✓ Đã xác minh LHU
+                  </span>
+                )}
+                {vendor.student_faculty && (
+                  <span className="rounded-full border border-[#E5E7EB] bg-[#F5F7FA] px-2.5 py-0.5 text-xs font-medium text-[#64748B]">
+                    {vendor.student_faculty}
+                  </span>
+                )}
+              </div>
+
+              <h1 className="text-2xl font-bold text-[#111827] sm:text-3xl">{vendor.name}</h1>
+
+              <p className="max-w-2xl text-sm leading-relaxed text-[#64748B]">
+                {vendor.story ??
+                  "Phục vụ cộng đồng sinh viên, giảng viên Đại học Lạc Hồng nhanh gọn, minh bạch giá gốc."}
+              </p>
+
+              <div className="flex flex-wrap gap-2 pt-1 text-xs font-medium">
+                <span className="rounded-full border border-[#E5E7EB] bg-[#F5F7FA] px-3 py-1 text-[#111827]">
+                  Trạm Ngăn A–F (3.000đ/đợt)
+                </span>
+              </div>
+            </div>
+
+            {vendor.cover_image_url ? (
+              <img
+                src={vendor.cover_image_url}
+                alt={vendor.name}
+                className="h-24 w-24 shrink-0 rounded-2xl border border-[#E5E7EB] object-cover sm:h-28 sm:w-28"
+              />
+            ) : (
+              <div className="flex h-24 w-24 shrink-0 items-center justify-center rounded-2xl bg-[#EBF3FF] text-[#0A4396]">
+                <Store className="h-9 w-9" strokeWidth={1.6} aria-hidden="true" />
+              </div>
+            )}
+          </div>
+        </header>
+
+        <section className="space-y-3 rounded-2xl border border-[#E5E7EB] bg-white p-5">
+          <h2 className="text-lg font-bold text-[#111827]">
+            Thực đơn &amp; Sản phẩm đang mở bán ({products.length})
+          </h2>
+          {products.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-[#E2E8F0] bg-[#F5F7FA] p-8 text-center">
+              <p className="text-sm font-semibold text-[#111827]">
+                Gian hàng đang chuẩn bị sản phẩm cho đợt mở bán tiếp theo.
+              </p>
+              <Link
+                href="/"
+                className="mt-3 inline-flex rounded-full bg-[#0A4396] px-4 py-2 text-xs font-semibold text-white hover:bg-[#08357A]"
               >
-                {isStudentShop
-                  ? "[STUDENT_SHOP // GÓC SINH VIÊN LHU]"
-                  : isInternal
-                    ? "[LHU_RETAIL // KHO NỘI BỘ]"
-                    : "[PARTNER_FOOD // 0% ĐỘI GIÁ]"}
-              </span>
-              {is_verified_partner && (
-                <span className="rounded-full bg-[#EAF6F4] px-2.5 py-0.5 text-[11px] font-extrabold text-[#175F58]">
-                  ✓ Đã xác minh LHU
-                </span>
-              )}
-              {vendor.student_faculty && (
-                <span className="rounded-full border border-[#D8E2EE] bg-white px-2.5 py-0.5 text-[11px] font-bold text-[#52607A]">
-                  {vendor.student_faculty}
-                </span>
-              )}
+                Khám phá các quán khác
+              </Link>
             </div>
-
-            <h1 className="font-display text-2xl font-extrabold text-[#16213E] sm:text-3xl">
-              {vendor.name}
-            </h1>
-
-            <p className="max-w-2xl text-sm leading-relaxed text-[#52607A]">
-              {vendor.story ??
-                "Phục vụ cộng đồng sinh viên, giảng viên Đại học Lạc Hồng nhanh gọn, minh bạch giá gốc."}
-            </p>
-
-            <div className="flex flex-wrap gap-2 pt-1 text-xs font-bold">
-              <span className="rounded-full border border-[#D8E2EE] bg-white px-3 py-1 text-[#16213E]">
-                Trạm Ngăn A–F (3.000đ/đợt)
-              </span>
-              {supportsMeetup && (
-                <span className="rounded-full border border-[#BDE3DD] bg-[#EAF6F4] px-3 py-1 text-[#175F58]">
-                  Tự giao sân trường LHU (0đ ship · xác nhận 2 chiều)
-                </span>
-              )}
-            </div>
-          </div>
-
-          <img
-            src={vendor.cover_image_url || "/images/clay/food.jpg"}
-            alt={vendor.name}
-            className="h-28 w-28 shrink-0 rounded-2xl border border-[#D8E2EE] bg-white object-contain p-1 sm:h-32 sm:w-32"
-          />
-        </div>
-      </header>
-
-      <section className="space-y-3">
-        <h2 className="font-display text-lg font-extrabold text-[#16213E]">
-          Thực đơn &amp; Sản phẩm đang mở bán ({products.length})
-        </h2>
-        {products.length === 0 ? (
-          <div className="rounded-3xl border border-dashed border-[#C2D1E3] bg-[#FAF9F5] p-8 text-center">
-            <p className="text-sm font-bold text-[#16213E]">
-              Gian hàng đang chuẩn bị sản phẩm cho đợt mở bán tiếp theo.
-            </p>
-            <Link
-              href="/"
-              className="mt-3 inline-flex rounded-full bg-[#16213E] px-4 py-2 text-xs font-bold text-[#FAF9F5]"
-            >
-              Khám phá các quán khác
-            </Link>
-          </div>
-        ) : (
-          <InteractiveProductGrid products={products} categories={FALLBACK_CATEGORIES} />
-        )}
-      </section>
-    </div>
+          ) : (
+            <InteractiveProductGrid products={products} categories={FALLBACK_CATEGORIES} />
+          )}
+        </section>
+      </div>
+    </StudentShopFlagGate>
   );
 }

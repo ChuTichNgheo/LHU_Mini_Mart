@@ -1,4 +1,4 @@
-"""ORM Models cho phân vùng giao hàng, 9 địa điểm LHU & phòng dự phòng."""
+"""ORM Models cho 9 địa điểm LHU (Campus-First) & phòng giao dự phòng."""
 
 from __future__ import annotations
 
@@ -49,34 +49,21 @@ class PickupLocationType(StrEnum):
     DORM = "DORM"
 
 
-class DeliveryZone(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Bảng delivery_zones — Vùng giao hàng thử nghiệm & mở rộng (ZONE_A, ZONE_B...)."""
-
-    __tablename__ = "delivery_zones"
-
-    code: Mapped[str] = mapped_column(String(32), unique=True, index=True, nullable=False)
-    name: Mapped[str] = mapped_column(String(100), nullable=False)
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-
-
 class Campus(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Bảng campuses — 9 địa điểm LHU (1-6, D, K, T) kèm tọa độ bản đồ MapLibre."""
+    """Bảng campuses — 9 địa điểm LHU (1-6, D, K, T) kèm vị trí ghim WGS84."""
 
     __tablename__ = "campuses"
 
     short_code: Mapped[str] = mapped_column(String(4), unique=True, index=True, nullable=False)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
-    zone_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("delivery_zones.id", ondelete="SET NULL"),
-        nullable=True,
-        index=True,
-    )
     status: Mapped[str] = mapped_column(
         String(20), default=CampusStatus.LOCKED.value, nullable=False
     )
-    map_x: Mapped[float] = mapped_column(Float, nullable=False)
-    map_y: Mapped[float] = mapped_column(Float, nullable=False)
+    map_x: Mapped[float | None] = mapped_column(Float, nullable=True)
+    map_y: Mapped[float | None] = mapped_column(Float, nullable=True)
+    is_pinned: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
 
 
 class PickupLocation(UUIDPrimaryKeyMixin, TimestampMixin, Base):

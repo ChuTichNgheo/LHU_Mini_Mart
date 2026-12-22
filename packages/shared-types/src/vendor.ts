@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { LatitudeSchema, LongitudeSchema } from "./campus.js";
 import {
   CommissionRateSchema,
   IsoDateTimeSchema,
@@ -59,13 +60,14 @@ export const VendorSchema = z.object({
   cover_image_url: z.string().max(500).nullable().optional(),
   story: z.string().max(600).nullable().optional(),
   vendor_type: VendorTypeSchema,
-  zone_id: UuidSchema,
+  campus_ids: z.array(UuidSchema).default([]),
   confirmation_mode: VendorConfirmationModeSchema,
   vendor_status: VendorStatusSchema,
   total_portions_per_slot: z.number().int().min(0).max(5000),
   current_commission_rate: CommissionRateSchema,
-  map_x: z.number().finite(),
-  map_y: z.number().finite(),
+  map_x: LongitudeSchema.nullable(),
+  map_y: LatitudeSchema.nullable(),
+  is_pinned: z.boolean(),
   student_faculty: z.string().max(100).nullable().optional(),
   approval_status: ApprovalStatusSchema.optional(),
   approval_note: z.string().max(300).nullable().optional(),
@@ -182,12 +184,13 @@ export interface VendorAccountProvisionRequest {
   name: string;
   short_name: string;
   vendor_type?: VendorType;
-  zone_id: string;
+  campus_ids?: string[];
   confirmation_mode?: VendorConfirmationMode;
   total_portions_per_slot?: number;
   current_commission_rate?: number;
-  map_x?: number;
-  map_y?: number;
+  map_x?: number | null;
+  map_y?: number | null;
+  is_pinned?: boolean;
 }
 
 export interface VendorAccountProvisionResponse {

@@ -88,8 +88,8 @@ async def test_wave1_seo_slugs_media_upload_and_ops_console(
     await client.post("/api/v1/campuses/seed-default", headers=admin)
     await client.post("/api/v1/catalog/categories/seed-core", headers=admin)
 
-    zones = (await client.get("/api/v1/campuses/zones")).json()["data"]
-    zone_a_id = next(z["id"] for z in zones if z["code"] == "ZONE_A")
+    campuses = (await client.get("/api/v1/campuses")).json()["data"]
+    cs3_id = next(c["id"] for c in campuses if c["short_code"] == "3")
     cats = {
         c["slug"]: c["id"] for c in (await client.get("/api/v1/catalog/categories")).json()["data"]
     }
@@ -114,7 +114,7 @@ async def test_wave1_seo_slugs_media_upload_and_ops_console(
             "short_name": "Cô Ba CS3",
             "story": "Nấu mới mỗi trưa, 0% đội giá cho sinh viên LHU",
             "vendor_type": "PARTNER",
-            "zone_id": zone_a_id,
+            "campus_ids": [cs3_id],
             "map_x": 106.7985,
             "map_y": 10.9571,
         },
@@ -201,8 +201,6 @@ async def test_wave1_vietqr_sse_webhook_replay_expired_release_and_verified_revi
 
     await client.post("/api/v1/campuses/seed-default", headers=admin)
     await client.post("/api/v1/catalog/categories/seed-core", headers=admin)
-    zones = (await client.get("/api/v1/campuses/zones")).json()["data"]
-    zone_a_id = next(z["id"] for z in zones if z["code"] == "ZONE_A")
     campuses = (await client.get("/api/v1/campuses")).json()["data"]
     cs3_id = next(c["id"] for c in campuses if c["short_code"] == "3")
     cats = {
@@ -246,7 +244,7 @@ async def test_wave1_vietqr_sse_webhook_replay_expired_release_and_verified_revi
                 "name": "Kho LHU Mini Mart",
                 "short_name": "Kho LHU",
                 "vendor_type": "LHU_INTERNAL",
-                "zone_id": zone_a_id,
+                "campus_ids": [cs3_id],
                 "current_commission_rate": 0.0,
                 "map_x": 106.798,
                 "map_y": 10.957,
@@ -340,6 +338,14 @@ async def test_wave1_vietqr_sse_webhook_replay_expired_release_and_verified_revi
     )
     assert replay_res.status_code == 200
     assert replay_res.json()["data"]["already_processed"] is True
+
+    # Bật feature flag reviews để kiểm thử Verified Reviews
+    enable_reviews = await client.put(
+        "/api/v1/ops/feature-flags",
+        headers=admin,
+        json={"enable_reviews": True},
+    )
+    assert enable_reviews.status_code == 200
 
     # Chưa hoàn tất đơn -> không được đánh giá
     bad_rev = await client.post(

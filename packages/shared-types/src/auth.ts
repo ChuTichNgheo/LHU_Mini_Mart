@@ -64,12 +64,44 @@ export const PublicUserSummarySchema = z
   .strict();
 export type PublicUserSummary = z.infer<typeof PublicUserSummarySchema>;
 
+export const RegisterRequestSchema = z.object({
+  email: z.string().trim().email("Địa chỉ email không hợp lệ").max(254),
+  password: StrongPasswordSchema,
+  full_name: z.string().trim().min(2, "Họ tên phải có ít nhất 2 ký tự").max(120),
+  phone: VietnamPhoneSchema.optional(),
+  member_code: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9]{5,20}$/, "Mã MSSV/MGV chỉ gồm 5-20 ký tự chữ/số")
+    .optional(),
+  default_campus_id: UuidSchema.optional(),
+});
+export type RegisterRequest = z.infer<typeof RegisterRequestSchema>;
+
 export const PasswordLoginRequestSchema = z.object({
   email: z.string().trim().email().max(254),
   password: z.string().min(1).max(128),
   captcha_token: z.string().trim().min(1).max(2048).optional(),
 });
 export type PasswordLoginRequest = z.infer<typeof PasswordLoginRequestSchema>;
+
+export const AuthPublicConfigSchema = z.object({
+  google_oauth_enabled: z.boolean(),
+  google_client_id: z.string().nullable(),
+  captcha_provider: z.string(),
+  captcha_required_after_failures: z.number().int().positive(),
+  max_failed_login_attempts: z.number().int().positive(),
+  account_lockout_minutes: z.number().int().positive(),
+});
+export type AuthPublicConfig = z.infer<typeof AuthPublicConfigSchema>;
+
+export const CaptchaChallengeSchema = z.object({
+  provider: z.string(),
+  question: z.string(),
+  challenge_token: z.string(),
+  expires_in_seconds: z.number().int().positive(),
+});
+export type CaptchaChallenge = z.infer<typeof CaptchaChallengeSchema>;
 
 export const GoogleOAuthLoginRequestSchema = z.object({
   id_token: z.string().trim().min(20).max(4096),

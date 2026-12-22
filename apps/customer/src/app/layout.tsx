@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Be_Vietnam_Pro, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import { Be_Vietnam_Pro } from "next/font/google";
 import Script from "next/script";
 import type { ReactNode } from "react";
 import { Toaster } from "sonner";
@@ -9,26 +9,13 @@ import { AiChatWidget } from "@/features/ai-assistant/ai-chat-widget";
 import { AuthProvider } from "@/features/auth/auth-context";
 import { CampusPickerProvider } from "@/features/campus-map/campus-picker-context";
 import { CartProvider } from "@/features/cart/cart-context";
+import { FeatureFlagsProvider } from "@/features/config/feature-flags-context";
 import "./globals.css";
 
 const beVietnamPro = Be_Vietnam_Pro({
   subsets: ["latin", "vietnamese"],
   weight: ["400", "500", "600", "700"],
   variable: "--font-be-vietnam",
-  display: "swap",
-});
-
-const plusJakartaSans = Plus_Jakarta_Sans({
-  subsets: ["latin", "vietnamese"],
-  weight: ["600", "700", "800"],
-  variable: "--font-jakarta",
-  display: "swap",
-});
-
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ["latin", "vietnamese"],
-  weight: ["500", "700"],
-  variable: "--font-jetbrains",
   display: "swap",
 });
 
@@ -57,7 +44,7 @@ const SPECULATION_RULES = JSON.stringify({
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: {
-    default: "LHU Mini Mart — Đồ ăn, Nước uống & Đồ dùng Học tập ĐH Lạc Hồng",
+    default: "LHU Mini Mart — Siêu thị & Đồ ăn Sinh viên ĐH Lạc Hồng",
     template: "%s | LHU Mini Mart",
   },
   description:
@@ -79,13 +66,13 @@ export const metadata: Metadata = {
     locale: "vi_VN",
     url: siteUrl,
     siteName: "LHU Mini Mart",
-    title: "LHU Mini Mart — Cửa hàng Nội bộ ĐH Lạc Hồng",
+    title: "LHU Mini Mart — Siêu thị & Đồ ăn Sinh viên ĐH Lạc Hồng",
     description:
-      "Đặt hàng đa ngành trong 4 chạm, nhận tại trạm ngăn A–F quanh LHU với giá gốc tại quán.",
+      "Đặt hàng đa ngành nhanh gọn, nhận tại trạm ngăn A–F quanh LHU với giá gốc tại quán.",
   },
   twitter: {
     card: "summary_large_image",
-    title: "LHU Mini Mart — Đồ ăn, Nước uống & Đồ dùng Học tập ĐH Lạc Hồng",
+    title: "LHU Mini Mart — Siêu thị & Đồ ăn Sinh viên ĐH Lạc Hồng",
     description:
       "Đặt đồ ăn giá gốc tại quán 0% đội giá, giao theo đợt tới 9 cơ sở Đại học Lạc Hồng.",
   },
@@ -93,40 +80,39 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#16213e",
+  themeColor: "#0A4396",
   width: "device-width",
   initialScale: 1,
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html
-      lang="vi"
-      className={`${beVietnamPro.variable} ${plusJakartaSans.variable} ${jetbrainsMono.variable}`}
-    >
+    <html lang="vi" className={beVietnamPro.variable}>
       <body>
         <ApiClientProvider>
-          <AuthProvider>
-            <CartProvider>
-              <CampusPickerProvider>
-                <AppShell>{children}</AppShell>
-                <AiChatWidget />
-              </CampusPickerProvider>
-              <Toaster
-                position="top-center"
-                toastOptions={{
-                  style: {
-                    background: "#16213E",
-                    color: "#FAF9F5",
-                    border: "1px solid #2A3B63",
-                    borderRadius: "9999px",
-                    fontSize: "13px",
-                    fontWeight: 600,
-                  },
-                }}
-              />
-            </CartProvider>
-          </AuthProvider>
+          <FeatureFlagsProvider>
+            <AuthProvider>
+              <CartProvider>
+                <CampusPickerProvider>
+                  <AppShell>{children}</AppShell>
+                  <AiChatWidget />
+                </CampusPickerProvider>
+                <Toaster
+                  position="top-center"
+                  toastOptions={{
+                    style: {
+                      background: "#0A4396",
+                      color: "#FFFFFF",
+                      border: "1px solid #08357A",
+                      borderRadius: "9999px",
+                      fontSize: "13px",
+                      fontWeight: 600,
+                    },
+                  }}
+                />
+              </CartProvider>
+            </AuthProvider>
+          </FeatureFlagsProvider>
         </ApiClientProvider>
 
         <script

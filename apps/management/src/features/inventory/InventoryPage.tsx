@@ -54,19 +54,22 @@ export function InventoryPage() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="flex items-center gap-2 text-lg font-black text-[#1C1E21] sm:text-xl">
-          <Boxes className="h-5 w-5 text-[#FF5A1F]" />
+      <div className="rounded-xl border border-[#E2E8F0] bg-white p-5">
+        <h1 className="flex items-center gap-2 text-lg font-bold text-[#111827]">
+          <Boxes className="h-5 w-5 text-[#0A4396]" />
           Kho Bán lẻ SKU &amp; Suất Quán
         </h1>
-        <p className="text-sm text-slate-600">
-          Tách biệt hoàn toàn Kho LHU bán xuyên suốt theo SKU vs Suất Quán đối tác theo từng đợt.
+        <p className="mt-0.5 text-xs text-[#64748B] sm:text-sm">
+          Tách biệt hoàn toàn Kho LHU bán xuyên suốt theo SKU và Suất Quán đối tác theo từng đợt.
         </p>
       </div>
 
       {toast && (
-        <div role="status" className="flex items-center gap-2 rounded-xl bg-[#1C1E21] px-4 py-2.5 text-sm font-bold text-white">
-          <CheckCircle2 className="h-4 w-4 shrink-0 text-[#FF5A1F]" />
+        <div
+          role="status"
+          className="flex items-center gap-2 rounded-xl bg-[#0A4396] px-4 py-2.5 text-sm font-semibold text-white"
+        >
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
           <span>{toast}</span>
         </div>
       )}
@@ -75,10 +78,10 @@ export function InventoryPage() {
         <button
           type="button"
           onClick={() => setTab("RETAIL")}
-          className={`touch-ops inline-flex h-11 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-extrabold sm:px-4 sm:text-sm ${
+          className={`touch-ops inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border px-4 text-xs font-semibold transition sm:text-sm ${
             tab === "RETAIL"
-              ? "border-[#FF5A1F] bg-[#FF5A1F] text-white"
-              : "border-[#E5E7EB] bg-white text-[#4B5563]"
+              ? "border-[#0A4396] bg-[#0A4396] text-white"
+              : "border-[#E2E8F0] bg-white text-[#64748B] hover:border-[#0A4396] hover:text-[#111827]"
           }`}
         >
           <Boxes className="h-4 w-4 shrink-0" /> Kho LHU (SKU)
@@ -86,10 +89,10 @@ export function InventoryPage() {
         <button
           type="button"
           onClick={() => setTab("SLOT_CAPS")}
-          className={`touch-ops inline-flex h-11 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-extrabold sm:px-4 sm:text-sm ${
+          className={`touch-ops inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border px-4 text-xs font-semibold transition sm:text-sm ${
             tab === "SLOT_CAPS"
-              ? "border-[#FF5A1F] bg-[#FF5A1F] text-white"
-              : "border-[#E5E7EB] bg-white text-[#4B5563]"
+              ? "border-[#0A4396] bg-[#0A4396] text-white"
+              : "border-[#E2E8F0] bg-white text-[#64748B] hover:border-[#0A4396] hover:text-[#111827]"
           }`}
         >
           <UtensilsCrossed className="h-4 w-4 shrink-0" /> Suất Quán
@@ -97,54 +100,65 @@ export function InventoryPage() {
       </div>
 
       {tab === "RETAIL" ? (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
           {skus.map((sku) => {
             const available = sku.stock_qty - sku.held_qty;
             const lowStock = available <= 10;
             return (
-              <div key={sku.product_id} className="rounded-2xl border border-slate-200 bg-white p-4">
+              <div
+                key={sku.product_id}
+                className="rounded-xl border border-[#E2E8F0] bg-white p-4"
+              >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-extrabold text-slate-700">
+                  <span className="rounded-md bg-[#F1F5F9] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#334155]">
                     {sku.sku}
                   </span>
                   <span
-                    className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold ${
-                      lowStock ? "bg-amber-100 text-amber-950" : "bg-emerald-100 text-emerald-900"
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                      lowStock
+                        ? "bg-[#FEF3C7] text-[#B45309]"
+                        : "bg-[#DCFCE7] text-[#16A34A]"
                     }`}
                   >
                     {sku.category_label}
                   </span>
                 </div>
-                <h2 className="mt-2 text-sm font-black text-slate-950">{sku.product_name}</h2>
-                <div className="tabular-nums mt-1 text-xs font-bold text-[#D9410B]">
+                <h2 className="mt-2 text-sm font-bold text-[#111827]">{sku.product_name}</h2>
+                <div className="mt-1 font-mono text-xs font-semibold text-[#0A4396] tabular-nums">
                   Giá bán: {formatVnd(sku.unit_price)} · HSD: {sku.expiry_date ?? "Không áp dụng"}
                 </div>
-                <div className="mt-3 grid grid-cols-3 gap-1 rounded-xl bg-slate-50 p-2 text-center text-xs">
+                <div className="mt-3 grid grid-cols-3 gap-1 rounded-xl bg-[#F8FAFC] p-2.5 text-center text-xs">
                   <div>
-                    <div className="text-slate-500">Tồn kho</div>
-                    <div className="tabular-nums font-black text-slate-950">{sku.stock_qty}</div>
+                    <div className="text-[#64748B]">Tồn kho</div>
+                    <div className="font-mono font-bold text-[#111827] tabular-nums">
+                      {sku.stock_qty}
+                    </div>
                   </div>
                   <div>
-                    <div className="text-slate-500">Đang giữ</div>
-                    <div className="tabular-nums font-black text-amber-800">{sku.held_qty}</div>
+                    <div className="text-[#64748B]">Đang giữ</div>
+                    <div className="font-mono font-bold text-[#D97706] tabular-nums">
+                      {sku.held_qty}
+                    </div>
                   </div>
                   <div>
-                    <div className="text-slate-500">Khả dụng</div>
-                    <div className="tabular-nums font-black text-emerald-800">{available}</div>
+                    <div className="text-[#64748B]">Khả dụng</div>
+                    <div className="font-mono font-bold text-[#16A34A] tabular-nums">
+                      {available}
+                    </div>
                   </div>
                 </div>
                 <div className="mt-3 flex gap-2">
                   <button
                     type="button"
                     onClick={() => adjustSkuStock(sku.product_id, -5)}
-                    className="touch-ops inline-flex flex-1 items-center justify-center gap-1 rounded-xl border border-slate-300 bg-white text-xs font-black text-slate-800 hover:bg-slate-100"
+                    className="touch-ops inline-flex flex-1 items-center justify-center gap-1 rounded-xl border border-[#E2E8F0] bg-white text-xs font-semibold text-[#111827] hover:border-[#0A4396] hover:text-[#0A4396]"
                   >
                     <Minus className="h-3.5 w-3.5" /> 5
                   </button>
                   <button
                     type="button"
                     onClick={() => adjustSkuStock(sku.product_id, 10)}
-                    className="touch-ops inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-[#1C1E21] text-xs font-extrabold text-white hover:bg-[#FF5A1F]"
+                    className="touch-ops inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-[#0A4396] text-xs font-semibold text-white hover:bg-[#08357A]"
                   >
                     <Plus className="h-3.5 w-3.5" /> Nhập +10
                   </button>
@@ -154,43 +168,51 @@ export function InventoryPage() {
           })}
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
           {caps.map((cap) => {
             const remaining = cap.max_portions - cap.sold_portions - cap.held_portions;
             return (
-              <div key={cap.id} className="rounded-2xl border border-slate-200 bg-white p-4">
-                <div className="text-xs font-extrabold text-[#D9410B]">{cap.vendor_name}</div>
-                <h2 className="text-base font-black text-slate-950">{cap.product_name}</h2>
-                <div className="mt-3 grid grid-cols-4 gap-1 rounded-xl bg-slate-50 p-2 text-center text-xs">
+              <div key={cap.id} className="rounded-xl border border-[#E2E8F0] bg-white p-4">
+                <div className="text-xs font-semibold text-[#0A4396]">{cap.vendor_name}</div>
+                <h2 className="mt-0.5 text-base font-bold text-[#111827]">{cap.product_name}</h2>
+                <div className="mt-3 grid grid-cols-4 gap-1 rounded-xl bg-[#F8FAFC] p-2.5 text-center text-xs">
                   <div>
-                    <div className="text-slate-500">Giới hạn</div>
-                    <div className="tabular-nums font-black text-slate-950">{cap.max_portions}</div>
+                    <div className="text-[#64748B]">Giới hạn</div>
+                    <div className="font-mono font-bold text-[#111827] tabular-nums">
+                      {cap.max_portions}
+                    </div>
                   </div>
                   <div>
-                    <div className="text-slate-500">Đã bán</div>
-                    <div className="tabular-nums font-black text-[#D9410B]">{cap.sold_portions}</div>
+                    <div className="text-[#64748B]">Đã bán</div>
+                    <div className="font-mono font-bold text-[#0A4396] tabular-nums">
+                      {cap.sold_portions}
+                    </div>
                   </div>
                   <div>
-                    <div className="text-slate-500">Giữ chỗ</div>
-                    <div className="tabular-nums font-black text-amber-800">{cap.held_portions}</div>
+                    <div className="text-[#64748B]">Giữ chỗ</div>
+                    <div className="font-mono font-bold text-[#D97706] tabular-nums">
+                      {cap.held_portions}
+                    </div>
                   </div>
                   <div>
-                    <div className="text-slate-500">Còn lại</div>
-                    <div className="tabular-nums font-black text-emerald-800">{remaining}</div>
+                    <div className="text-[#64748B]">Còn lại</div>
+                    <div className="font-mono font-bold text-[#16A34A] tabular-nums">
+                      {remaining}
+                    </div>
                   </div>
                 </div>
                 <div className="mt-3 flex gap-2">
                   <button
                     type="button"
                     onClick={() => handleAdjustCap(cap.id, -5)}
-                    className="touch-ops flex-1 rounded-xl border border-slate-300 bg-white text-xs font-black text-slate-800 hover:bg-slate-100"
+                    className="touch-ops flex-1 rounded-xl border border-[#E2E8F0] bg-white text-xs font-semibold text-[#111827] hover:border-[#0A4396] hover:text-[#0A4396]"
                   >
                     Giảm −5 suất
                   </button>
                   <button
                     type="button"
                     onClick={() => handleAdjustCap(cap.id, 10)}
-                    className="touch-ops flex-1 rounded-xl bg-emerald-700 text-xs font-black text-white hover:bg-emerald-800"
+                    className="touch-ops flex-1 rounded-xl bg-[#16A34A] text-xs font-semibold text-white hover:bg-[#15803D]"
                   >
                     Mở thêm +10 suất (Không reset đã bán)
                   </button>

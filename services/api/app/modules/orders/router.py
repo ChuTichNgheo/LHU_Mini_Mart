@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.errors import ApiResponse
+from app.core.feature_flags import require_feature_flag
 from app.core.rbac import CurrentUser, UserRole, get_current_user, require_roles
 from app.modules.orders import service
 from app.modules.orders.schemas import (
@@ -21,6 +22,8 @@ from app.modules.orders.schemas import (
 )
 
 router = APIRouter(prefix="/api/v1/orders", tags=["Orders"])
+
+_require_student_shop = require_feature_flag("enable_student_shop")
 
 
 @router.post(
@@ -101,6 +104,7 @@ async def ready_vendor_order(
 @router.post(
     "/vendor-orders/{vendor_order_id}/meetup-handover",
     response_model=ApiResponse[VendorOrderOut],
+    dependencies=[Depends(_require_student_shop)],
 )
 async def meetup_handover(
     request: Request,
@@ -115,6 +119,7 @@ async def meetup_handover(
 @router.post(
     "/vendor-orders/{vendor_order_id}/meetup-confirm",
     response_model=ApiResponse[VendorOrderOut],
+    dependencies=[Depends(_require_student_shop)],
 )
 async def meetup_confirm(
     request: Request,

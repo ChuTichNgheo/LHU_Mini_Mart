@@ -35,6 +35,7 @@ from app.modules.auth.schemas import (
     UserProfileOut,
     VerifyMemberRequest,
 )
+from app.modules.campuses.models import Campus
 
 MAX_FAILED_LOGIN_ATTEMPTS = 5
 ACCOUNT_LOCKOUT_MINUTES = 15
@@ -128,6 +129,14 @@ async def register_user(db: AsyncSession, payload: RegisterRequest) -> AuthToken
             code="EMAIL_ALREADY_EXISTS",
         )
 
+    if payload.default_campus_id is not None:
+        campus = await db.get(Campus, payload.default_campus_id)
+        if campus is None:
+            raise BadRequestError(
+                message="Cơ sở mặc định không tồn tại",
+                code="INVALID_CAMPUS",
+            )
+
     # Tự đăng ký luôn gán vai trò CUSTOMER (chống leo thang đặc quyền)
     initial_verified = (
         LhuVerifiedStatus.PENDING.value
@@ -140,6 +149,7 @@ async def register_user(db: AsyncSession, payload: RegisterRequest) -> AuthToken
         full_name=payload.full_name,
         member_code=payload.member_code,
         phone=payload.phone,
+        default_campus_id=payload.default_campus_id,
         role=UserRole.CUSTOMER.value,
         lhu_verified_status=initial_verified,
     )
@@ -188,10 +198,21 @@ async def login_with_password(
     now = datetime.now(UTC)
     if user.locked_until is not None and _as_utc(user.locked_until) > now:
         remaining = max(1, int((_as_utc(user.locked_until) - now).total_seconds()))
+        remaining_mins = max(1, (remaining + 59) // 60)
         raise TooManyRequestsError(
             retry_after_seconds=remaining,
-            message="Tài khoản tạm khóa do đăng nhập sai nhiều lần, vui lòng thử lại sau",
+            message=(
+                f"Tài khoản đang bị tạm khóa do nhập sai "
+                f"{MAX_FAILED_LOGIN_ATTEMPTS} lần liên tiếp. "
+                f"Vui lòng thử lại sau {remaining_mins} phút ({remaining} giây)."
+            ),
             code="ACCOUNT_LOCKED",
+            details={
+                "remaining_seconds": remaining,
+                "remaining_minutes": remaining_mins,
+                "failed_attempts": user.failed_login_attempts,
+                "max_attempts": MAX_FAILED_LOGIN_ATTEMPTS,
+            },
         )
 
     # Bắt buộc xác minh Captcha sau khi đăng nhập sai >= ngưỡng cấu hình (TC 8)
@@ -215,10 +236,43 @@ async def login_with_password(
                 target_id=user.id,
                 payload_json={"failed_attempts": user.failed_login_attempts},
             )
+            await db.commit()
+            raise UnauthorizedError(
+                message=(
+                    f"Sai mật khẩu {user.failed_login_attempts}/{MAX_FAILED_LOGIN_ATTEMPTS} "
+                    f"lần liên tiếp. Tài khoản đã bị tạm khóa trong {ACCOUNT_LOCKOUT_MINUTES} phút."
+                ),
+                code="INVALID_CREDENTIALS",
+                details={
+                    "failed_attempts": user.failed_login_attempts,
+                    "max_attempts": MAX_FAILED_LOGIN_ATTEMPTS,
+                    "remaining_attempts": 0,
+                    "locked": True,
+                    "locked_minutes": ACCOUNT_LOCKOUT_MINUTES,
+                    "captcha_required": False,
+                },
+            )
+
         await db.commit()
+        remaining_attempts = MAX_FAILED_LOGIN_ATTEMPTS - user.failed_login_attempts
+        captcha_required = (
+            user.failed_login_attempts >= cfg.CAPTCHA_REQUIRED_AFTER_FAILURES
+            and cfg.effective_captcha_provider != "disabled"
+        )
         raise UnauthorizedError(
-            message="Email hoặc mật khẩu không chính xác",
+            message=(
+                f"Email hoặc mật khẩu không chính xác "
+                f"(sai {user.failed_login_attempts}/{MAX_FAILED_LOGIN_ATTEMPTS} lần, "
+                f"còn {remaining_attempts} lần thử)."
+            ),
             code="INVALID_CREDENTIALS",
+            details={
+                "failed_attempts": user.failed_login_attempts,
+                "max_attempts": MAX_FAILED_LOGIN_ATTEMPTS,
+                "remaining_attempts": remaining_attempts,
+                "locked": False,
+                "captcha_required": captcha_required,
+            },
         )
 
     # Đăng nhập thành công -> reset bộ đếm sai

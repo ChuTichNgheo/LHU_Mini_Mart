@@ -261,7 +261,7 @@ export function AiMenuCaptureModal({ vendorId, onClose, onPublished }: AiMenuCap
 
         <div className="flex-1 space-y-4 overflow-y-auto p-4">
           {/* Nút chụp / chọn ảnh thật nén WebP (Pillow) */}
-          <label className="touch-vendor flex cursor-pointer items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[#D85A2A] bg-[#FFF1EB] px-4 py-3.5 text-sm font-extrabold text-[#B84217] transition hover:bg-[#D85A2A] hover:text-white">
+          <label className="touch-vendor flex cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-[#0A4396] bg-[#EBF3FF] px-4 py-3.5 text-sm font-bold text-[#0A4396] transition hover:bg-[#0A4396] hover:text-white">
             <Upload className="h-5 w-5 shrink-0" aria-hidden="true" />
             <span>
               {uploadingWebp

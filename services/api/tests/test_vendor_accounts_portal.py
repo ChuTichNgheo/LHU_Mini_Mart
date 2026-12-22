@@ -63,14 +63,10 @@ async def test_admin_provision_lock_unlock_reset_and_vendor_kds_feed(
 ) -> None:
     admin_hdrs = _admin_headers(vendor_acct_settings)
 
-    # 1. Tạo vùng giao hàng trước
-    zone_res = await client.post(
-        "/api/v1/campuses/zones",
-        headers=admin_hdrs,
-        json={"code": "ZONE_A", "name": "Vùng A — Cơ sở 3 & KTX"},
-    )
-    assert zone_res.status_code == 201
-    zone_id = zone_res.json()["data"]["id"]
+    # 1. Seed 9 cơ sở LHU trước
+    await client.post("/api/v1/campuses/seed-default", headers=admin_hdrs)
+    campuses = (await client.get("/api/v1/campuses")).json()["data"]
+    cs3_id = next(c["id"] for c in campuses if c["short_code"] == "3")
 
     # 2. Admin cấp quán + tài khoản đăng nhập 1 bước (tự sinh mật khẩu mạnh)
     prov_res = await client.post(
@@ -83,7 +79,7 @@ async def test_admin_provision_lock_unlock_reset_and_vendor_kds_feed(
             "name": "Cơm Tấm Cô A — Hẻm Cơ sở 3",
             "short_name": "Cơm Cô A",
             "vendor_type": "PARTNER",
-            "zone_id": zone_id,
+            "campus_ids": [cs3_id],
             "total_portions_per_slot": 60,
             "current_commission_rate": 0.05,
         },
@@ -105,7 +101,7 @@ async def test_admin_provision_lock_unlock_reset_and_vendor_kds_feed(
             "owner_email": "COMTAMCOA@lhu-partner.vn",
             "name": "Quán Trùng Email",
             "short_name": "Trùng",
-            "zone_id": zone_id,
+            "campus_ids": [cs3_id],
         },
     )
     assert dup_res.status_code == 409

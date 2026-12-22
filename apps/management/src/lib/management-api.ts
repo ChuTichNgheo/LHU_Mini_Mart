@@ -12,13 +12,16 @@ import type {
   BlogCategorySlug,
   BlogPostDetail,
   Campus,
+  CampusBulkStatusUpdate,
+  CampusPreset,
   CampusStatus,
   CompartmentCode,
   DeliveryFeeRules,
   DeliverySlot,
   DeliveryTask,
-  DeliveryZone,
   InventoryItem,
+  MapBoundsConfig,
+  MapPinUpdate,
   Order,
   OrderItem,
   PickupStation,
@@ -26,8 +29,10 @@ import type {
   Product,
   ProductReview,
   Promotion,
+  RecordShipperCheckpointRequest,
   ReviewStatus,
   Shipper,
+  ShipperCheckpoint,
   SlotItemCap,
   SettlementBatch,
   Vendor,
@@ -176,10 +181,6 @@ export class ManagementApiClient {
   }
 
   // --- Campuses, Map & Allocation (T12) ---
-  listZones(): Promise<DeliveryZone[]> {
-    return this.core.listZones();
-  }
-
   listCampuses(): Promise<Campus[]> {
     return this.core.listCampuses();
   }
@@ -191,8 +192,24 @@ export class ManagementApiClient {
     });
   }
 
+  bulkUpdateCampusStatus(payload: CampusBulkStatusUpdate): Promise<Campus[]> {
+    return this.core.bulkUpdateCampusStatus(payload);
+  }
+
+  pinCampus(campusId: string, payload: MapPinUpdate): Promise<Campus> {
+    return this.core.pinCampus(campusId, payload);
+  }
+
   listVendors(): Promise<Vendor[]> {
     return this.core.listVendors();
+  }
+
+  updateVendorCampuses(vendorId: string, campusIds: string[]): Promise<Vendor> {
+    return this.core.updateVendorCampuses(vendorId, { campus_ids: campusIds });
+  }
+
+  pinVendor(vendorId: string, payload: MapPinUpdate): Promise<Vendor> {
+    return this.core.pinVendor(vendorId, payload);
   }
 
   updateVendorStatus(vendorId: string, vendorStatus: VendorStatus): Promise<Vendor> {
@@ -206,12 +223,36 @@ export class ManagementApiClient {
     return this.core.listStations();
   }
 
+  pinStation(stationId: string, payload: MapPinUpdate): Promise<PickupStation> {
+    return this.core.pinStation(stationId, payload);
+  }
+
+  getMapBounds(): Promise<MapBoundsConfig> {
+    return this.core.getMapBounds();
+  }
+
+  updateMapBounds(payload: MapBoundsConfig): Promise<MapBoundsConfig> {
+    return this.core.updateMapBounds(payload);
+  }
+
+  listCampusPresets(): Promise<CampusPreset[]> {
+    return this.core.listCampusPresets();
+  }
+
+  updateCampusPresets(presets: CampusPreset[]): Promise<CampusPreset[]> {
+    return this.core.updateCampusPresets(presets);
+  }
+
   listSlots(): Promise<DeliverySlot[]> {
     return this.core.listSlots();
   }
 
   listShippers(): Promise<Shipper[]> {
     return this.request<Shipper[]>("/api/v1/allocation/shippers", { method: "GET" });
+  }
+
+  updateShipperCampuses(shipperId: string, campusIds: string[]): Promise<Shipper> {
+    return this.core.updateShipperCampuses(shipperId, { campus_ids: campusIds });
   }
 
   listSnapshots(): Promise<AllocationSnapshot[]> {
@@ -223,7 +264,7 @@ export class ManagementApiClient {
     service_date: string;
     fee_rules: DeliveryFeeRules;
   }): Promise<AllocationSnapshot> {
-    return this.request<AllocationSnapshot>("/api/v1/allocation/snapshots", {
+    return this.request<AllocationSnapshot>("/api/v1/allocation/snapshots/lock", {
       method: "POST",
       body: JSON.stringify(payload),
     });
@@ -261,6 +302,14 @@ export class ManagementApiClient {
       method: "POST",
       body: JSON.stringify({ verified_label_ok: verifiedLabelOk }),
     });
+  }
+
+  listShipperCheckpoints(): Promise<ShipperCheckpoint[]> {
+    return this.core.listShipperCheckpoints();
+  }
+
+  recordShipperCheckpoint(payload: RecordShipperCheckpointRequest): Promise<ShipperCheckpoint> {
+    return this.core.recordShipperCheckpoint(payload);
   }
 
   updateRetailInventory(

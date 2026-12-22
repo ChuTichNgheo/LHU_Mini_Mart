@@ -61,40 +61,43 @@ export function PromotionsPage() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="flex items-center gap-2 text-lg font-black text-[#1C1E21] sm:text-xl">
-          <Tag className="h-5 w-5 text-[#FF5A1F]" />
-          Mã Giảm giá Sinh viên LHU
+      <div className="rounded-xl border border-[#E2E8F0] bg-white p-5">
+        <h1 className="flex items-center gap-2 text-lg font-bold text-[#111827]">
+          <Tag className="h-5 w-5 text-[#0A4396]" />
+          Khuyến mãi &amp; Mã giảm giá LHU
         </h1>
-        <p className="text-sm text-slate-600">
+        <p className="mt-0.5 text-xs text-[#64748B] sm:text-sm">
           Thiết lập ưu đãi nội bộ (chỉ áp dụng thành viên LHU xác minh, có giới hạn lượt dùng).
         </p>
       </div>
 
       {toast && (
-        <div role="status" className="flex items-center gap-2 rounded-xl bg-[#1C1E21] px-4 py-2.5 text-sm font-bold text-white">
-          <CheckCircle2 className="h-4 w-4 shrink-0 text-[#FF5A1F]" />
+        <div
+          role="status"
+          className="flex items-center gap-2 rounded-xl bg-[#0A4396] px-4 py-2.5 text-sm font-semibold text-white"
+        >
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
           <span>{toast}</span>
         </div>
       )}
 
       <form
         onSubmit={handleCreate}
-        className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-5"
+        className="grid grid-cols-1 gap-3 rounded-xl border border-[#E2E8F0] bg-white p-4 sm:grid-cols-5"
       >
         <input
           type="text"
           value={newCode}
           onChange={(e) => setNewCode(e.target.value.toUpperCase())}
           placeholder="Mã (VD: LHU10K)"
-          className="h-11 rounded-xl border border-[#E5E7EB] bg-[#F8F9FA] px-3 text-sm font-extrabold uppercase focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
+          className="h-11 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 font-mono text-sm font-bold uppercase text-[#111827] focus:border-[#0A4396] focus:bg-white focus:outline-none"
         />
         <input
           type="text"
           value={newTitle}
           onChange={(e) => setNewTitle(e.target.value)}
           placeholder="Tên chương trình khuyến mãi"
-          className="h-11 rounded-xl border border-[#E5E7EB] bg-[#F8F9FA] px-3 text-sm font-semibold focus:border-[#FF5A1F] focus:bg-white focus:outline-none sm:col-span-2"
+          className="h-11 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-sm text-[#111827] focus:border-[#0A4396] focus:bg-white focus:outline-none sm:col-span-2"
         />
         <input
           type="number"
@@ -103,30 +106,30 @@ export function PromotionsPage() {
           value={discountValue}
           onChange={(e) => setDiscountValue(Number(e.target.value))}
           placeholder="Giảm (VNĐ)"
-          className="tabular-nums h-11 rounded-xl border border-[#E5E7EB] bg-[#F8F9FA] px-3 text-sm font-bold focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
+          className="h-11 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 font-mono text-sm font-bold text-[#111827] tabular-nums focus:border-[#0A4396] focus:bg-white focus:outline-none"
         />
         <button
           type="submit"
-          className="touch-ops inline-flex h-11 items-center justify-center gap-1 rounded-xl bg-[#FF5A1F] px-4 text-sm font-extrabold text-white transition hover:bg-[#E04810]"
+          className="touch-ops inline-flex h-11 items-center justify-center gap-1 rounded-xl bg-[#0A4396] px-4 text-sm font-semibold text-white transition hover:bg-[#08357A]"
         >
           <Plus className="h-4 w-4" /> Tạo mã
         </button>
-        {error && <div className="text-xs font-bold text-red-700 sm:col-span-5">{error}</div>}
+        {error && <div className="text-xs font-semibold text-[#DC2626] sm:col-span-5">{error}</div>}
         <input type="hidden" value={minOrder} onChange={(e) => setMinOrder(Number(e.target.value))} />
       </form>
 
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
         {promotions.map((p) => (
-          <div key={p.id} className="rounded-2xl border border-slate-200 bg-white p-4">
+          <div key={p.id} className="rounded-xl border border-[#E2E8F0] bg-white p-4">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <span className="rounded-lg bg-amber-100 px-2.5 py-1 text-sm font-black text-amber-950">
+                <span className="rounded-lg bg-[#EBF3FF] px-2.5 py-1 font-mono text-sm font-bold text-[#0A4396]">
                   {p.code}
                 </span>
-                <div className="mt-1.5 text-sm font-extrabold text-slate-950">{p.title}</div>
-                <div className="mt-0.5 text-xs text-slate-600">
+                <div className="mt-2 text-sm font-bold text-[#111827]">{p.title}</div>
+                <div className="mt-1 text-xs text-[#64748B]">
                   Giảm:{" "}
-                  <strong>
+                  <strong className="font-mono text-[#111827]">
                     {p.discount_type === "PERCENTAGE"
                       ? `${p.discount_value}%`
                       : formatVnd(p.discount_value)}
@@ -139,10 +142,10 @@ export function PromotionsPage() {
               <button
                 type="button"
                 onClick={() => handleToggle(p.id)}
-                className={`inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-black ${
+                className={`inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-semibold ${
                   p.is_active
-                    ? "border-emerald-700 bg-emerald-50 text-emerald-900"
-                    : "border-slate-300 bg-slate-100 text-slate-600"
+                    ? "border-[#BBF7D0] bg-[#DCFCE7] text-[#16A34A]"
+                    : "border-[#E2E8F0] bg-[#F8FAFC] text-[#64748B]"
                 }`}
               >
                 {p.is_active ? <ToggleRight className="h-4 w-4" /> : <ToggleLeft className="h-4 w-4" />}

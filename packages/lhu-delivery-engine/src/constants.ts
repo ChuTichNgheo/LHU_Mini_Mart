@@ -9,26 +9,24 @@ import type {
 export interface LhuCampusPreset {
   readonly short_code: CampusShortCode;
   readonly name: string;
-  readonly zone_code: "ZONE_A" | "ZONE_B" | null;
   readonly default_status: CampusStatus;
 }
 
 /**
- * 9 địa điểm chuẩn hóa của Đại học Lạc Hồng (1-6, D, K, T):
- * - Vùng A (Shipper 01): Cơ sở 3, KTX (K), Cơ sở Dược (D) — ACTIVE
- * - Vùng B (Shipper 02): Cơ sở 1, Cơ sở 2 — ACTIVE
- * - Tạm khóa giai đoạn MVP: Cơ sở 4, 5, 6, TT GDTC (T) — LOCKED
+ * 9 địa điểm chuẩn hóa của Đại học Lạc Hồng (1-6, D, K, T) theo kiến trúc Campus-First:
+ * - Mặc định mở phục vụ: Cơ sở 1, 2, 3, Dược (D), KTX (K) — ACTIVE
+ * - Mặc định khóa / sắp mở: Cơ sở 4, 5, 6, TT GDTC (T) — LOCKED
  */
 export const DEFAULT_LHU_CAMPUS_PRESETS: readonly LhuCampusPreset[] = [
-  { short_code: "1", name: "Cơ sở 1 — ĐH Lạc Hồng", zone_code: "ZONE_B", default_status: "ACTIVE" },
-  { short_code: "2", name: "Cơ sở 2 — ĐH Lạc Hồng", zone_code: "ZONE_B", default_status: "ACTIVE" },
-  { short_code: "3", name: "Cơ sở 3 — ĐH Lạc Hồng", zone_code: "ZONE_A", default_status: "ACTIVE" },
-  { short_code: "4", name: "Cơ sở 4 — ĐH Lạc Hồng", zone_code: null, default_status: "LOCKED" },
-  { short_code: "5", name: "Cơ sở 5 — ĐH Lạc Hồng", zone_code: null, default_status: "LOCKED" },
-  { short_code: "6", name: "Cơ sở 6 — ĐH Lạc Hồng", zone_code: null, default_status: "LOCKED" },
-  { short_code: "D", name: "Cơ sở Dược — ĐH Lạc Hồng", zone_code: "ZONE_A", default_status: "ACTIVE" },
-  { short_code: "K", name: "Ký túc xá (KTX) — ĐH Lạc Hồng", zone_code: "ZONE_A", default_status: "ACTIVE" },
-  { short_code: "T", name: "Trung tâm GDTC — ĐH Lạc Hồng", zone_code: null, default_status: "LOCKED" },
+  { short_code: "1", name: "Cơ sở 1 — ĐH Lạc Hồng", default_status: "ACTIVE" },
+  { short_code: "2", name: "Cơ sở 2 — ĐH Lạc Hồng", default_status: "ACTIVE" },
+  { short_code: "3", name: "Cơ sở 3 — ĐH Lạc Hồng", default_status: "ACTIVE" },
+  { short_code: "4", name: "Cơ sở 4 — ĐH Lạc Hồng", default_status: "LOCKED" },
+  { short_code: "5", name: "Cơ sở 5 — ĐH Lạc Hồng", default_status: "LOCKED" },
+  { short_code: "6", name: "Cơ sở 6 — ĐH Lạc Hồng", default_status: "LOCKED" },
+  { short_code: "D", name: "Cơ sở Dược — ĐH Lạc Hồng", default_status: "ACTIVE" },
+  { short_code: "K", name: "Ký túc xá (KTX) — ĐH Lạc Hồng", default_status: "ACTIVE" },
+  { short_code: "T", name: "Trung tâm GDTC — ĐH Lạc Hồng", default_status: "LOCKED" },
 ] as const;
 
 export const DEFAULT_LHU_CAMPUS_MAP: ReadonlyMap<CampusShortCode, LhuCampusPreset> = new Map(
@@ -65,7 +63,7 @@ export const DEFAULT_CAPACITY_UNITS = Object.freeze({
   DRINK_SNACK_STATIONERY: 1,
 });
 
-/** Ngưỡng lọc theo túi tiền sinh viên cho Plugin C (LHU Smart Combo). */
+/** Ngưỡng lọc theo túi tiền sinh viên cho LHU Smart Combo. */
 export const BUDGET_TIER_LIMITS_VND: Readonly<
   Record<BudgetFilterTier, { readonly min: number; readonly max: number }>
 > = Object.freeze({

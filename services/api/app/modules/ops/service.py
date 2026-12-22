@@ -13,6 +13,11 @@ from app.core.audit import AuditLog, record_audit_log
 from app.core.config import get_settings
 from app.core.database import db_manager
 from app.core.events import OPS_LIVE_CHANNEL, event_bus
+from app.core.feature_flags import (
+    FEATURE_FLAGS_SETTING_KEY,
+    invalidate_feature_flags_cache,
+    parse_feature_flags,
+)
 from app.core.rbac import CurrentUser
 from app.core.redis import redis_manager
 from app.core.scheduler import ops_scheduler, release_expired_vietqr_orders
@@ -115,7 +120,11 @@ async def list_public_flags(db: AsyncSession) -> dict[str, Any]:
         .scalars()
         .all()
     )
-    return {r.key: r.value_json for r in rows}
+    flags_map: dict[str, Any] = {r.key: r.value_json for r in rows}
+    flags_map[FEATURE_FLAGS_SETTING_KEY] = parse_feature_flags(
+        flags_map.get(FEATURE_FLAGS_SETTING_KEY)
+    ).model_dump()
+    return flags_map
 
 
 async def upsert_site_setting(
@@ -152,6 +161,8 @@ async def upsert_site_setting(
     )
     await db.commit()
     await db.refresh(row)
+    if cleaned_key == FEATURE_FLAGS_SETTING_KEY:
+        await invalidate_feature_flags_cache()
     await event_bus.publish(
         OPS_LIVE_CHANNEL,
         "SETTING_UPDATED",

@@ -3,16 +3,19 @@
 
 @layer base {
   :root {
-    --surface-page: #f5f1e9;
+    --surface-page: #f5f7fa;
     --surface-card: #ffffff;
-    --surface-subtle: #efeae0;
-    --border-subtle: #e6dfd3;
-    --ink-primary: #16213e;
-    --ink-secondary: #52607a;
-    --ink-muted: #8492a6;
-    --brand-primary: #16213e;
-    --brand-accent: #d85a2a;
+    --surface-subtle: #f1f5f9;
+    --border-subtle: #e2e8f0;
+    --ink-primary: #111827;
+    --ink-secondary: #64748b;
+    --ink-muted: #94a3b8;
+    --brand-primary: #0a4396;
+    --brand-primary-hover: #08357a;
+    --brand-primary-soft: #ebf3ff;
     --danger-strong: #dc2626;
+    --warning-strong: #d97706;
+    --success-strong: #16a34a;
   }
 
   html,
@@ -37,9 +40,10 @@
   h2,
   h3 {
     font-family:
-      "Plus Jakarta Sans",
       "Be Vietnam Pro",
       system-ui,
+      -apple-system,
+      "Segoe UI",
       sans-serif;
   }
 
@@ -75,4 +79,38 @@
 .touch-ops {
   min-height: 44px;
   min-width: 44px;
+}
+
+/* Radar xung đỏ cho quán trễ SLA > 5 phút trên bản đồ MapLibre V3 */
+@keyframes lhu-sla-pulse {
+  0% {
+    transform: translate(-50%, -50%) scale(0.85);
+    opacity: 0.78;
+  }
+  70% {
+    transform: translate(-50%, -50%) scale(2.15);
+    opacity: 0;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.15);
+    opacity: 0;
+  }
+}
+
+.lhu-sla-pulse-ring {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  background: rgba(220, 38, 38, 0.28);
+  border: 2px solid #dc2626;
+  pointer-events: none;
+  animation: lhu-sla-pulse 1.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.maplibregl-ctrl-attrib {
+  font-size: 10px !important;
+  opacity: 0.65;
 }

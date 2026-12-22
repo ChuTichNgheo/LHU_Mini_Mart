@@ -11,14 +11,14 @@ import type {
   PickupTicket,
 } from "@lhu-mini-mart/shared-types";
 import {
-  CheckCircle,
+  Banknote,
+  CheckCircle2,
   Handshake,
-  Lock,
-  Money,
   QrCode,
   ShieldCheck,
   Truck,
-} from "@phosphor-icons/react";
+  Zap,
+} from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { toast } from "sonner";
@@ -27,6 +27,7 @@ import { useAuth } from "@/features/auth/auth-context";
 import { useCart } from "@/features/cart/cart-context";
 import { formatVnd } from "@/features/cart/cart-logic";
 import { VietQrPaymentPanel } from "@/features/checkout/vietqr-payment-panel";
+import { useFeatureFlags } from "@/features/config/feature-flags-context";
 import { OrderTracker } from "@/features/orders/order-tracker";
 import { PickupTicketCard } from "@/features/orders/pickup-ticket-card";
 import { FALLBACK_CAMPUSES, FALLBACK_SLOTS } from "@/features/products/fallback-catalog-data";
@@ -36,17 +37,18 @@ const FALLBACK_STATIONS: PickupStation[] = FALLBACK_CAMPUSES.filter(
   (c) => c.status === "ACTIVE"
 ).map((c, idx) => ({
   id: `77777777-7777-4777-8777-77777777770${idx + 1}`,
-  zone_id: c.zone_id ?? "11111111-1111-4111-8111-111111111101",
   campus_id: c.id,
   name: `Trạm Cổng Chính CS ${c.short_code} (Ngăn A–F)`,
   compartments: ["A", "B", "C", "D", "E", "F"],
   status: "OPEN",
   map_x: c.map_x,
   map_y: c.map_y,
+  is_pinned: c.is_pinned,
 }));
 
 export function CheckoutView() {
   const api = useApiClient();
+  const { flags } = useFeatureFlags();
   const { isAuthenticated } = useAuth();
   const {
     items,
@@ -73,16 +75,22 @@ export function CheckoutView() {
   const [createdTicket, setCreatedTicket] = useState<PickupTicket | null>(null);
   const [paymentConfirmed, setPaymentConfirmed] = useState(false);
 
-  const allStudentShopItems = useMemo(
-    () => items.length > 0 && items.every((line) => line.product.source_type === "STUDENT_SHOP"),
-    [items]
+  const canUseMeetup = useMemo(
+    () =>
+      flags.enable_student_shop &&
+      items.length > 0 &&
+      items.every((line) => line.product.source_type === "STUDENT_SHOP"),
+    [flags.enable_student_shop, items]
   );
 
   useEffect(() => {
-    if (!allStudentShopItems && deliveryMode === "CAMPUS_MEETUP") {
+    if (!canUseMeetup && deliveryMode === "CAMPUS_MEETUP") {
       setDeliveryMode("BATCH");
     }
-  }, [allStudentShopItems, deliveryMode]);
+    if (!flags.enable_express_delivery && deliveryMode === "EXPRESS") {
+      setDeliveryMode("BATCH");
+    }
+  }, [canUseMeetup, flags.enable_express_delivery, deliveryMode]);
 
   useEffect(() => {
     let active = true;
@@ -130,9 +138,10 @@ export function CheckoutView() {
   }, [campusStations, stationId]);
 
   const effectiveShippingFee = deliveryMode === "CAMPUS_MEETUP" ? 0 : totals.shippingFeeVnd;
+  const effectiveDiscount = flags.enable_promotions ? totals.discountVnd : 0;
   const effectiveFinalTotal = Math.max(
     0,
-    totals.itemsSubtotalVnd + effectiveShippingFee - totals.discountVnd
+    totals.itemsSubtotalVnd + effectiveShippingFee - effectiveDiscount
   );
 
   async function handleSubmit(e: FormEvent) {
@@ -168,7 +177,8 @@ export function CheckoutView() {
         allow_fallback_drop: deliveryMode === "CAMPUS_MEETUP" ? false : allowFallbackDrop,
         slot_id: slotId,
         payment_method: paymentMethod,
-        promotion_code: appliedPromo?.applied ? appliedPromo.code : undefined,
+        promotion_code:
+          flags.enable_promotions && appliedPromo?.applied ? appliedPromo.code : undefined,
         items: items.map((line) => ({
           product_id: line.product.id,
           qty: line.qty,
@@ -210,26 +220,26 @@ export function CheckoutView() {
 
     return (
       <div className="mx-auto max-w-2xl space-y-4">
-        <div className="clay-surface rounded-3xl border border-[#D8E2EE] bg-[#FAF9F5] p-5">
+        <div className="rounded-2xl border border-[#E5E7EB] bg-white p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <CheckCircle size={24} weight="fill" className="text-[#1F7A72]" aria-hidden="true" />
-              <h1 className="font-display text-lg font-extrabold text-[#16213E]">
+              <CheckCircle2 className="h-6 w-6 text-emerald-600" strokeWidth={2} aria-hidden="true" />
+              <h1 className="text-lg font-bold text-[#111827]">
                 Đặt đơn thành công{" "}
-                <span className="font-mono-code text-[#D85A2A]">#{createdOrder.short_code}</span>
+                <span className="tabular-nums text-[#0A4396]">#{createdOrder.short_code}</span>
               </h1>
             </div>
-            <span className="font-mono-code rounded-full border border-[#D8E2EE] bg-white px-3 py-1 text-xs font-extrabold text-[#16213E]">
+            <span className="tabular-nums rounded-full bg-[#EBF3FF] px-3 py-1 text-xs font-bold text-[#0A4396]">
               {formatVnd(createdOrder.total_amount)}
             </span>
           </div>
 
-          <p className="mt-1.5 text-xs text-[#52607A]">
+          <p className="mt-1.5 text-xs text-[#64748B]">
             {createdOrder.delivery_mode === "CAMPUS_MEETUP"
               ? "Tự giao trong sân trường (0đ ship) · Xác nhận 2 chiều trên trang Đơn hàng."
               : createdOrder.payment_method === "VIETQR_SEPAY"
-                ? "Quét VietQR bên dưới — hệ thống tự mở thẻ Boarding Pass B482 ngay khi tiền về."
-                : "Thanh toán tiền mặt COD tại trạm Ngăn A–F khi nhận hàng."}
+                ? "Quét mã VietQR bên dưới — hệ thống tự mở phiếu nhận hàng ngay khi tiền về."
+                : "Thanh toán tiền mặt COD tại Trạm Ngăn A–F khi nhận hàng."}
           </p>
 
           <div className="mt-4">
@@ -255,37 +265,39 @@ export function CheckoutView() {
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           <Link
             href="/orders"
-            className="touch-target flex h-12 items-center justify-center rounded-xl bg-[#D85A2A] px-4 text-sm font-extrabold text-white shadow-xs transition hover:bg-[#BF481C]"
+            className="touch-target flex h-12 items-center justify-center rounded-xl bg-[#0A4396] px-4 text-sm font-semibold text-white transition hover:bg-[#08357A]"
           >
-            Theo dõi đơn &amp; Boarding Pass
+            Xem đơn hàng &amp; Phiếu nhận
           </Link>
           <Link
             href="/"
-            className="touch-target flex h-12 items-center justify-center rounded-xl border border-[#D8E2EE] bg-[#FAF9F5] px-4 text-sm font-bold text-[#16213E] transition hover:border-[#16213E]"
+            className="touch-target flex h-12 items-center justify-center rounded-xl border border-[#E5E7EB] bg-white px-4 text-sm font-semibold text-[#111827] transition hover:border-[#0A4396]"
           >
-            Về trang chủ
+            Về trang đặt món
           </Link>
         </div>
       </div>
     );
   }
 
+  const showMultipleModes = canUseMeetup || flags.enable_express_delivery;
+
   return (
     <form onSubmit={handleSubmit} className="mx-auto max-w-xl space-y-4">
-      <div className="clay-surface rounded-3xl border border-[#D8E2EE] bg-[#FAF9F5] p-4 sm:p-6">
-        <h1 className="font-display text-xl font-extrabold tracking-tight text-[#16213E]">
+      <div className="rounded-2xl border border-[#E5E7EB] bg-white p-4 sm:p-6">
+        <h1 className="text-xl font-bold tracking-tight text-[#111827]">
           Xác nhận &amp; Thanh toán
         </h1>
-        <p className="mt-0.5 text-xs text-[#52607A]">
-          Giao theo đợt tại 9 cơ sở LHU · Chống đặt trùng tự động · Ẩn MSSV trên tem giấy.
+        <p className="mt-0.5 text-xs text-[#64748B]">
+          Giao theo đợt tại Trạm Ngăn A–F · Ẩn hoàn toàn MSSV &amp; SĐT trên tem túi.
         </p>
 
         {!isAuthenticated && (
-          <div className="mt-3 flex items-center justify-between gap-2 rounded-2xl border border-[#F6DCA8] bg-[#FEF6E7] px-3.5 py-2.5 text-xs font-semibold text-[#9A5E0A]">
-            <span>Đăng nhập 1 chạm để hoàn tất đơn và nhận mã Boarding Pass.</span>
+          <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-[#BFDBFE] bg-[#EBF3FF] px-3.5 py-2.5 text-xs font-medium text-[#0A4396]">
+            <span>Đăng nhập tài khoản LHU để hoàn tất đơn hàng.</span>
             <Link
               href="/auth"
-              className="inline-flex h-9 shrink-0 items-center rounded-xl bg-[#16213E] px-3.5 text-xs font-bold text-[#FAF9F5]"
+              className="inline-flex h-9 shrink-0 items-center rounded-lg bg-[#0A4396] px-3.5 text-xs font-semibold text-white hover:bg-[#08357A]"
             >
               Đăng nhập
             </Link>
@@ -295,74 +307,82 @@ export function CheckoutView() {
         {errorMsg && (
           <div
             role="alert"
-            className="mt-3 rounded-2xl border border-[#F8CFC3] bg-[#FFF2EE] p-3 text-xs font-semibold text-[#B84C32]"
+            className="mt-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-700"
           >
             {errorMsg}
           </div>
         )}
 
         <div className="mt-4 space-y-4">
-          {/* Hình thức giao hàng */}
+          {/* Hình thức nhận hàng */}
           <div>
-            <p className="font-mono-code text-[11px] font-bold uppercase tracking-wider text-[#52607A]">
-              Hình thức nhận hàng
-            </p>
-            <div className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <p className="text-xs font-semibold text-[#64748B]">Hình thức nhận hàng</p>
+            <div
+              className={`mt-2 grid grid-cols-1 gap-2.5 ${showMultipleModes ? "sm:grid-cols-2" : ""}`}
+            >
               <button
                 type="button"
                 onClick={() => {
                   triggerHaptic("tap");
                   setDeliveryMode("BATCH");
                 }}
-                className={`touch-target rounded-2xl border-2 p-3.5 text-left transition ${
+                className={`touch-target rounded-xl border-2 p-3.5 text-left transition ${
                   deliveryMode === "BATCH"
-                    ? "border-[#D85A2A] bg-[#FFF1EB]"
-                    : "border-[#D8E2EE] bg-white hover:border-[#16213E]"
+                    ? "border-[#0A4396] bg-[#EBF3FF]"
+                    : "border-[#E5E7EB] bg-white hover:border-[#0A4396]"
                 }`}
               >
-                <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#16213E]">
-                  <Truck size={16} weight="duotone" className="text-[#D85A2A]" aria-hidden="true" />
-                  Trạm ngăn A–F theo đợt
+                <div className="flex items-center gap-1.5 text-xs font-bold text-[#111827]">
+                  <Truck className="h-4 w-4 text-[#0A4396]" strokeWidth={2} aria-hidden="true" />
+                  Trạm Ngăn A–F theo đợt
                 </div>
-                <p className="font-mono-code mt-1 text-[11px] font-bold text-[#B84217]">
-                  Phí {formatVnd(totals.shippingFeeVnd)} · Vé B482
+                <p className="tabular-nums mt-1 text-xs font-semibold text-[#0A4396]">
+                  Phí {formatVnd(totals.shippingFeeVnd)} · Nhận bằng mã 4 ký tự
                 </p>
               </button>
 
-              {allStudentShopItems ? (
+              {canUseMeetup && (
                 <button
                   type="button"
                   onClick={() => {
                     triggerHaptic("tap");
                     setDeliveryMode("CAMPUS_MEETUP");
                   }}
-                  className={`touch-target rounded-2xl border-2 p-3.5 text-left transition ${
+                  className={`touch-target rounded-xl border-2 p-3.5 text-left transition ${
                     deliveryMode === "CAMPUS_MEETUP"
-                      ? "border-[#1F7A72] bg-[#EAF6F4]"
-                      : "border-[#D8E2EE] bg-white hover:border-[#16213E]"
+                      ? "border-[#0A4396] bg-[#EBF3FF]"
+                      : "border-[#E5E7EB] bg-white hover:border-[#0A4396]"
                   }`}
                 >
-                  <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#16213E]">
-                    <Handshake
-                      size={16}
-                      weight="duotone"
-                      className="text-[#1F7A72]"
-                      aria-hidden="true"
-                    />
-                    SV tự giao sân trường
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-[#111827]">
+                    <Handshake className="h-4 w-4 text-[#0A4396]" strokeWidth={2} aria-hidden="true" />
+                    Tự giao sân trường
                   </div>
-                  <p className="font-mono-code mt-1 text-[11px] font-bold text-[#175F58]">
+                  <p className="tabular-nums mt-1 text-xs font-semibold text-[#0A4396]">
                     0đ ship · Xác nhận 2 chiều
                   </p>
                 </button>
-              ) : (
-                <div className="rounded-2xl border border-[#D8E2EE] bg-[#F1EFE9] p-3.5 text-[#8492A6]">
-                  <div className="flex items-center gap-1.5 text-xs font-bold">
-                    <Lock size={14} weight="duotone" aria-hidden="true" />
+              )}
+
+              {flags.enable_express_delivery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic("tap");
+                    setDeliveryMode("EXPRESS");
+                  }}
+                  className={`touch-target rounded-xl border-2 p-3.5 text-left transition ${
+                    deliveryMode === "EXPRESS"
+                      ? "border-[#0A4396] bg-[#EBF3FF]"
+                      : "border-[#E5E7EB] bg-white hover:border-[#0A4396]"
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-[#111827]">
+                    <Zap className="h-4 w-4 text-[#0A4396]" strokeWidth={2} aria-hidden="true" />
                     Giao liền (Express)
                   </div>
-                  <p className="mt-1 text-[11px]">Sắp ra mắt tại LHU</p>
-                </div>
+                  <p className="mt-1 text-xs font-semibold text-[#0A4396]">Giao nhanh trong 20p</p>
+                </button>
               )}
             </div>
           </div>
@@ -370,21 +390,18 @@ export function CheckoutView() {
           {/* Cơ sở & Trạm */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label
-                htmlFor="checkout-campus"
-                className="font-mono-code block text-[11px] font-bold uppercase tracking-wider text-[#52607A]"
-              >
+              <label htmlFor="checkout-campus" className="block text-xs font-semibold text-[#64748B]">
                 Cơ sở nhận hàng
               </label>
               <select
                 id="checkout-campus"
                 value={selectedCampusId ?? ""}
                 onChange={(e) => setSelectedCampusId(e.target.value)}
-                className="mt-1.5 h-12 w-full rounded-xl border border-[#D8E2EE] bg-white px-3 text-sm font-semibold text-[#16213E] focus:border-[#D85A2A] focus:outline-none"
+                className="mt-1.5 h-11 w-full rounded-xl border border-[#E5E7EB] bg-[#F5F7FA] px-3 text-sm font-medium text-[#111827] focus:border-[#0A4396] focus:bg-white focus:outline-none"
               >
                 {campuses.map((c) => (
                   <option key={c.id} value={c.id} disabled={c.status !== "ACTIVE"}>
-                    CS {c.short_code} — {c.name} {c.status !== "ACTIVE" ? "(Khóa)" : ""}
+                    CS {c.short_code} — {c.name} {c.status !== "ACTIVE" ? "(Tạm khóa)" : ""}
                   </option>
                 ))}
               </select>
@@ -394,15 +411,15 @@ export function CheckoutView() {
               <div>
                 <label
                   htmlFor="checkout-station"
-                  className="font-mono-code block text-[11px] font-bold uppercase tracking-wider text-[#52607A]"
+                  className="block text-xs font-semibold text-[#64748B]"
                 >
-                  Trạm ngăn A–F
+                  Trạm Ngăn A–F
                 </label>
                 <select
                   id="checkout-station"
                   value={stationId}
                   onChange={(e) => setStationId(e.target.value)}
-                  className="mt-1.5 h-12 w-full rounded-xl border border-[#D8E2EE] bg-white px-3 text-sm font-semibold text-[#16213E] focus:border-[#D85A2A] focus:outline-none"
+                  className="mt-1.5 h-11 w-full rounded-xl border border-[#E5E7EB] bg-[#F5F7FA] px-3 text-sm font-medium text-[#111827] focus:border-[#0A4396] focus:bg-white focus:outline-none"
                 >
                   {campusStations.map((st) => (
                     <option key={st.id} value={st.id}>
@@ -415,17 +432,14 @@ export function CheckoutView() {
           </div>
 
           <div>
-            <label
-              htmlFor="checkout-slot"
-              className="font-mono-code block text-[11px] font-bold uppercase tracking-wider text-[#52607A]"
-            >
+            <label htmlFor="checkout-slot" className="block text-xs font-semibold text-[#64748B]">
               Đợt giao hàng
             </label>
             <select
               id="checkout-slot"
               value={slotId}
               onChange={(e) => setSlotId(e.target.value)}
-              className="mt-1.5 h-12 w-full rounded-xl border border-[#D8E2EE] bg-white px-3 text-sm font-semibold text-[#16213E] focus:border-[#D85A2A] focus:outline-none"
+              className="mt-1.5 h-11 w-full rounded-xl border border-[#E5E7EB] bg-[#F5F7FA] px-3 text-sm font-medium text-[#111827] focus:border-[#0A4396] focus:bg-white focus:outline-none"
             >
               {slots.map((sl) => (
                 <option key={sl.id} value={sl.id}>
@@ -437,25 +451,23 @@ export function CheckoutView() {
           </div>
 
           {deliveryMode !== "CAMPUS_MEETUP" && (
-            <label className="touch-target flex cursor-pointer items-start gap-3 rounded-2xl border border-[#D8E2EE] bg-white p-3.5 text-xs leading-relaxed text-[#52607A]">
+            <label className="touch-target flex cursor-pointer items-start gap-3 rounded-xl border border-[#E5E7EB] bg-[#F5F7FA] p-3 text-xs leading-relaxed text-[#64748B]">
               <input
                 type="checkbox"
                 checked={allowFallbackDrop}
                 onChange={(e) => setAllowFallbackDrop(e.target.checked)}
-                className="mt-0.5 h-5 w-5 shrink-0 rounded accent-[#D85A2A]"
+                className="mt-0.5 h-4 w-4 shrink-0 rounded accent-[#0A4396]"
               />
               <span>
-                Cho phép giao tại điểm dự phòng nếu quá giờ nhận hàng. Ảnh chỉ chụp túi &amp; vị
-                trí, tuyệt đối không lộ mặt hay MSSV.
+                Cho phép giao tại điểm dự phòng nếu quá giờ nhận hàng (ảnh chỉ chụp túi &amp; vị
+                trí, không lộ mặt hay MSSV).
               </span>
             </label>
           )}
 
           {/* Phương thức thanh toán */}
           <div>
-            <p className="font-mono-code text-[11px] font-bold uppercase tracking-wider text-[#52607A]">
-              Phương thức thanh toán
-            </p>
+            <p className="text-xs font-semibold text-[#64748B]">Phương thức thanh toán</p>
             <div className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <button
                 type="button"
@@ -463,26 +475,25 @@ export function CheckoutView() {
                   triggerHaptic("tap");
                   setPaymentMethod("VIETQR_SEPAY");
                 }}
-                className={`touch-target flex items-center gap-3 rounded-2xl border-2 p-3.5 text-left transition ${
+                className={`touch-target flex items-center gap-3 rounded-xl border-2 p-3.5 text-left transition ${
                   paymentMethod === "VIETQR_SEPAY"
-                    ? "border-[#D85A2A] bg-[#FFF1EB] text-[#16213E]"
-                    : "border-[#D8E2EE] bg-white text-[#52607A]"
+                    ? "border-[#0A4396] bg-[#EBF3FF] text-[#111827]"
+                    : "border-[#E5E7EB] bg-white text-[#64748B]"
                 }`}
               >
                 <QrCode
-                  size={22}
-                  weight="duotone"
-                  className={
-                    paymentMethod === "VIETQR_SEPAY" ? "text-[#D85A2A]" : "text-[#52607A]"
-                  }
+                  className={`h-5 w-5 shrink-0 ${
+                    paymentMethod === "VIETQR_SEPAY" ? "text-[#0A4396]" : "text-[#64748B]"
+                  }`}
+                  strokeWidth={1.9}
                   aria-hidden="true"
                 />
                 <div>
-                  <span className="block text-xs font-extrabold text-[#16213E]">
-                    Chuyển khoản VietQR 24/7
+                  <span className="block text-xs font-bold text-[#111827]">
+                    Chuyển khoản VietQR
                   </span>
-                  <span className="block text-[11px] text-[#52607A]">
-                    Tự nổ Boarding Pass sau 3s
+                  <span className="block text-[11px] text-[#64748B]">
+                    Tự xác nhận sau 3–5 giây
                   </span>
                 </div>
               </button>
@@ -493,26 +504,27 @@ export function CheckoutView() {
                   triggerHaptic("tap");
                   setPaymentMethod("COD");
                 }}
-                className={`touch-target flex items-center gap-3 rounded-2xl border-2 p-3.5 text-left transition ${
+                className={`touch-target flex items-center gap-3 rounded-xl border-2 p-3.5 text-left transition ${
                   paymentMethod === "COD"
-                    ? "border-[#D85A2A] bg-[#FFF1EB] text-[#16213E]"
-                    : "border-[#D8E2EE] bg-white text-[#52607A]"
+                    ? "border-[#0A4396] bg-[#EBF3FF] text-[#111827]"
+                    : "border-[#E5E7EB] bg-white text-[#64748B]"
                 }`}
               >
-                <Money
-                  size={22}
-                  weight="duotone"
-                  className={paymentMethod === "COD" ? "text-[#D85A2A]" : "text-[#52607A]"}
+                <Banknote
+                  className={`h-5 w-5 shrink-0 ${
+                    paymentMethod === "COD" ? "text-[#0A4396]" : "text-[#64748B]"
+                  }`}
+                  strokeWidth={1.9}
                   aria-hidden="true"
                 />
                 <div>
-                  <span className="block text-xs font-extrabold text-[#16213E]">
+                  <span className="block text-xs font-bold text-[#111827]">
                     Tiền mặt khi nhận
                   </span>
-                  <span className="block text-[11px] text-[#52607A]">
+                  <span className="block text-[11px] text-[#64748B]">
                     {deliveryMode === "CAMPUS_MEETUP"
-                      ? "Trả trực tiếp cho SV"
-                      : "Trả tại trạm ngăn A–F"}
+                      ? "Trả trực tiếp khi nhận"
+                      : "Trả tại Trạm Ngăn A–F"}
                   </span>
                 </div>
               </button>
@@ -522,11 +534,11 @@ export function CheckoutView() {
       </div>
 
       {/* Tổng kết */}
-      <div className="clay-surface rounded-3xl border border-[#D8E2EE] bg-[#FAF9F5] p-4 sm:p-6">
-        <div className="space-y-1.5 text-sm text-[#52607A]">
+      <div className="rounded-2xl border border-[#E5E7EB] bg-white p-4 sm:p-6">
+        <div className="space-y-1.5 text-sm text-[#64748B]">
           <div className="flex justify-between">
             <span>Tiền hàng ({totals.itemsCount} món)</span>
-            <span className="font-mono-code font-bold text-[#16213E]">
+            <span className="tabular-nums font-semibold text-[#111827]">
               {formatVnd(totals.itemsSubtotalVnd)}
             </span>
           </div>
@@ -534,32 +546,30 @@ export function CheckoutView() {
             <span>
               {deliveryMode === "CAMPUS_MEETUP" ? "Phí tự giao sân trường" : "Phí ship theo đợt"}
             </span>
-            <span className="font-mono-code font-bold text-[#16213E]">
-              {effectiveShippingFee === 0 ? "0đ (Miễn phí)" : formatVnd(effectiveShippingFee)}
+            <span className="tabular-nums font-semibold text-[#111827]">
+              {effectiveShippingFee === 0 ? "0đ" : formatVnd(effectiveShippingFee)}
             </span>
           </div>
-          {totals.discountVnd > 0 && (
-            <div className="flex justify-between text-[#1F7A72]">
+          {effectiveDiscount > 0 && (
+            <div className="flex justify-between text-emerald-700">
               <span>Giảm giá</span>
-              <span className="font-mono-code font-extrabold">
-                -{formatVnd(totals.discountVnd)}
-              </span>
+              <span className="tabular-nums font-semibold">-{formatVnd(effectiveDiscount)}</span>
             </div>
           )}
-          <div className="flex justify-between border-t border-dashed border-[#D8E2EE] pt-2.5 text-base font-extrabold text-[#16213E]">
+          <div className="flex justify-between border-t border-[#E5E7EB] pt-2.5 text-base font-bold text-[#111827]">
             <span>Tổng thanh toán</span>
-            <span className="font-mono-code text-[#D85A2A]">{formatVnd(effectiveFinalTotal)}</span>
+            <span className="tabular-nums text-[#0A4396]">{formatVnd(effectiveFinalTotal)}</span>
           </div>
         </div>
 
         <button
           type="submit"
           disabled={submitting || items.length === 0}
-          className="touch-target mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#D85A2A] px-4 text-sm font-extrabold text-white shadow-sm transition hover:bg-[#BF481C] active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-[#8492A6]"
+          className="touch-target mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#0A4396] px-4 text-sm font-semibold text-white transition hover:bg-[#08357A] active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-[#94A3B8]"
         >
-          <ShieldCheck size={20} weight="duotone" aria-hidden="true" />
+          <ShieldCheck className="h-5 w-5" strokeWidth={1.9} aria-hidden="true" />
           {submitting
-            ? "Đang tạo đơn & giữ suất..."
+            ? "Đang tạo đơn..."
             : items.length === 0
               ? "Giỏ hàng đang trống"
               : paymentMethod === "VIETQR_SEPAY"

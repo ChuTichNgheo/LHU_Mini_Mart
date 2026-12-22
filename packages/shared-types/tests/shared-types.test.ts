@@ -4,11 +4,14 @@ import {
   BLOG_CATEGORY_SLUGS,
   BlogPostSummarySchema,
   CAMPUS_SHORT_CODES,
+  CampusPresetSchema,
   CampusSchema,
   CampusShortCodeSchema,
   ContactMessageRequestSchema,
   CreateOrderRequestSchema,
   InventoryItemSchema,
+  MapBoundsConfigSchema,
+  MapPinUpdateSchema,
   OrderSchema,
   PaperLabelSchema,
   PickupCodeSchema,
@@ -16,9 +19,11 @@ import {
   PromotionSchema,
   PublicUserSummarySchema,
   SafeHttpUrlSchema,
+  ShipperSchema,
   SlotItemCapSchema,
   StrongPasswordSchema,
   USER_ROLES,
+  VendorSchema,
   VendorSettlementSchema,
 } from "../src/index.js";
 
@@ -262,12 +267,82 @@ describe("@lhu-mini-mart/shared-types — Hợp đồng Nghiệp vụ & Bảo m�
       id: SAMPLE_UUID_1,
       short_code: "3",
       name: "Cơ sở 3 — Đại học Lạc Hồng",
-      zone_id: SAMPLE_UUID_2,
       status: "ACTIVE",
       map_x: 106.8031,
       map_y: 10.9532,
+      is_pinned: true,
     });
     expect(campus.short_code).toBe("3");
+    expect(campus.is_pinned).toBe(true);
+
+    // Chưa gắn ghim -> map_x/map_y được phép null
+    expect(
+      CampusSchema.safeParse({
+        id: SAMPLE_UUID_2,
+        short_code: "4",
+        name: "Cơ sở 4 — Đại học Lạc Hồng",
+        status: "LOCKED",
+        map_x: null,
+        map_y: null,
+        is_pinned: false,
+      }).success
+    ).toBe(true);
+
+    // Kiểm tra MapPinUpdate, MapBoundsConfig, CampusPreset, Shipper & Vendor campus_ids
+    expect(MapPinUpdateSchema.safeParse({ map_x: 106.8, map_y: 10.96, is_pinned: true }).success).toBe(true);
+    expect(MapPinUpdateSchema.safeParse({ map_x: null, map_y: null, is_pinned: true }).success).toBe(false);
+    expect(MapPinUpdateSchema.safeParse({ map_x: 200, map_y: 10.96, is_pinned: true }).success).toBe(false);
+    expect(MapPinUpdateSchema.safeParse({ map_x: null, map_y: null, is_pinned: false }).success).toBe(true);
+
+    expect(
+      MapBoundsConfigSchema.safeParse({
+        center_lng: 106.8015,
+        center_lat: 10.9585,
+        zoom: 15,
+        polygon: [
+          [106.79, 10.95],
+          [106.81, 10.95],
+          [106.81, 10.97],
+          [106.79, 10.97],
+        ],
+      }).success
+    ).toBe(true);
+
+    expect(
+      CampusPresetSchema.safeParse({
+        id: "cum-chinh",
+        name: "Cụm chính",
+        campus_ids: [SAMPLE_UUID_1, SAMPLE_UUID_2],
+      }).success
+    ).toBe(true);
+
+    expect(
+      ShipperSchema.safeParse({
+        id: SAMPLE_UUID_1,
+        user_id: SAMPLE_UUID_2,
+        campus_ids: [SAMPLE_UUID_3, SAMPLE_UUID_4],
+        basket_capacity_units: 30,
+        status: "AVAILABLE",
+      }).success
+    ).toBe(true);
+
+    expect(
+      VendorSchema.safeParse({
+        id: SAMPLE_UUID_1,
+        owner_user_id: SAMPLE_UUID_2,
+        name: "Cơm Cô A",
+        short_name: "Cô A",
+        vendor_type: "PARTNER",
+        campus_ids: [SAMPLE_UUID_3],
+        confirmation_mode: "SELF_MANAGED",
+        vendor_status: "OPEN",
+        total_portions_per_slot: 50,
+        current_commission_rate: 0.05,
+        map_x: null,
+        map_y: null,
+        is_pinned: false,
+      }).success
+    ).toBe(true);
 
     const createReq = CreateOrderRequestSchema.safeParse({
       idempotency_key: "order_req_20261208_0001",

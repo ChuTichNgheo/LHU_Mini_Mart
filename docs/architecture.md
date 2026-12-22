@@ -4,9 +4,9 @@
 
 Thay vì nhồi mọi tính năng vào 1 web cồng kềnh làm chậm điện thoại sinh viên, hoặc tách nhiều microservice khó vận hành với 1 Solo Founder, **LHU Mini Mart** dùng kiến trúc **Monorepo 2 Frontend + 1 Backend Modular Monolith + 3 Shared Packages**:
 
-1. **Customer Storefront (`apps/customer` — Next.js App Router PWA):** Tối ưu tốc độ tải trang (SSR/ISR chuẩn SEO + GEO, Core Web Vitals xanh `LCP < 2.5s`, `INP < 200ms`, `CLS < 0.1`), mua đa nguồn hàng (*Kho LHU, Quán đối tác, Shop Sinh viên LHU*) + **Student Seller Studio (`/ban-hang`)**.
-2. **Vendor Portal (`apps/management` — Role `VENDOR`):** Tối giản tuyệt đối cho cô chú chủ quán — chữ to, 2 nút lớn, gom món, chuông Web Audio qua SSE, in tem nhiệt 4 ô ẩn MSSV, chụp ảnh menu AI ra bản nháp `DRAFT`.
-3. **Admin Command Center & Shipper Ops (`apps/management` — Role `ADMIN` & `SHIPPER`):** Bản đồ công nghệ **MapLibre GL JS** đa lớp (`LhuCampusMap` v2) + điều khiển trực tiếp, kiểm duyệt Shop/SP SV, CMS SEO Studio, tài chính `recharts` + CSV, Dev Console, và màn hình Shipper 1 tay quét QR vé `B482`.
+1. **Customer Storefront (`apps/customer` — Next.js App Router PWA):** Phong cách **Royal Blue Minimalist (`#0A4396`, `#FFFFFF`, `#F5F7FA`, nút `+` `#FFD600`)**, tốc độ cao (`LCP < 2.5s`, `INP < 200ms`, `CLS < 0.1`), bố cục cột danh mục dọc + lưới sản phẩm 2/4 cột; tự ẩn các luồng khóa mềm theo `feature_flags` (Phase 1 tập trung `LHU_RETAIL` + `PARTNER_FOOD` + `STATION_BATCH`).
+2. **Vendor Portal (`apps/management` — Role `VENDOR`):** Giao diện Royal Blue Ops tối giản trên Mobile/Desktop — header `#0A4396`, tab gạch chân, 2 nút lớn `≥ 48px`, gom món, chuông Web Audio qua SSE, in tem nhiệt 58mm 4 ô sạch (không linh vật, ẩn MSSV); nút AI menu chỉ bật khi `enable_ai_assistant = true`.
+3. **Admin Live Dispatch & Shipper Ops (`apps/management` — Role `ADMIN` & `SHIPPER`):** Trang chủ Admin là **Bảng Điều phối Đơn Live** (sidebar `#0A4396`, 4 KPI, bảng đơn 70% kèm 1-chạm `Tiếp quản` Hybrid SLA >5p, cột phải Shipper & Đối soát 95/5 xuất CSV, bảng bật/tắt 7 Feature Flags trong `Cấu hình`; bản đồ MapLibre V3 chỉ bật khi `enable_admin_map_home = true`); màn hình Shipper 2 bước chính (Gom tại quán → Phát tại Trạm `A–F` với mã `B482` cỡ lớn + QR).
 
 ---
 
@@ -67,14 +67,14 @@ graph TD
 ## 3. Chi tiết Các Lớp Kiến trúc
 
 ### 3.1. `apps/customer/` — Storefront Bán hàng Thật & SEO/GEO
-- **Stack:** Next.js App Router, TypeScript, Tailwind CSS, PWA Manifest, Phosphor Icons, Vaul, NumberFlow, Sonner, Embla, cmdk, View Transitions API & Speculation Rules.
-- **Tuyến SSR/SEO thực:** Trang chủ SSR, `/san-pham/[slug]`, `/danh-muc/[slug]`, `/quan/[slug]` (cả Quán đối tác & Shop SV), `/co-so/[code]`, Shoppable Blog (`[[product:slug]]`), `/sitemap.xml`, `/robots.txt`, `/llms.txt`, `/opengraph-image`, `/api/revalidate`.
-- **Luồng mua & bán:** Giỏ đa nguồn + mã giảm giá + thanh toán **VietQR Napas realtime** (SSE nổ xác nhận bật Boarding Pass `B482`) hoặc **Tiền mặt tại trạm (COD)** + **Student Seller Studio (`/ban-hang`)** cho sinh viên mở Shop và đăng bán sau khi được Admin duyệt.
+- **Stack:** Next.js App Router, TypeScript, Tailwind CSS, PWA Manifest, `lucide-react`, `Be Vietnam Pro`, Vaul, NumberFlow, Sonner.
+- **Tuyến SSR/SEO thực:** Trang chủ SSR đặt món 2 cột, `/san-pham/[slug]`, `/danh-muc/[slug]`, `/quan/[slug]`, `/co-so/[code]`, `/orders`, `/auth`, `/checkout`, `/sitemap.xml`, `/robots.txt`, `/llms.txt`, `/opengraph-image`, `/api/revalidate` (cùng các tuyến Shop SV `/ban-hang` & Blog `/blog` khóa mềm bởi `feature_flags`).
+- **Luồng mua & thanh toán:** Giỏ hàng `LHU_RETAIL` + `PARTNER_FOOD` → `STATION_BATCH` (`3.000đ`, Trạm Ngăn `A–F`) → thanh toán **VietQR Napas realtime** (SSE xác nhận tức thì bật vé `B482`) hoặc **Tiền mặt tại trạm (COD)**; các luồng mở rộng (`STUDENT_SHOP`, `CAMPUS_MEETUP`, `EXPRESS`, `PROMOTIONS`, `REVIEWS`, `AI_ASSISTANT`, `BLOG_CMS`) tự bật/tắt theo `GET /api/v1/config/flags`.
 
-### 3.2. `apps/management/` — Portal Điều hành 3 Vai trò
-- **Admin Tactical Command Center:** Bản đồ **MapLibre GL JS** (`LhuCampusMap` v2 Dark/Light + 5 lớp GeoJSON: 9 Cơ sở, Quán/Shop, Heatmap, Tuyến gom, Radar SLA + thao tác trực tiếp), `Ctrl+K` Command Palette, `OrderInspectorDrawer`, Hàng chờ duyệt Shop/SP SV & Review, CMS SEO Studio, Tài chính `recharts` + xuất CSV UTF-8 BOM, Dev Console (Telemetry, Feature Flags, Webhook Logs + Replay, Audit Logs, Test Telegram, Backup DB 1 chạm).
-- **Vendor Portal v2 (`VENDOR`):** Giao diện 1 cột tối giản cho điện thoại/tablet, gom tổng món, 2 nút lớn (`NHẬN ĐƠN` / `ĐÃ CHUẨN BỊ XONG`), SSE + chuông Web Audio, in tem nhiệt 4 ô 58mm có Linh vật & QR (ẩn MSSV), chụp ảnh menu AI upload WebP ra bản nháp `DRAFT`.
-- **Shipper Portal v2 (`SHIPPER`):** Tối ưu 1 tay ngoài nắng, SSE báo quán xong, quét QR vé `B482` bằng camera, chụp ảnh giao phòng dự phòng upload WebP thật.
+### 3.2. `apps/management/` — Portal Điều hành 3 Vai trò (Royal Blue Ops)
+- **Admin Live Dispatch Center:** Sidebar cố định `#0A4396` tự lọc mục theo `feature_flags`, Top Bar có chip cơ sở bật/khóa nhanh, trang chủ là **Bảng Điều phối Đơn Live** (4 KPI + bảng đơn 70% kèm nút `Tiếp quản` Hybrid SLA >5p + `Shipper đang gom` & `Đối soát 95/5` xuất CSV 30%), `OrderInspectorDrawer`, Tài chính `recharts` + CSV UTF-8 BOM, Dev Console (bảng bật/tắt 7 Feature Flags live, Telemetry, Webhook Logs + Replay, Audit Logs, Test Telegram). Bản đồ **MapLibre GL JS** V3 (`LhuCampusMap`), Kiểm duyệt Shop/Review, Khuyến mãi và CMS SEO Studio được giữ nguyên mã nguồn và bật ngay khi mở flag tương ứng.
+- **Vendor Portal (`VENDOR`):** Giao diện KDS tương phản cao trên Mobile/Desktop, gom tổng món, 2 nút lớn `≥ 48px` (`Nhận đơn ngay` `#0A4396` / `Đã đóng túi xong` `#16A34A`), SSE + chuông Web Audio, dải tem 4 ô & in tem nhiệt 58mm sắc nét không linh vật (ẩn MSSV/SĐT).
+- **Shipper Portal (`SHIPPER`):** Tối ưu 1 tay ngoài nắng theo 2 bước chính (*Thu gom tại quán* → *Phát tại Trạm A–F*), mã ngăn `B482` chữ lớn dễ đọc, SSE checkpoint, quét QR vé và chụp ảnh phòng dự phòng WebP khi quá giờ.
 
 ### 3.3. `packages/lhu-delivery-engine` — Engine Giao nhận & Smart Combo
 - Kiểm tra tính hợp lệ của **9 địa điểm (`1–6, D, K, T`)** và **2 lớp trạng thái** (`campus_status` vs `vendor_status`).

@@ -71,7 +71,7 @@ export default async function CampusPage({ params }: CampusPageProps) {
     {
       question: `Phí giao hàng tới Cơ sở ${campus.short_code} bao nhiêu?`,
       answer:
-        "Phí giao theo đợt cực rẻ cho sinh viên: chỉ 3.000đ cho đơn đầu tiên, +2.000đ nếu thêm món cùng quán và không tăng phí khi ghép thêm đồ từ Kho LHU.",
+        "Phí giao theo đợt siêu tiết kiệm cho sinh viên: chỉ 3.000đ cho đơn đầu tiên, +2.000đ nếu thêm món cùng quán và không tăng phí khi ghép thêm đồ từ Kho LHU.",
     },
     {
       question: "Nếu đang kẹt tiết không xuống trạm đúng giờ thì sao?",
@@ -95,42 +95,41 @@ export default async function CampusPage({ params }: CampusPageProps) {
         ]}
       />
 
-      <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs font-semibold text-[#52607A]">
-        <Link href="/" className="hover:text-[#16213E]">
+      <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs font-medium text-[#64748B]">
+        <Link href="/" className="hover:text-[#0A4396]">
           Trang chủ
         </Link>
         <span>/</span>
-        <span className="text-[#16213E]">Cơ sở {campus.short_code}</span>
+        <span className="font-semibold text-[#111827]">Cơ sở {campus.short_code}</span>
       </nav>
 
-      {/* Header Cơ sở */}
-      <header className="clay-surface rounded-3xl border border-[#D8E2EE] bg-[#FAF9F5] p-5 sm:p-6">
+      <header className="rounded-2xl border border-[#E5E7EB] bg-white p-5 sm:p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono-code rounded-md border border-[#D8E2EE] bg-white px-2.5 py-0.5 text-[11px] font-bold text-[#16213E]">
-                [CAMPUS // CS_{campus.short_code}]
+              <span className="rounded-full bg-[#EBF3FF] px-3 py-0.5 text-xs font-semibold text-[#0A4396]">
+                Cơ sở {campus.short_code}
               </span>
               <span
-                className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
+                className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                   isActive
-                    ? "bg-[#EAF6F4] text-[#175F58]"
-                    : "bg-[#F1EFE9] text-[#52607A]"
+                    ? "bg-emerald-50 text-emerald-700"
+                    : "bg-[#F5F7FA] text-[#64748B]"
                 }`}
               >
-                {isActive ? "● Đang mở phục vụ" : "Sắp mở trạm"}
+                {isActive ? "Đang mở phục vụ" : "Sắp mở trạm"}
               </span>
             </div>
 
-            <h1 className="font-display text-2xl font-extrabold text-[#16213E] sm:text-3xl">
+            <h1 className="text-2xl font-bold text-[#111827] sm:text-3xl">
               {campus.name} — Trạm Ngăn A–F
             </h1>
-            <p className="max-w-2xl text-sm text-[#52607A]">
-              Đặt đồ ăn giá gốc tại quán, nước uống ướp lạnh và đồ dùng phòng thi giao theo đợt{" "}
-              <strong className="text-[#16213E]">
+            <p className="max-w-2xl text-sm text-[#64748B]">
+              Đặt đồ ăn giá gốc tại quán, nước uống ướp lạnh và đồ dùng học tập giao theo đợt{" "}
+              <strong className="text-[#111827]">
                 {activeSlot
                   ? `${activeSlot.label} (khóa ${activeSlot.order_cutoff_at} · nhận ${activeSlot.pickup_start_at}–${activeSlot.pickup_end_at})`
-                  : "11:30 hằng ngày"}
+                  : "trưa hằng ngày"}
               </strong>
               .
             </p>
@@ -143,18 +142,17 @@ export default async function CampusPage({ params }: CampusPageProps) {
           />
         </div>
 
-        {/* Chuyển nhanh giữa 9 cơ sở LHU */}
-        <div className="mt-4 flex flex-wrap gap-1.5 border-t border-[#D8E2EE] pt-4">
+        <div className="mt-4 flex flex-wrap gap-1.5 border-t border-[#E5E7EB] pt-4">
           {allCampuses.map((c) => {
             const current = c.id === campus.id;
             return (
               <Link
                 key={c.id}
                 href={`/co-so/${c.short_code.toLowerCase()}`}
-                className={`font-mono-code rounded-full border px-3 py-1 text-xs font-bold transition ${
+                className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
                   current
-                    ? "border-[#16213E] bg-[#16213E] text-[#FAF9F5]"
-                    : "border-[#D8E2EE] bg-white text-[#52607A] hover:border-[#16213E] hover:text-[#16213E]"
+                    ? "border-[#0A4396] bg-[#0A4396] text-white"
+                    : "border-[#E5E7EB] bg-white text-[#64748B] hover:border-[#0A4396] hover:text-[#0A4396]"
                 }`}
               >
                 CS {c.short_code}
@@ -164,24 +162,22 @@ export default async function CampusPage({ params }: CampusPageProps) {
         </div>
       </header>
 
-      {/* Món gợi ý quanh cơ sở */}
-      <section className="space-y-3">
-        <h2 className="font-display text-lg font-extrabold text-[#16213E]">
+      <section className="space-y-3 rounded-2xl border border-[#E5E7EB] bg-white p-5">
+        <h2 className="text-lg font-bold text-[#111827]">
           Món đặt nhiều tại Cơ sở {campus.short_code}
         </h2>
         <InteractiveProductGrid products={featuredProducts} categories={categories} />
       </section>
 
-      {/* FAQ giao nhận cơ sở */}
-      <section className="clay-surface rounded-3xl border border-[#D8E2EE] bg-[#FAF9F5] p-5 sm:p-6">
-        <h2 className="font-display text-lg font-extrabold text-[#16213E]">
+      <section className="rounded-2xl border border-[#E5E7EB] bg-white p-5 sm:p-6">
+        <h2 className="text-lg font-bold text-[#111827]">
           Câu hỏi thường gặp tại Cơ sở {campus.short_code}
         </h2>
         <div className="mt-4 space-y-3">
           {faqs.map((faq) => (
-            <div key={faq.question} className="rounded-2xl border border-[#D8E2EE] bg-white p-4">
-              <h3 className="font-display text-sm font-extrabold text-[#16213E]">{faq.question}</h3>
-              <p className="mt-1.5 text-xs leading-relaxed text-[#52607A]">{faq.answer}</p>
+            <div key={faq.question} className="rounded-xl border border-[#E5E7EB] bg-[#F5F7FA] p-4">
+              <h3 className="text-sm font-bold text-[#111827]">{faq.question}</h3>
+              <p className="mt-1.5 text-xs leading-relaxed text-[#64748B]">{faq.answer}</p>
             </div>
           ))}
         </div>

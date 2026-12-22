@@ -25,10 +25,10 @@ export default async function ProductOgImage({
           display: "flex",
           flexDirection: "column",
           justifyContent: "space-between",
-          backgroundColor: "#EDF3FA",
+          backgroundColor: "#F5F7FA",
           padding: "56px",
           fontFamily: "sans-serif",
-          color: "#16213E",
+          color: "#111827",
         }}
       >
         <div
@@ -49,21 +49,21 @@ export default async function ProductOgImage({
           >
             <span
               style={{
-                backgroundColor: "#16213E",
-                color: "#FAF9F5",
+                backgroundColor: "#0A4396",
+                color: "#FFFFFF",
                 padding: "8px 18px",
                 borderRadius: "14px",
               }}
             >
               LHU MINI MART
             </span>
-            <span style={{ color: "#52607A", fontSize: "22px" }}>0% ĐỘI GIÁ · 9 CƠ SỞ LHU</span>
+            <span style={{ color: "#64748B", fontSize: "22px" }}>0% ĐỘI GIÁ · 9 CƠ SỞ LHU</span>
           </div>
           <span
             style={{
-              backgroundColor: "#FEF6E7",
-              color: "#9A5E0A",
-              border: "2px solid #F6DCA8",
+              backgroundColor: "#EBF3FF",
+              color: "#0A4396",
+              border: "2px solid #BFDBFE",
               padding: "8px 18px",
               borderRadius: "999px",
               fontSize: "20px",
@@ -78,30 +78,32 @@ export default async function ProductOgImage({
           style={{
             display: "flex",
             flexDirection: "column",
-            backgroundColor: "#FAF9F5",
-            border: "3px solid #D8E2EE",
-            borderRadius: "36px",
+            backgroundColor: "#FFFFFF",
+            border: "2px solid #E5E7EB",
+            borderRadius: "32px",
             padding: "44px",
             gap: "18px",
           }}
         >
-          <span style={{ fontSize: "22px", fontWeight: 700, color: "#52607A" }}>
+          <span style={{ fontSize: "22px", fontWeight: 600, color: "#64748B" }}>
             {vendorName}
           </span>
-          <span style={{ fontSize: "54px", fontWeight: 900, lineHeight: 1.15 }}>{name}</span>
+          <span style={{ fontSize: "54px", fontWeight: 800, lineHeight: 1.15, color: "#111827" }}>
+            {name}
+          </span>
           <div style={{ display: "flex", alignItems: "center", gap: "24px", marginTop: "8px" }}>
-            <span style={{ fontSize: "52px", fontWeight: 900, color: "#D85A2A" }}>{price}</span>
+            <span style={{ fontSize: "52px", fontWeight: 800, color: "#0A4396" }}>{price}</span>
             <span
               style={{
-                backgroundColor: "#16213E",
-                color: "#FAF9F5",
+                backgroundColor: "#0A4396",
+                color: "#FFFFFF",
                 padding: "12px 26px",
                 borderRadius: "999px",
                 fontSize: "24px",
                 fontWeight: 700,
               }}
             >
-              Đặt ngay đợt 11:30 →
+              Đặt ngay đợt trưa →
             </span>
           </div>
         </div>

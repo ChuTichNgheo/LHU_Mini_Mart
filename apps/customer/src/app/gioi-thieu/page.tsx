@@ -5,9 +5,9 @@ import { buildBreadcrumbSchema, buildOrganizationSchema } from "@/lib/json-ld";
 import { getSiteUrl } from "@/lib/seo-server";
 
 export const metadata: Metadata = {
-  title: "Giới thiệu LHU Mini Mart — 0% Đội giá & Góc Khởi nghiệp Sinh viên",
+  title: "Giới thiệu LHU Mini Mart — Siêu thị & Đồ ăn Sinh viên LHU",
   description:
-    "Tìm hiểu mô hình LHU Mini Mart phục vụ cộng đồng Đại học Lạc Hồng: cơm quán đối tác 0% đội giá, kho tiện ích nội bộ và Góc Khởi nghiệp Sinh viên LHU.",
+    "Tìm hiểu mô hình LHU Mini Mart phục vụ cộng đồng Đại học Lạc Hồng: cơm quán đối tác 0% đội giá, kho tiện ích nội bộ và giao đợt tới 9 cơ sở.",
   alternates: { canonical: "/gioi-thieu" },
 };
 
@@ -25,52 +25,49 @@ export default function AboutPage() {
         ]}
       />
 
-      <header className="clay-surface rounded-3xl border border-[#D8E2EE] bg-[#FAF9F5] p-6">
-        <span className="font-mono-code rounded-md border border-[#D8E2EE] bg-white px-2.5 py-1 text-[11px] font-bold text-[#52607A]">
-          [E-E-A-T // VỀ CHÚNG TÔI]
+      <header className="rounded-2xl border border-[#E5E7EB] bg-white p-6">
+        <span className="inline-flex rounded-full bg-[#EBF3FF] px-3 py-1 text-xs font-semibold text-[#0A4396]">
+          Về LHU Mini Mart
         </span>
-        <h1 className="font-display mt-3 text-2xl font-extrabold text-[#16213E] sm:text-3xl">
-          LHU Mini Mart — Sàn Thương mại Nội bộ cho Cộng đồng ĐH Lạc Hồng
+        <h1 className="mt-3 text-2xl font-bold text-[#111827] sm:text-3xl">
+          LHU Mini Mart — Siêu thị &amp; Đồ ăn Sinh viên ĐH Lạc Hồng
         </h1>
-        <p className="mt-2 text-sm leading-relaxed text-[#52607A]">
+        <p className="mt-2 text-sm leading-relaxed text-[#64748B]">
           Sinh ra từ nhu cầu thật của sinh viên &amp; giảng viên LHU tại Biên Hòa: ăn ngon giá gốc
-          không phải chen chúc giữa nắng trưa, mua gấp bút giấy trước giờ thi và mở gian hàng khởi
-          nghiệp ngay trong sân trường.
+          không phải chen chúc giữa nắng trưa và mua nhanh đồ dùng học tập trước giờ vào lớp.
         </p>
       </header>
 
-      <div className="clay-surface space-y-4 rounded-3xl border border-[#D8E2EE] bg-[#FAF9F5] p-6 text-sm leading-relaxed text-[#52607A]">
-        <h2 className="font-display text-lg font-extrabold text-[#16213E]">
-          3 Nguồn hàng Minh bạch trên 1 Nền tảng
+      <div className="space-y-4 rounded-2xl border border-[#E5E7EB] bg-white p-6 text-sm leading-relaxed text-[#64748B]">
+        <h2 className="text-lg font-bold text-[#111827]">
+          Cam kết Minh bạch cho Cộng đồng LHU
         </h2>
         <ul className="list-disc space-y-2 pl-5">
           <li>
-            <strong className="text-[#16213E]">Quán đối tác quanh LHU (0% đội giá):</strong> Giữ
-            đúng giá bán tại quán; quán chỉ chia sẻ 5% hoa hồng vận hành cuối đợt để sinh viên không
-            bao giờ bị đội giá 25–35% như các app giao đồ ăn đại trà.
+            <strong className="text-[#111827]">Quán đối tác quanh LHU (0% đội giá):</strong> Giữ
+            đúng giá bán tại quán, gom chuyến theo đợt để tối ưu chi phí giao nhận cho sinh viên.
           </li>
           <li>
-            <strong className="text-[#16213E]">Kho bán lẻ LHU Mini Mart:</strong> Nước uống ướp
-            lạnh, đồ ăn vặt và bộ cứu nguy phòng thi (bút bi, bút chì 2B, giấy thi A4) luôn sẵn hàng
-            ghép chung mọi đợt.
+            <strong className="text-[#111827]">Kho bán lẻ LHU Mini Mart:</strong> Nước uống ướp
+            lạnh, đồ ăn vặt và đồ dùng học tập/phòng thi (bút bi, bút chì 2B, giấy thi A4) luôn sẵn
+            hàng ghép chung mọi đợt.
           </li>
           <li>
-            <strong className="text-[#16213E]">Góc Khởi nghiệp / Shop Sinh viên LHU:</strong> Sân
-            chơi kiểm duyệt cho sinh viên LHU bán đồ handmade, đồ ăn nhà làm, giáo trình cũ — hỗ trợ
-            cả Trạm Ngăn A–F (3.000đ) lẫn tự giao sân trường 0đ ship.
+            <strong className="text-[#111827]">Nhận hàng 15 giây tại Trạm Ngăn A–F:</strong> Dùng
+            mã 4 ký tự bảo mật, tuyệt đối không in MSSV hay số điện thoại lên tem giấy.
           </li>
         </ul>
 
         <div className="flex flex-wrap gap-2 pt-2">
           <Link
             href="/"
-            className="rounded-full bg-[#16213E] px-4 py-2 text-xs font-bold text-[#FAF9F5] hover:bg-[#D85A2A]"
+            className="rounded-full bg-[#0A4396] px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-[#08357A]"
           >
             Khám phá thực đơn hôm nay
           </Link>
           <Link
             href="/chinh-sach-giao-hang"
-            className="rounded-full border border-[#D8E2EE] bg-white px-4 py-2 text-xs font-bold text-[#16213E]"
+            className="rounded-full border border-[#E5E7EB] bg-white px-5 py-2.5 text-xs font-semibold text-[#111827] hover:border-[#0A4396]"
           >
             Xem chính sách giao nhận →
           </Link>

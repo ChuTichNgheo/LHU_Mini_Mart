@@ -6,8 +6,9 @@ import re
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.core.geo import MapPinUpdate, validate_wgs84_pair
 from app.modules.vendors.models import (
     ComplianceStatus,
     VendorConfirmationMode,
@@ -37,13 +38,23 @@ class VendorCreate(BaseModel):
     cover_image_url: str | None = Field(default=None, max_length=500)
     story: str | None = Field(default=None, max_length=600)
     vendor_type: VendorType = VendorType.PARTNER
-    zone_id: uuid.UUID
+    campus_ids: list[uuid.UUID] = Field(default_factory=list, max_length=50)
     confirmation_mode: VendorConfirmationMode = VendorConfirmationMode.SELF_MANAGED
     vendor_status: VendorStatus = VendorStatus.OPEN
     total_portions_per_slot: int = Field(default=50, ge=0, le=5000)
     current_commission_rate: float = Field(default=0.05, ge=0.0, le=0.5)
-    map_x: float
-    map_y: float
+    map_x: float | None = Field(default=None, ge=-180.0, le=180.0, allow_inf_nan=False)
+    map_y: float | None = Field(default=None, ge=-90.0, le=90.0, allow_inf_nan=False)
+    is_pinned: bool = False
+
+    @model_validator(mode="after")
+    def check_coords(self) -> VendorCreate:
+        validate_wgs84_pair(self.map_x, self.map_y, is_pinned=self.is_pinned)
+        return self
+
+
+class VendorCampusesUpdate(BaseModel):
+    campus_ids: list[uuid.UUID] = Field(default_factory=list, max_length=50)
 
 
 class VendorOut(BaseModel):
@@ -57,13 +68,14 @@ class VendorOut(BaseModel):
     cover_image_url: str | None = None
     story: str | None = None
     vendor_type: VendorType
-    zone_id: uuid.UUID
+    campus_ids: list[uuid.UUID] = Field(default_factory=list)
     confirmation_mode: VendorConfirmationMode
     vendor_status: VendorStatus
     total_portions_per_slot: int
     current_commission_rate: float
-    map_x: float
-    map_y: float
+    map_x: float | None = None
+    map_y: float | None = None
+    is_pinned: bool = False
     student_faculty: str | None = None
     approval_status: str = "APPROVED"
     approval_note: str | None = None
@@ -134,12 +146,18 @@ class VendorAccountProvisionRequest(BaseModel):
     name: str = Field(..., min_length=2, max_length=120)
     short_name: str = Field(..., min_length=2, max_length=32)
     vendor_type: VendorType = VendorType.PARTNER
-    zone_id: uuid.UUID
+    campus_ids: list[uuid.UUID] = Field(default_factory=list, max_length=50)
     confirmation_mode: VendorConfirmationMode = VendorConfirmationMode.SELF_MANAGED
     total_portions_per_slot: int = Field(default=50, ge=0, le=5000)
     current_commission_rate: float = Field(default=0.05, ge=0.0, le=0.5)
-    map_x: float = Field(default=106.7955)
-    map_y: float = Field(default=10.9554)
+    map_x: float | None = Field(default=None, ge=-180.0, le=180.0, allow_inf_nan=False)
+    map_y: float | None = Field(default=None, ge=-90.0, le=90.0, allow_inf_nan=False)
+    is_pinned: bool = False
+
+    @model_validator(mode="after")
+    def check_coords(self) -> VendorAccountProvisionRequest:
+        validate_wgs84_pair(self.map_x, self.map_y, is_pinned=self.is_pinned)
+        return self
 
     @field_validator("owner_email")
     @classmethod
@@ -200,3 +218,26 @@ class VendorPasswordResetOut(BaseModel):
     owner_email: str
     issued_password: str
     unlocked_account: bool
+
+
+__all__ = [
+    "AdminVendorAccountOut",
+    "MapPinUpdate",
+    "VendorAccountProvisionOut",
+    "VendorAccountProvisionRequest",
+    "VendorAccountStatusUpdate",
+    "VendorCampusesUpdate",
+    "VendorCommissionHistoryOut",
+    "VendorCommissionUpdate",
+    "VendorComplianceOut",
+    "VendorComplianceUpdate",
+    "VendorCreate",
+    "VendorHybridModeUpdate",
+    "VendorOut",
+    "VendorOwnerAccountOut",
+    "VendorPasswordResetOut",
+    "VendorPasswordResetRequest",
+    "VendorPublicDetailOut",
+    "VendorStatusUpdate",
+    "mask_bank_account",
+]

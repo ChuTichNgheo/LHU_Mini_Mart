@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.errors import ApiResponse
+from app.core.feature_flags import require_feature_flag
 from app.core.rbac import CurrentUser, UserRole, require_roles
 from app.modules.reviews import service
 from app.modules.reviews.models import ReviewStatus
@@ -21,8 +22,14 @@ from app.modules.reviews.schemas import (
 
 router = APIRouter(prefix="/api/v1/reviews", tags=["Verified Reviews"])
 
+_require_reviews = require_feature_flag("enable_reviews")
 
-@router.get("/products/{product_id}", response_model=ApiResponse[ProductReviewSummaryOut])
+
+@router.get(
+    "/products/{product_id}",
+    response_model=ApiResponse[ProductReviewSummaryOut],
+    dependencies=[Depends(_require_reviews)],
+)
 async def get_product_reviews(
     request: Request,
     product_id: uuid.UUID,
@@ -37,6 +44,7 @@ async def get_product_reviews(
     "",
     status_code=status.HTTP_201_CREATED,
     response_model=ApiResponse[ReviewOut],
+    dependencies=[Depends(_require_reviews)],
 )
 async def create_review(
     request: Request,

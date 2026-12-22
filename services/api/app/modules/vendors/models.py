@@ -1,4 +1,4 @@
-"""ORM Models cho Quán đối tác / Kho nội bộ LHU, Compliance & Lịch sử hoa hồng."""
+"""ORM Models cho Quán đối tác / Kho nội bộ LHU / Shop SV, Compliance & Lịch sử hoa hồng."""
 
 from __future__ import annotations
 
@@ -56,8 +56,27 @@ class ComplianceStatus(StrEnum):
     REJECTED = "REJECTED"
 
 
+class VendorCampus(Base):
+    """Bảng nối nhiều-nhiều vendor_campuses — Xác định các cơ sở mỗi Quán/Kho/Shop SV phục vụ."""
+
+    __tablename__ = "vendor_campuses"
+
+    vendor_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("vendors.id", ondelete="CASCADE"),
+        primary_key=True,
+        index=True,
+    )
+    campus_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("campuses.id", ondelete="CASCADE"),
+        primary_key=True,
+        index=True,
+    )
+
+
 class Vendor(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Bảng vendors — Quán đối tác quanh LHU và Kho bán lẻ nội bộ LHU."""
+    """Bảng vendors — Quán đối tác quanh LHU, Kho bán lẻ nội bộ LHU & Shop Sinh viên."""
 
     __tablename__ = "vendors"
 
@@ -75,12 +94,6 @@ class Vendor(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     vendor_type: Mapped[str] = mapped_column(
         String(20), default=VendorType.PARTNER.value, nullable=False
     )
-    zone_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("delivery_zones.id", ondelete="RESTRICT"),
-        nullable=False,
-        index=True,
-    )
     confirmation_mode: Mapped[str] = mapped_column(
         String(20), default=VendorConfirmationMode.SELF_MANAGED.value, nullable=False
     )
@@ -89,8 +102,11 @@ class Vendor(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     total_portions_per_slot: Mapped[int] = mapped_column(Integer, default=50, nullable=False)
     current_commission_rate: Mapped[float] = mapped_column(Float, default=0.05, nullable=False)
-    map_x: Mapped[float] = mapped_column(Float, nullable=False)
-    map_y: Mapped[float] = mapped_column(Float, nullable=False)
+    map_x: Mapped[float | None] = mapped_column(Float, nullable=True)
+    map_y: Mapped[float | None] = mapped_column(Float, nullable=True)
+    is_pinned: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
     # Trường mở rộng cho Shop Sinh viên LHU (STUDENT_SHOP) & kiểm duyệt hồ sơ
     student_faculty: Mapped[str | None] = mapped_column(String(100), nullable=True)
     student_card_photo_url: Mapped[str | None] = mapped_column(String(500), nullable=True)

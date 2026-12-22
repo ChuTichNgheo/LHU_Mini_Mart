@@ -2,21 +2,20 @@
 
 import { ApiClientError } from "@lhu-mini-mart/api-client";
 import type { Order, OrderVietQr, PickupTicket } from "@lhu-mini-mart/shared-types";
-import { VndFlow } from "@/components/vnd-flow";
 import {
-  ArrowSquareOut,
-  CheckCircle,
-  ClockCountdown,
+  AlertCircle,
+  CheckCircle2,
+  Clock,
   Copy,
-  DownloadSimple,
+  Download,
+  ExternalLink,
   QrCode,
   ShieldCheck,
-  Sparkle,
-  WarningCircle,
-} from "@phosphor-icons/react";
+} from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useApiClient } from "@/components/api-provider";
+import { VndFlow } from "@/components/vnd-flow";
 import { formatVnd } from "@/features/cart/cart-logic";
 import { triggerHaptic } from "@/lib/haptics";
 
@@ -36,7 +35,7 @@ async function fireCelebrationConfetti() {
   try {
     const mod = await import("canvas-confetti");
     const confetti = mod.default;
-    const colors = ["#D85A2A", "#16213E", "#1F7A72", "#D98A1F", "#FAF9F5"];
+    const colors = ["#0A4396", "#2563EB", "#FFD600", "#10B981", "#EBF3FF"];
     confetti({ particleCount: 70, spread: 68, origin: { x: 0.25, y: 0.65 }, colors });
     confetti({ particleCount: 70, spread: 68, origin: { x: 0.75, y: 0.65 }, colors });
   } catch {
@@ -61,7 +60,7 @@ export function VietQrPaymentPanel({ order, onPaymentVerified }: VietQrPaymentPa
     verifiedOnceRef.current = true;
     setVerified(true);
     triggerHaptic("success");
-    toast.success(`Đã nhận thanh toán đơn #${order.short_code}! Đang mở thẻ nhận hàng...`);
+    toast.success(`Đã nhận thanh toán đơn #${order.short_code}!`);
     void fireCelebrationConfetti();
 
     let ticket: PickupTicket | null = null;
@@ -75,7 +74,6 @@ export function VietQrPaymentPanel({ order, onPaymentVerified }: VietQrPaymentPa
     onPaymentVerified(ticket);
   }, [api, onPaymentVerified, order.delivery_mode, order.id, order.short_code, order.station_id]);
 
-  // 1. Nạp thông tin VietQR động chuẩn Napas
   useEffect(() => {
     let active = true;
     async function loadQr() {
@@ -104,7 +102,6 @@ export function VietQrPaymentPanel({ order, onPaymentVerified }: VietQrPaymentPa
     };
   }, [api, handleVerified, order.id]);
 
-  // 2. Đồng hồ đếm ngược giữ suất 10 phút
   useEffect(() => {
     if (verified || remainingSec <= 0) return;
     const timer = window.setInterval(() => {
@@ -113,7 +110,6 @@ export function VietQrPaymentPanel({ order, onPaymentVerified }: VietQrPaymentPa
     return () => window.clearInterval(timer);
   }, [verified, remainingSec]);
 
-  // 3. Kết nối SSE realtime (dùng fetch ReadableStream để gửi Bearer token an toàn) + polling dự phòng
   useEffect(() => {
     if (verified) return;
     const controller = new AbortController();
@@ -151,7 +147,7 @@ export function VietQrPaymentPanel({ order, onPaymentVerified }: VietQrPaymentPa
           }
         }
       } catch {
-        // Fallback sang polling bên dưới nếu trình duyệt hoặc proxy ngắt stream
+        // Fallback sang polling bên dưới
       } finally {
         if (!closed) setSseConnected(false);
       }
@@ -215,10 +211,10 @@ export function VietQrPaymentPanel({ order, onPaymentVerified }: VietQrPaymentPa
 
   if (loading) {
     return (
-      <div className="clay-surface rounded-3xl border border-[#D8E2EE] bg-[#FAF9F5] p-6 text-center">
-        <div className="mx-auto h-52 w-52 animate-pulse rounded-2xl bg-[#EDF3FA]" />
-        <p className="mt-3 text-xs font-semibold text-[#52607A]">
-          Đang khởi tạo mã VietQR Napas động cho đơn #{order.short_code}...
+      <div className="rounded-2xl border border-[#E5E7EB] bg-white p-6 text-center">
+        <div className="mx-auto h-52 w-52 animate-pulse rounded-2xl bg-[#F5F7FA]" />
+        <p className="mt-3 text-xs font-medium text-[#64748B]">
+          Đang khởi tạo mã VietQR Napas cho đơn #{order.short_code}...
         </p>
       </div>
     );
@@ -226,9 +222,9 @@ export function VietQrPaymentPanel({ order, onPaymentVerified }: VietQrPaymentPa
 
   if (errorMsg || !qrData) {
     return (
-      <div className="rounded-3xl border border-[#F8CFC3] bg-[#FFF2EE] p-5 text-sm font-semibold text-[#B84C32]">
+      <div className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm font-medium text-rose-700">
         <div className="flex items-center gap-2">
-          <WarningCircle size={20} weight="duotone" aria-hidden="true" />
+          <AlertCircle className="h-5 w-5" aria-hidden="true" />
           <span>{errorMsg ?? "Không lấy được thông tin VietQR"}</span>
         </div>
       </div>
@@ -241,53 +237,51 @@ export function VietQrPaymentPanel({ order, onPaymentVerified }: VietQrPaymentPa
   return (
     <section
       aria-label="Thanh toán VietQR Napas"
-      className="clay-surface overflow-hidden rounded-3xl border border-[#D8E2EE] bg-[#FAF9F5]"
+      className="overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white"
     >
-      {/* Thanh trạng thái & đếm ngược 10 phút */}
       <div
-        className={`flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs font-extrabold sm:px-5 ${
+        className={`flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs font-semibold sm:px-5 ${
           verified
-            ? "bg-[#1F7A72] text-white"
+            ? "bg-emerald-600 text-white"
             : isExpired
-              ? "bg-[#B84C32] text-white"
+              ? "bg-rose-600 text-white"
               : isUrgent
-                ? "bg-[#D85A2A] text-white"
-                : "bg-[#16213E] text-[#FAF9F5]"
+                ? "bg-amber-600 text-white"
+                : "bg-[#0A4396] text-white"
         }`}
       >
         <span className="inline-flex items-center gap-1.5">
           {verified ? (
             <>
-              <CheckCircle size={16} weight="fill" aria-hidden="true" />
-              Đã xác nhận tiền về tự động!
+              <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+              Đã xác nhận thanh toán tự động
             </>
           ) : (
             <>
-              <QrCode size={16} weight="duotone" aria-hidden="true" />
+              <QrCode className="h-4 w-4" aria-hidden="true" />
               VietQR 24/7 · {sseConnected ? "Đang lắng nghe realtime" : "Tự động đối soát"}
             </>
           )}
         </span>
 
         {!verified && (
-          <span className="font-mono-code inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-extrabold">
-            <ClockCountdown size={14} weight="fill" aria-hidden="true" />
+          <span className="tabular-nums inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-bold">
+            <Clock className="h-3.5 w-3.5" aria-hidden="true" />
             {isExpired ? "Hết hạn giữ suất" : `Giữ suất ${formatCountdown(remainingSec)}`}
           </span>
         )}
       </div>
 
       <div className="grid gap-5 p-4 sm:grid-cols-12 sm:p-5">
-        {/* Cột ảnh QR */}
         <div className="flex flex-col items-center sm:col-span-5">
-          <div className="relative overflow-hidden rounded-2xl border border-[#D8E2EE] bg-white p-3 shadow-xs">
+          <div className="relative overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white p-3">
             <img
               src={qrData.qr_image_url}
               alt={`Mã VietQR thanh toán đơn #${qrData.short_code}`}
               className={`h-52 w-52 object-contain ${isExpired ? "opacity-30 grayscale" : ""}`}
             />
             {isExpired && (
-              <div className="absolute inset-0 flex items-center justify-center bg-[#16213E]/60 p-3 text-center text-xs font-extrabold text-white">
+              <div className="absolute inset-0 flex items-center justify-center bg-[#111827]/65 p-3 text-center text-xs font-bold text-white">
                 Mã QR đã hết hạn giữ suất 10 phút
               </div>
             )}
@@ -298,9 +292,9 @@ export function VietQrPaymentPanel({ order, onPaymentVerified }: VietQrPaymentPa
               type="button"
               disabled={downloading || isExpired}
               onClick={handleSaveQr}
-              className="touch-target inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-[#D8E2EE] bg-white px-3 text-xs font-bold text-[#16213E] transition hover:border-[#16213E] disabled:opacity-50"
+              className="touch-target inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-white px-3 text-xs font-semibold text-[#111827] transition hover:border-[#0A4396] disabled:opacity-50"
             >
-              <DownloadSimple size={15} weight="duotone" className="text-[#D85A2A]" />
+              <Download className="h-3.5 w-3.5 text-[#0A4396]" />
               {downloading ? "Đang lưu..." : "Lưu ảnh QR"}
             </button>
 
@@ -308,96 +302,87 @@ export function VietQrPaymentPanel({ order, onPaymentVerified }: VietQrPaymentPa
               href={qrData.deeplink_url}
               target="_blank"
               rel="noopener noreferrer"
-              className={`touch-target inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-[#D85A2A] px-3 text-xs font-extrabold text-white transition hover:bg-[#BF481C] ${
+              className={`touch-target inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-[#0A4396] px-3 text-xs font-semibold text-white transition hover:bg-[#08357A] ${
                 isExpired ? "pointer-events-none opacity-50" : ""
               }`}
             >
-              <ArrowSquareOut size={15} weight="bold" />
+              <ExternalLink className="h-3.5 w-3.5" />
               Mở App NH
             </a>
           </div>
         </div>
 
-        {/* Cột thông tin chuyển khoản 1 chạm */}
         <div className="flex flex-col justify-between space-y-3 sm:col-span-7">
-          <div className="space-y-2 rounded-2xl border border-[#D8E2EE] bg-white p-3.5 text-xs">
-            <div className="flex items-center justify-between gap-2 border-b border-[#EDF3FA] pb-2">
-              <span className="text-[#52607A]">Ngân hàng</span>
-              <span className="font-extrabold text-[#16213E]">
+          <div className="space-y-2.5 rounded-xl border border-[#E5E7EB] bg-[#F5F7FA] p-3.5 text-xs">
+            <div className="flex items-center justify-between gap-2 border-b border-[#E5E7EB] pb-2">
+              <span className="text-[#64748B]">Ngân hàng</span>
+              <span className="font-bold text-[#111827]">
                 {qrData.bank_code} · {qrData.account_name}
               </span>
             </div>
 
-            <div className="flex items-center justify-between gap-2 border-b border-[#EDF3FA] pb-2">
+            <div className="flex items-center justify-between gap-2 border-b border-[#E5E7EB] pb-2">
               <div>
-                <span className="block text-[11px] text-[#52607A]">Số tài khoản</span>
-                <span className="font-mono-code text-sm font-extrabold text-[#16213E]">
+                <span className="block text-[11px] text-[#64748B]">Số tài khoản</span>
+                <span className="tabular-nums text-sm font-bold text-[#111827]">
                   {qrData.account_no}
                 </span>
               </div>
               <button
                 type="button"
                 onClick={() => void handleCopy("số tài khoản", qrData.account_no)}
-                className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#D8E2EE] bg-[#FAF9F5] px-2.5 text-[11px] font-bold text-[#16213E] hover:border-[#16213E]"
+                className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-[11px] font-semibold text-[#111827] hover:border-[#0A4396]"
               >
-                <Copy size={13} weight="duotone" />
+                <Copy className="h-3.5 w-3.5" />
                 Copy
               </button>
             </div>
 
-            <div className="flex items-center justify-between gap-2 border-b border-[#EDF3FA] pb-2">
+            <div className="flex items-center justify-between gap-2 border-b border-[#E5E7EB] pb-2">
               <div>
-                <span className="block text-[11px] text-[#52607A]">Số tiền chính xác</span>
-                <span className="font-mono-code text-base font-black text-[#D85A2A]">
+                <span className="block text-[11px] text-[#64748B]">Số tiền chính xác</span>
+                <span className="tabular-nums text-base font-bold text-[#0A4396]">
                   <VndFlow value={qrData.amount} />
                 </span>
               </div>
               <button
                 type="button"
                 onClick={() => void handleCopy("số tiền", String(qrData.amount))}
-                className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#D8E2EE] bg-[#FAF9F5] px-2.5 text-[11px] font-bold text-[#16213E] hover:border-[#16213E]"
+                className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 text-[11px] font-semibold text-[#111827] hover:border-[#0A4396]"
               >
-                <Copy size={13} weight="duotone" />
+                <Copy className="h-3.5 w-3.5" />
                 Copy
               </button>
             </div>
 
             <div className="flex items-center justify-between gap-2">
               <div>
-                <span className="block text-[11px] text-[#52607A]">
-                  Nội dung chuyển khoản (bắt buộc giữ nguyên)
+                <span className="block text-[11px] text-[#64748B]">
+                  Nội dung chuyển khoản (giữ nguyên)
                 </span>
-                <code className="font-mono-code mt-0.5 inline-block rounded-md bg-[#FFF1EB] px-2 py-0.5 text-sm font-black text-[#B84217]">
+                <span className="tabular-nums mt-0.5 inline-block rounded-md bg-[#EBF3FF] px-2 py-0.5 text-sm font-bold text-[#0A4396]">
                   {qrData.transfer_content}
-                </code>
+                </span>
               </div>
               <button
                 type="button"
                 onClick={() => void handleCopy("nội dung CK", qrData.transfer_content)}
-                className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#F5C6B3] bg-[#FFF1EB] px-2.5 text-[11px] font-extrabold text-[#B84217] hover:bg-[#D85A2A] hover:text-white"
+                className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#0A4396] px-2.5 text-[11px] font-semibold text-white hover:bg-[#08357A]"
               >
-                <Copy size={13} weight="bold" />
+                <Copy className="h-3.5 w-3.5" />
                 Copy
               </button>
             </div>
           </div>
 
-          <div className="flex items-start gap-2 rounded-2xl border border-[#BDE3DD] bg-[#EAF6F4] p-3 text-[11px] leading-relaxed text-[#175F58]">
-            <ShieldCheck size={16} weight="duotone" className="mt-0.5 shrink-0" />
+          <div className="flex items-start gap-2 rounded-xl border border-[#BFDBFE] bg-[#EBF3FF] p-3 text-[11px] leading-relaxed text-[#0A4396]">
+            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
             <span>
-              Chuyển đúng <strong className="font-mono-code">{formatVnd(qrData.amount)}</strong> và
-              nội dung <strong className="font-mono-code">{qrData.transfer_content}</strong>. Hệ
-              thống tự xác nhận trong <strong>2–5 giây</strong> và mở ngay thẻ{" "}
-              <strong>Boarding Pass</strong>!
+              Chuyển đúng <strong className="tabular-nums">{formatVnd(qrData.amount)}</strong> và
+              nội dung <strong className="tabular-nums">{qrData.transfer_content}</strong>. Hệ
+              thống tự xác nhận sau <strong>2–5 giây</strong> và mở phiếu nhận hàng ngay lập tức.
             </span>
           </div>
-
-          {verified && (
-            <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#1F7A72]">
-              <Sparkle size={15} weight="fill" aria-hidden="true" />
-              Thanh toán hoàn tất — Boarding Pass của bạn đã sẵn sàng!
-            </div>
-          )}
         </div>
       </div>
     </section>

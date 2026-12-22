@@ -2,6 +2,8 @@ import { z } from "zod";
 import {
   CampusShortCodeSchema,
   CompartmentCodeSchema,
+  LatitudeSchema,
+  LongitudeSchema,
 } from "./campus.js";
 import {
   CommissionRateSchema,
@@ -251,6 +253,41 @@ export const DeliveryTaskSchema = z.object({
   completed_at: IsoDateTimeSchema.nullable(),
 });
 export type DeliveryTask = z.infer<typeof DeliveryTaskSchema>;
+
+/** 4 mốc trạng thái thực địa của Shipper (Checkpoint Tracking qua SSE, không GPS nền). */
+export const SHIPPER_CHECKPOINT_TYPES = [
+  "COLLECTING_AT_VENDOR",
+  "COLLECTED_VENDOR",
+  "HEADING_TO_STATION",
+  "AT_STATION",
+] as const;
+export const ShipperCheckpointTypeSchema = z.enum(SHIPPER_CHECKPOINT_TYPES);
+export type ShipperCheckpointType = z.infer<typeof ShipperCheckpointTypeSchema>;
+
+export const ShipperCheckpointSchema = z.object({
+  shipper_id: UuidSchema,
+  checkpoint_type: ShipperCheckpointTypeSchema,
+  target_id: UuidSchema,
+  target_kind: z.enum(["VENDOR", "STATION"]),
+  target_name: z.string().trim().min(1).max(160),
+  label: z.string().trim().min(1).max(200),
+  lat: LatitudeSchema.nullable(),
+  lng: LongitudeSchema.nullable(),
+  basket_used_units: z.number().int().min(0),
+  basket_capacity_units: z.number().int().min(1),
+  updated_at: IsoDateTimeSchema,
+});
+export type ShipperCheckpoint = z.infer<typeof ShipperCheckpointSchema>;
+
+export const RecordShipperCheckpointRequestSchema = z.object({
+  shipper_id: UuidSchema.nullable().optional(),
+  checkpoint_type: ShipperCheckpointTypeSchema,
+  target_id: UuidSchema,
+  slot_id: UuidSchema.nullable().optional(),
+  basket_used_units: z.number().int().min(0).max(500).nullable().optional(),
+  note: z.string().trim().max(160).nullable().optional(),
+});
+export type RecordShipperCheckpointRequest = z.infer<typeof RecordShipperCheckpointRequestSchema>;
 
 /** DTO tạo đơn đa nguồn từ giỏ hàng Customer PWA (có idempotency_key chống double-submit). */
 export const CreateOrderItemInputSchema = z.object({

@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.errors import ApiResponse
+from app.core.feature_flags import require_feature_flag
 from app.core.rbac import CurrentUser, UserRole, require_roles
 from app.modules.catalog.schemas import ProductOut
 from app.modules.orders.schemas import VendorOrderOut
@@ -20,15 +21,18 @@ from app.modules.student_shops.schemas import (
     StudentProductSubmitRequest,
     StudentShopApplyRequest,
 )
-from app.modules.vendors.schemas import VendorOut
+from app.modules.vendors.schemas import VendorCampusesUpdate, VendorOut
 
 router = APIRouter(prefix="/api/v1/student-shops", tags=["Student Shops Marketplace"])
+
+_require_student_shop = require_feature_flag("enable_student_shop")
 
 
 @router.post(
     "/apply",
     status_code=status.HTTP_201_CREATED,
     response_model=ApiResponse[VendorOut],
+    dependencies=[Depends(_require_student_shop)],
 )
 async def apply_for_student_shop(
     request: Request,
@@ -42,7 +46,11 @@ async def apply_for_student_shop(
     return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
 
 
-@router.get("/me", response_model=ApiResponse[MyStudentShopOut])
+@router.get(
+    "/me",
+    response_model=ApiResponse[MyStudentShopOut],
+    dependencies=[Depends(_require_student_shop)],
+)
 async def get_my_shop(
     request: Request,
     actor: CurrentUser = Depends(
@@ -54,7 +62,28 @@ async def get_my_shop(
     return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
 
 
-@router.get("/me/orders", response_model=ApiResponse[list[VendorOrderOut]])
+@router.put(
+    "/me/campuses",
+    response_model=ApiResponse[VendorOut],
+    dependencies=[Depends(_require_student_shop)],
+)
+async def update_my_shop_campuses(
+    request: Request,
+    payload: VendorCampusesUpdate,
+    actor: CurrentUser = Depends(
+        require_roles(UserRole.CUSTOMER, UserRole.VENDOR, UserRole.SHIPPER, UserRole.ADMIN)
+    ),
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[VendorOut]:
+    data = await service.update_my_student_shop_campuses(db, payload, actor)
+    return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.get(
+    "/me/orders",
+    response_model=ApiResponse[list[VendorOrderOut]],
+    dependencies=[Depends(_require_student_shop)],
+)
 async def get_my_shop_orders(
     request: Request,
     actor: CurrentUser = Depends(
@@ -70,6 +99,7 @@ async def get_my_shop_orders(
     "/products",
     status_code=status.HTTP_201_CREATED,
     response_model=ApiResponse[ProductOut],
+    dependencies=[Depends(_require_student_shop)],
 )
 async def submit_product(
     request: Request,

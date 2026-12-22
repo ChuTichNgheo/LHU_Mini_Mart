@@ -124,12 +124,16 @@ class TooManyRequestsError(AppError):
         retry_after_seconds: int,
         message: str = "Quá nhiều yêu cầu, vui lòng thử lại sau",
         code: str = "RATE_LIMITED",
+        details: dict[str, Any] | None = None,
     ) -> None:
+        merged_details: dict[str, Any] = {"retry_after_seconds": retry_after_seconds}
+        if details:
+            merged_details.update(details)
         super().__init__(
             status_code=429,
             code=code,
             message=message,
-            details={"retry_after_seconds": retry_after_seconds},
+            details=merged_details,
             headers={"Retry-After": str(retry_after_seconds)},
         )
 

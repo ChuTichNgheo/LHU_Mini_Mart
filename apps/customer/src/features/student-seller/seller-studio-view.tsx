@@ -2,39 +2,41 @@
 
 import { ApiClientError } from "@lhu-mini-mart/api-client";
 import type {
+  Campus,
   Category,
-  DeliveryZone,
   Product,
   ProductOriginType,
   Vendor,
   VendorOrder,
 } from "@lhu-mini-mart/shared-types";
 import {
-  ArrowClockwise,
+  AlertCircle,
   ArrowRight,
-  ArrowSquareOut,
   Camera,
-  CheckCircle,
-  ClockCountdown,
+  CheckCircle2,
+  Clock,
+  ExternalLink,
   Handshake,
   Package,
   Plus,
   Receipt,
+  RefreshCw,
   ShieldCheck,
-  Sparkle,
-  Storefront,
-  Trash,
-  WarningCircle,
+  Store,
+  Trash2,
   X,
-} from "@phosphor-icons/react";
+} from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { toast } from "sonner";
 import { Drawer } from "vaul";
 import { useApiClient } from "@/components/api-provider";
-import { LhuMascot } from "@/components/lhu-mascot";
 import { useAuth } from "@/features/auth/auth-context";
 import { formatVnd } from "@/features/cart/cart-logic";
+import {
+  FeatureUnavailableNotice,
+  useFeatureFlags,
+} from "@/features/config/feature-flags-context";
 import { triggerHaptic } from "@/lib/haptics";
 
 const ORIGIN_OPTIONS: Array<{ value: ProductOriginType; label: string; desc: string }> = [
@@ -48,6 +50,7 @@ type StudioTab = "PRODUCTS" | "ORDERS" | "PROFILE";
 
 export function SellerStudioView() {
   const api = useApiClient();
+  const { flags } = useFeatureFlags();
   const { isAuthenticated, isLoading: authLoading, user } = useAuth();
 
   const [loading, setLoading] = useState(true);
@@ -56,18 +59,17 @@ export function SellerStudioView() {
   const [pendingCount, setPendingCount] = useState(0);
   const [approvedCount, setApprovedCount] = useState(0);
   const [shopOrders, setShopOrders] = useState<VendorOrder[]>([]);
-  const [zones, setZones] = useState<DeliveryZone[]>([]);
+  const [campuses, setCampuses] = useState<Campus[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
 
   const [activeTab, setActiveTab] = useState<StudioTab>("PRODUCTS");
   const [addSheetOpen, setAddSheetOpen] = useState(false);
 
-  // Form đăng ký Shop mới
   const [shopName, setShopName] = useState("");
   const [shortName, setShortName] = useState("");
   const [faculty, setFaculty] = useState("");
   const [story, setStory] = useState("");
-  const [zoneId, setZoneId] = useState("");
+  const [campusId, setCampusId] = useState("");
   const [supportStation, setSupportStation] = useState(true);
   const [supportMeetup, setSupportMeetup] = useState(true);
   const [coverUrl, setCoverUrl] = useState("");
@@ -75,7 +77,6 @@ export function SellerStudioView() {
   const [uploadingShopImg, setUploadingShopImg] = useState(false);
   const [submittingShop, setSubmittingShop] = useState(false);
 
-  // Form đăng sản phẩm mới
   const [prodCategoryId, setProdCategoryId] = useState("");
   const [prodName, setProdName] = useState("");
   const [prodDesc, setProdDesc] = useState("");
@@ -87,27 +88,26 @@ export function SellerStudioView() {
   const [prodGallery, setProdGallery] = useState<string[]>([]);
   const [uploadingProdImg, setUploadingProdImg] = useState(false);
   const [submittingProd, setSubmittingProd] = useState(false);
-
   const [actionOrderId, setActionOrderId] = useState<string | null>(null);
 
   const loadStudio = useCallback(async () => {
+    if (!flags.enable_student_shop) return;
     setLoading(true);
     try {
-      const [myShop, zoneList, catList] = await Promise.all([
+      const [myShop, campusList, catList] = await Promise.all([
         api.getMyStudentShop(),
-        api.listZones(),
+        api.listCampuses(),
         api.listCategories(),
       ]);
       setShop(myShop.shop);
       setProducts(myShop.products);
       setPendingCount(myShop.pending_product_count);
       setApprovedCount(myShop.approved_product_count);
-      setZones(zoneList);
+      setCampuses(campusList);
       setCategories(catList);
 
-      if (zoneList[0] && !zoneId) setZoneId(zoneList[0].id);
-      const studentCat =
-        catList.find((c) => c.slug === "student-market") ?? catList[0];
+      if (campusList[0] && !campusId) setCampusId(campusList[0].id);
+      const studentCat = catList.find((c) => c.slug === "student-market") ?? catList[0];
       if (studentCat && !prodCategoryId) setProdCategoryId(studentCat.id);
 
       if (myShop.shop?.approval_status === "APPROVED") {
@@ -118,23 +118,31 @@ export function SellerStudioView() {
           setShopOrders([]);
         }
       }
-    } catch (err) {
-      toast.error(
-        err instanceof ApiClientError ? err.message : "Không tải được dữ liệu Student Seller Studio."
-      );
+    } catch {
+      // Giữ trạng thái hiện tại
     } finally {
       setLoading(false);
     }
-  }, [api, prodCategoryId, zoneId]);
+  }, [api, campusId, flags.enable_student_shop, prodCategoryId]);
 
   useEffect(() => {
+    if (!flags.enable_student_shop) return;
     if (authLoading) return;
     if (!isAuthenticated) {
       setLoading(false);
       return;
     }
     void loadStudio();
-  }, [authLoading, isAuthenticated, loadStudio]);
+  }, [authLoading, flags.enable_student_shop, isAuthenticated, loadStudio]);
+
+  if (!flags.enable_student_shop) {
+    return (
+      <FeatureUnavailableNotice
+        title="Góc Shop Sinh viên tạm thời đóng"
+        description="Tính năng mở gian hàng khởi nghiệp sinh viên hiện đang tạm đóng. Bạn vẫn có thể đặt đồ ăn và đồ dùng học tập tại trang chủ."
+      />
+    );
+  }
 
   async function handleUploadShopImage(
     e: ChangeEvent<HTMLInputElement>,
@@ -148,7 +156,7 @@ export function SellerStudioView() {
       if (target === "cover") setCoverUrl(res.url);
       else setStudentCardUrl(res.url);
       triggerHaptic("tap");
-      toast.success("Đã nén WebP & tải ảnh lên thành công");
+      toast.success("Đã tải ảnh lên thành công");
     } catch (err) {
       toast.error(err instanceof ApiClientError ? err.message : "Tải ảnh thất bại");
     } finally {
@@ -163,11 +171,11 @@ export function SellerStudioView() {
     if (supportStation) modes.push("STATION_BATCH");
     if (supportMeetup) modes.push("CAMPUS_MEETUP");
     if (modes.length === 0) {
-      toast.error("Vui lòng chọn ít nhất 1 hình thức giao hàng");
+      toast.error("Vui lòng chọn ít nhất 1 hình thức giao nhận");
       return;
     }
-    if (!zoneId) {
-      toast.error("Vui lòng chọn vùng hoạt động tại LHU");
+    if (!campusId) {
+      toast.error("Vui lòng chọn cơ sở hoạt động tại LHU");
       return;
     }
 
@@ -178,7 +186,7 @@ export function SellerStudioView() {
         short_name: shortName.trim() || shopName.trim().slice(0, 18),
         student_faculty: faculty.trim(),
         story: story.trim(),
-        zone_id: zoneId,
+        campus_ids: [campusId],
         cover_image_url: coverUrl || undefined,
         student_card_photo_url: studentCardUrl || undefined,
         supported_fulfillment: modes,
@@ -207,7 +215,7 @@ export function SellerStudioView() {
         }
       }
       triggerHaptic("tap");
-      toast.success("Đã nén WebP ảnh sản phẩm");
+      toast.success("Đã tải ảnh sản phẩm");
     } catch (err) {
       toast.error(err instanceof ApiClientError ? err.message : "Không tải được ảnh sản phẩm");
     } finally {
@@ -249,7 +257,7 @@ export function SellerStudioView() {
         quick_notes: quickNotes,
       });
       triggerHaptic("success");
-      toast.success("Đã gửi sản phẩm vào hàng chờ Admin duyệt!");
+      toast.success("Đã gửi sản phẩm vào hàng chờ duyệt!");
       setProdName("");
       setProdDesc("");
       setProdImageUrl("");
@@ -265,853 +273,503 @@ export function SellerStudioView() {
 
   async function handleOrderAction(
     vendorOrderId: string,
-    action: "confirm" | "ready" | "meetup-handover"
+    action: "CONFIRM" | "READY" | "MEETUP_HANDOVER"
   ) {
     setActionOrderId(vendorOrderId);
     try {
-      if (action === "confirm") {
+      if (action === "CONFIRM") {
         await api.confirmVendorOrder(vendorOrderId);
-        toast.success("Đã xác nhận nhận đơn!");
-      } else if (action === "ready") {
+        toast.success("Đã nhận đơn hàng!");
+      } else if (action === "READY") {
         await api.markVendorOrderReady(vendorOrderId);
-        toast.success("Đã báo sẵn sàng bàn giao cho Shipper!");
+        toast.success("Đã báo sẵn sàng cho Shipper tới gom!");
       } else {
         await api.markMeetupHandover(vendorOrderId);
-        toast.success("Đã xác nhận trao hàng trực tiếp — chờ người mua bấm xác nhận!");
+        toast.success("Đã báo đã giao trực tiếp — chờ người mua xác nhận.");
       }
       triggerHaptic("success");
       const refreshed = await api.listMyStudentShopOrders();
       setShopOrders(refreshed);
     } catch (err) {
-      toast.error(err instanceof ApiClientError ? err.message : "Thao tác đơn hàng thất bại");
+      toast.error(err instanceof ApiClientError ? err.message : "Thao tác thất bại");
     } finally {
       setActionOrderId(null);
     }
   }
 
-  // 1. Chưa đăng nhập
-  if (!authLoading && !isAuthenticated) {
+  if (authLoading || loading) {
     return (
-      <div className="mx-auto max-w-3xl space-y-5 py-2">
-        <div className="clay-surface rounded-3xl border border-[#D8E2EE] bg-[#FAF9F5] p-6 sm:p-8">
-          <div className="flex flex-wrap items-center gap-4">
-            <LhuMascot mood="happy" size="md" />
-            <div className="min-w-0 flex-1">
-              <span className="font-mono-code inline-flex items-center gap-1 rounded-full border border-[#BDE3DD] bg-[#EAF6F4] px-3 py-0.5 text-[11px] font-extrabold text-[#175F58]">
-                <Sparkle size={12} weight="fill" />
-                GÓC KHỞI NGHIỆP SINH VIÊN LHU
-              </span>
-              <h1 className="font-display mt-2 text-2xl font-extrabold tracking-tight text-[#16213E]">
-                Mở Shop Sinh viên ngay trên LHU Mini Mart
-              </h1>
-              <p className="mt-1 text-sm leading-relaxed text-[#52607A]">
-                Bán đồ handmade, đồ ăn nhà làm, gom order hoặc pass giáo trình cũ tới hàng nghìn
-                sinh viên tại 9 cơ sở ĐH Lạc Hồng.
-              </p>
-            </div>
-          </div>
+      <div className="mx-auto max-w-3xl space-y-4">
+        <div className="h-32 animate-pulse rounded-2xl border border-[#E5E7EB] bg-white" />
+        <div className="h-52 animate-pulse rounded-2xl border border-[#E5E7EB] bg-white" />
+      </div>
+    );
+  }
 
-          <div className="mt-6 grid gap-3 sm:grid-cols-3">
-            <div className="rounded-2xl border border-[#D8E2EE] bg-white p-4">
-              <Storefront size={22} weight="duotone" className="text-[#D85A2A]" />
-              <p className="mt-2 text-xs font-extrabold text-[#16213E]">0đ phí mở gian hàng</p>
-              <p className="mt-0.5 text-[11px] text-[#52607A]">
-                Bất kỳ tài khoản nào cũng đăng ký được, Admin duyệt nhanh trong ngày.
-              </p>
-            </div>
-            <div className="rounded-2xl border border-[#D8E2EE] bg-white p-4">
-              <Handshake size={22} weight="duotone" className="text-[#1F7A72]" />
-              <p className="mt-2 text-xs font-extrabold text-[#16213E]">Tự giao 0đ hoặc Trạm 3k</p>
-              <p className="mt-0.5 text-[11px] text-[#52607A]">
-                Linh hoạt hẹn giao trực tiếp sân trường xác nhận 2 chiều hoặc gửi qua ngăn A–F.
-              </p>
-            </div>
-            <div className="rounded-2xl border border-[#D8E2EE] bg-white p-4">
-              <ShieldCheck size={22} weight="duotone" className="text-[#D98A1F]" />
-              <p className="mt-2 text-xs font-extrabold text-[#16213E]">VietQR an toàn 0–3%</p>
-              <p className="mt-0.5 text-[11px] text-[#52607A]">
-                Sàn giữ tiền VietQR minh bạch tới khi bàn giao xong, đối soát rõ ràng.
-              </p>
-            </div>
-          </div>
-
-          <div className="mt-6 flex flex-wrap gap-3">
-            <Link
-              href="/auth"
-              className="touch-target inline-flex h-12 items-center justify-center gap-2 rounded-2xl bg-[#D85A2A] px-6 text-sm font-extrabold text-white shadow-sm transition hover:bg-[#BF481C]"
-            >
-              Đăng nhập để mở Shop
-              <ArrowRight size={16} weight="bold" />
-            </Link>
-            <Link
-              href="/"
-              className="touch-target inline-flex h-12 items-center justify-center rounded-2xl border border-[#D8E2EE] bg-white px-5 text-sm font-bold text-[#16213E] hover:border-[#16213E]"
-            >
-              Khám phá sàn LHU
-            </Link>
-          </div>
+  if (!isAuthenticated) {
+    return (
+      <div className="mx-auto max-w-2xl rounded-2xl border border-[#E5E7EB] bg-white p-6 text-center sm:p-8">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#EBF3FF] text-[#0A4396]">
+          <Store className="h-6 w-6" strokeWidth={1.8} />
         </div>
+        <h1 className="mt-4 text-xl font-bold text-[#111827]">Góc Shop Sinh viên LHU</h1>
+        <p className="mt-1.5 text-sm text-[#64748B]">
+          Đăng nhập tài khoản LHU để đăng ký mở gian hàng khởi nghiệp, quản lý sản phẩm và đơn hàng.
+        </p>
+        <Link
+          href="/auth"
+          className="mt-5 inline-flex h-11 items-center gap-2 rounded-xl bg-[#0A4396] px-6 text-sm font-semibold text-white transition hover:bg-[#08357A]"
+        >
+          Đăng nhập ngay
+          <ArrowRight className="h-4 w-4" />
+        </Link>
       </div>
     );
   }
 
-  if (loading) {
-    return (
-      <div className="mx-auto max-w-4xl space-y-4">
-        <div className="h-32 animate-pulse rounded-3xl border border-[#D8E2EE] bg-[#FAF9F5]" />
-        <div className="h-64 animate-pulse rounded-3xl border border-[#D8E2EE] bg-[#FAF9F5]" />
-      </div>
-    );
-  }
-
-  // 2. Chưa có Shop -> Form đăng ký mở Shop Sinh viên
   if (!shop) {
     return (
       <div className="mx-auto max-w-2xl space-y-4">
-        <div className="clay-surface rounded-3xl border border-[#D8E2EE] bg-[#FAF9F5] p-5 sm:p-7">
-          <span className="font-mono-code inline-flex items-center gap-1 rounded-full border border-[#BDE3DD] bg-[#EAF6F4] px-3 py-0.5 text-[11px] font-extrabold text-[#175F58]">
-            STUDENT SELLER STUDIO // ĐĂNG KÝ MỞ SHOP
+        <div className="rounded-2xl bg-[#0A4396] p-6 text-white">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold">
+            <Store className="h-3.5 w-3.5" />
+            Góc Shop Sinh viên LHU
           </span>
-          <h1 className="font-display mt-2 text-xl font-extrabold text-[#16213E] sm:text-2xl">
-            Đăng ký Gian hàng Sinh viên LHU
-          </h1>
-          <p className="mt-1 text-xs leading-relaxed text-[#52607A]">
-            Xin chào <strong className="text-[#16213E]">{user?.full_name}</strong> — điền nhanh
-            thông tin bên dưới để Admin xác minh và mở khóa quyền đăng sản phẩm.
+          <h1 className="mt-3 text-2xl font-bold">Mở gian hàng khởi nghiệp miễn phí</h1>
+          <p className="mt-1 text-xs text-white/85">
+            Xin chào {user?.full_name ?? "bạn"} — gửi hồ sơ để Admin duyệt và bắt đầu bán hàng trong
+            cộng đồng ĐH Lạc Hồng.
           </p>
+        </div>
 
-          <form onSubmit={handleApplyShop} className="mt-5 space-y-4">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label className="font-mono-code block text-[11px] font-bold uppercase text-[#52607A]">
-                  Tên Shop *
-                </label>
-                <input
-                  required
-                  minLength={3}
-                  maxLength={80}
-                  value={shopName}
-                  onChange={(e) => setShopName(e.target.value)}
-                  placeholder="VD: Tiệm Len Móc Thảo Nhi LHU"
-                  className="mt-1.5 h-11 w-full rounded-xl border border-[#D8E2EE] bg-white px-3 text-sm font-semibold text-[#16213E] focus:border-[#D85A2A] focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="font-mono-code block text-[11px] font-bold uppercase text-[#52607A]">
-                  Tên ngắn (trên thẻ) *
-                </label>
-                <input
-                  required
-                  minLength={2}
-                  maxLength={24}
-                  value={shortName}
-                  onChange={(e) => setShortName(e.target.value)}
-                  placeholder="VD: Len Thảo Nhi"
-                  className="mt-1.5 h-11 w-full rounded-xl border border-[#D8E2EE] bg-white px-3 text-sm font-semibold text-[#16213E] focus:border-[#D85A2A] focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label className="font-mono-code block text-[11px] font-bold uppercase text-[#52607A]">
-                  Khoa / Khóa LHU *
-                </label>
-                <input
-                  required
-                  minLength={2}
-                  maxLength={80}
-                  value={faculty}
-                  onChange={(e) => setFaculty(e.target.value)}
-                  placeholder="VD: Khoa CNTT - K22"
-                  className="mt-1.5 h-11 w-full rounded-xl border border-[#D8E2EE] bg-white px-3 text-sm font-semibold text-[#16213E] focus:border-[#D85A2A] focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="font-mono-code block text-[11px] font-bold uppercase text-[#52607A]">
-                  Khu vực hoạt động *
-                </label>
-                <select
-                  value={zoneId}
-                  onChange={(e) => setZoneId(e.target.value)}
-                  className="mt-1.5 h-11 w-full rounded-xl border border-[#D8E2EE] bg-white px-3 text-sm font-semibold text-[#16213E] focus:border-[#D85A2A] focus:outline-none"
-                >
-                  {zones.map((z) => (
-                    <option key={z.id} value={z.id}>
-                      {z.name} ({z.code})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
+        <form
+          onSubmit={handleApplyShop}
+          className="space-y-4 rounded-2xl border border-[#E5E7EB] bg-white p-5 sm:p-6"
+        >
+          <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label className="font-mono-code block text-[11px] font-bold uppercase text-[#52607A]">
-                Giới thiệu ngắn về Shop &amp; sản phẩm *
+              <label htmlFor="shop-name" className="block text-xs font-semibold text-[#64748B]">
+                Tên gian hàng *
               </label>
-              <textarea
+              <input
+                id="shop-name"
+                type="text"
                 required
-                rows={3}
-                minLength={10}
-                maxLength={500}
-                value={story}
-                onChange={(e) => setStory(e.target.value)}
-                placeholder="VD: Chuyên móc hoa len tốt nghiệp, móc khóa thú bông tự làm 100%, nhận phối màu theo yêu cầu..."
-                className="mt-1.5 w-full rounded-xl border border-[#D8E2EE] bg-white p-3 text-sm text-[#16213E] focus:border-[#D85A2A] focus:outline-none"
+                value={shopName}
+                onChange={(e) => setShopName(e.target.value)}
+                placeholder="VD: Góc Len Handmade Khoa CNTT"
+                className="mt-1.5 h-11 w-full rounded-xl border border-[#E5E7EB] bg-[#F5F7FA] px-3 text-sm text-[#111827] focus:border-[#0A4396] focus:bg-white focus:outline-none"
               />
             </div>
-
-            {/* Hình thức giao hàng */}
             <div>
-              <p className="font-mono-code text-[11px] font-bold uppercase text-[#52607A]">
-                Hình thức giao hàng hỗ trợ
-              </p>
-              <div className="mt-2 grid gap-2.5 sm:grid-cols-2">
-                <label className="touch-target flex cursor-pointer items-start gap-2.5 rounded-2xl border border-[#D8E2EE] bg-white p-3 text-xs">
-                  <input
-                    type="checkbox"
-                    checked={supportStation}
-                    onChange={(e) => setSupportStation(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 accent-[#D85A2A]"
-                  />
-                  <span>
-                    <strong className="block text-[#16213E]">Gửi Trạm Ngăn A–F (3k ship)</strong>
-                    <span className="text-[11px] text-[#52607A]">Shipper LHU gom &amp; phát vé B482</span>
-                  </span>
-                </label>
-
-                <label className="touch-target flex cursor-pointer items-start gap-2.5 rounded-2xl border border-[#D8E2EE] bg-white p-3 text-xs">
-                  <input
-                    type="checkbox"
-                    checked={supportMeetup}
-                    onChange={(e) => setSupportMeetup(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 accent-[#1F7A72]"
-                  />
-                  <span>
-                    <strong className="block text-[#16213E]">Tự giao sân trường (0đ ship)</strong>
-                    <span className="text-[11px] text-[#52607A]">
-                      Hẹn giao trực tiếp, xác nhận 2 chiều
-                    </span>
-                  </span>
-                </label>
-              </div>
+              <label htmlFor="shop-short" className="block text-xs font-semibold text-[#64748B]">
+                Tên ngắn hiển thị
+              </label>
+              <input
+                id="shop-short"
+                type="text"
+                value={shortName}
+                onChange={(e) => setShortName(e.target.value)}
+                placeholder="VD: Len Handmade"
+                className="mt-1.5 h-11 w-full rounded-xl border border-[#E5E7EB] bg-[#F5F7FA] px-3 text-sm text-[#111827] focus:border-[#0A4396] focus:bg-white focus:outline-none"
+              />
             </div>
+          </div>
 
-            {/* Upload ảnh bìa & ảnh thẻ SV nén WebP */}
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="rounded-2xl border border-[#D8E2EE] bg-white p-3.5">
-                <p className="text-xs font-extrabold text-[#16213E]">Ảnh bìa Shop (WebP)</p>
-                {coverUrl ? (
-                  <div className="relative mt-2 h-24 overflow-hidden rounded-xl border border-[#D8E2EE]">
-                    <img src={coverUrl} alt="Ảnh bìa Shop" className="h-full w-full object-cover" />
-                    <button
-                      type="button"
-                      onClick={() => setCoverUrl("")}
-                      className="absolute right-1.5 top-1.5 rounded-full bg-[#16213E]/80 p-1 text-white"
-                    >
-                      <Trash size={12} />
-                    </button>
-                  </div>
-                ) : (
-                  <label className="mt-2 flex h-24 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-[#C2D1E3] text-xs font-bold text-[#52607A] hover:border-[#D85A2A]">
-                    <Camera size={20} weight="duotone" />
-                    <span>{uploadingShopImg ? "Đang nén..." : "Chọn ảnh bìa"}</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      disabled={uploadingShopImg}
-                      onChange={(e) => void handleUploadShopImage(e, "cover")}
-                      className="hidden"
-                    />
-                  </label>
-                )}
-              </div>
-
-              <div className="rounded-2xl border border-[#D8E2EE] bg-white p-3.5">
-                <p className="text-xs font-extrabold text-[#16213E]">
-                  Ảnh thẻ SV / Xác minh (chỉ Admin xem)
-                </p>
-                {studentCardUrl ? (
-                  <div className="relative mt-2 h-24 overflow-hidden rounded-xl border border-[#D8E2EE]">
-                    <img
-                      src={studentCardUrl}
-                      alt="Ảnh xác minh SV"
-                      className="h-full w-full object-cover"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setStudentCardUrl("")}
-                      className="absolute right-1.5 top-1.5 rounded-full bg-[#16213E]/80 p-1 text-white"
-                    >
-                      <Trash size={12} />
-                    </button>
-                  </div>
-                ) : (
-                  <label className="mt-2 flex h-24 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-[#C2D1E3] text-xs font-bold text-[#52607A] hover:border-[#1F7A72]">
-                    <ShieldCheck size={20} weight="duotone" />
-                    <span>{uploadingShopImg ? "Đang nén..." : "Tải ảnh thẻ SV"}</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      disabled={uploadingShopImg}
-                      onChange={(e) => void handleUploadShopImage(e, "card")}
-                      className="hidden"
-                    />
-                  </label>
-                )}
-              </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="shop-faculty" className="block text-xs font-semibold text-[#64748B]">
+                Khoa / CLB *
+              </label>
+              <input
+                id="shop-faculty"
+                type="text"
+                required
+                value={faculty}
+                onChange={(e) => setFaculty(e.target.value)}
+                placeholder="VD: Khoa Công nghệ Thông tin"
+                className="mt-1.5 h-11 w-full rounded-xl border border-[#E5E7EB] bg-[#F5F7FA] px-3 text-sm text-[#111827] focus:border-[#0A4396] focus:bg-white focus:outline-none"
+              />
             </div>
+            <div>
+              <label htmlFor="shop-campus" className="block text-xs font-semibold text-[#64748B]">
+                Cơ sở hoạt động chính *
+              </label>
+              <select
+                id="shop-campus"
+                value={campusId}
+                onChange={(e) => setCampusId(e.target.value)}
+                className="mt-1.5 h-11 w-full rounded-xl border border-[#E5E7EB] bg-[#F5F7FA] px-3 text-sm text-[#111827] focus:border-[#0A4396] focus:bg-white focus:outline-none"
+              >
+                {campuses.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    CS {c.short_code} — {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
 
-            <button
-              type="submit"
-              disabled={submittingShop || uploadingShopImg}
-              className="touch-target flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#D85A2A] px-5 text-sm font-extrabold text-white shadow-sm transition hover:bg-[#BF481C] disabled:opacity-50"
-            >
-              <Storefront size={18} weight="fill" />
-              {submittingShop ? "Đang gửi hồ sơ..." : "Gửi hồ sơ mở Shop Sinh viên"}
-            </button>
-          </form>
-        </div>
+          <div>
+            <label htmlFor="shop-story" className="block text-xs font-semibold text-[#64748B]">
+              Giới thiệu gian hàng *
+            </label>
+            <textarea
+              id="shop-story"
+              rows={3}
+              required
+              value={story}
+              onChange={(e) => setStory(e.target.value)}
+              placeholder="Mô tả sản phẩm bạn bán, khung giờ giao thuận tiện..."
+              className="mt-1.5 w-full rounded-xl border border-[#E5E7EB] bg-[#F5F7FA] p-3 text-sm text-[#111827] focus:border-[#0A4396] focus:bg-white focus:outline-none"
+            />
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-[#E5E7EB] bg-[#F5F7FA] p-3 text-xs font-semibold text-[#111827]">
+              <input
+                type="checkbox"
+                checked={supportStation}
+                onChange={(e) => setSupportStation(e.target.checked)}
+                className="h-4 w-4 accent-[#0A4396]"
+              />
+              Giao qua Trạm Ngăn A–F (3.000đ)
+            </label>
+            <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-[#E5E7EB] bg-[#F5F7FA] p-3 text-xs font-semibold text-[#111827]">
+              <input
+                type="checkbox"
+                checked={supportMeetup}
+                onChange={(e) => setSupportMeetup(e.target.checked)}
+                className="h-4 w-4 accent-[#0A4396]"
+              />
+              Tự giao sân trường (0đ ship)
+            </label>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-[#CBD5E1] bg-[#F5F7FA] p-3 text-xs font-semibold text-[#64748B] hover:border-[#0A4396] hover:text-[#0A4396]">
+              <Camera className="h-4 w-4" />
+              {coverUrl ? "Đã tải ảnh bìa ✓" : "Tải ảnh bìa Shop"}
+              <input
+                type="file"
+                accept="image/*"
+                disabled={uploadingShopImg}
+                onChange={(e) => void handleUploadShopImage(e, "cover")}
+                className="hidden"
+              />
+            </label>
+            <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-[#CBD5E1] bg-[#F5F7FA] p-3 text-xs font-semibold text-[#64748B] hover:border-[#0A4396] hover:text-[#0A4396]">
+              <ShieldCheck className="h-4 w-4" />
+              {studentCardUrl ? "Đã tải ảnh thẻ SV ✓" : "Ảnh thẻ SV xác minh"}
+              <input
+                type="file"
+                accept="image/*"
+                disabled={uploadingShopImg}
+                onChange={(e) => void handleUploadShopImage(e, "card")}
+                className="hidden"
+              />
+            </label>
+          </div>
+
+          <button
+            type="submit"
+            disabled={submittingShop || uploadingShopImg}
+            className="touch-target flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#0A4396] text-sm font-semibold text-white transition hover:bg-[#08357A] disabled:opacity-50"
+          >
+            {submittingShop ? "Đang gửi hồ sơ..." : "Gửi hồ sơ mở Shop Sinh viên"}
+          </button>
+        </form>
       </div>
     );
   }
 
-  // 3. Shop đang chờ duyệt hoặc bị từ chối
   if (shop.approval_status !== "APPROVED") {
-    const isRejected = shop.approval_status === "REJECTED";
     return (
-      <div className="mx-auto max-w-xl">
-        <div className="clay-surface rounded-3xl border border-[#D8E2EE] bg-[#FAF9F5] p-6 text-center sm:p-8">
-          <div className="mx-auto flex justify-center">
-            <LhuMascot mood={isRejected ? "exam" : "happy"} size="md" />
-          </div>
-          <span
-            className={`font-mono-code mt-4 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-extrabold ${
-              isRejected
-                ? "border border-[#F8CFC3] bg-[#FFF2EE] text-[#B84C32]"
-                : "border border-[#F6DCA8] bg-[#FEF6E7] text-[#9A5E0A]"
-            }`}
-          >
-            {isRejected ? (
-              <>
-                <WarningCircle size={15} weight="fill" />
-                HỒ SƠ CẦN BỔ SUNG
-              </>
-            ) : (
-              <>
-                <ClockCountdown size={15} weight="fill" />
-                ĐANG CHỜ ADMIN DUYỆT
-              </>
-            )}
+      <div className="mx-auto max-w-lg rounded-2xl border border-[#E5E7EB] bg-white p-6 text-center">
+        {shop.approval_status === "REJECTED" ? (
+          <AlertCircle className="mx-auto h-10 w-10 text-rose-600" />
+        ) : (
+          <Clock className="mx-auto h-10 w-10 text-[#0A4396]" />
+        )}
+        <h1 className="mt-3 text-lg font-bold text-[#111827]">{shop.name}</h1>
+        <p className="mt-1 text-sm text-[#64748B]">
+          {shop.approval_status === "REJECTED"
+            ? shop.approval_note || "Hồ sơ gian hàng cần bổ sung thông tin."
+            : "Hồ sơ mở Shop Sinh viên của bạn đang chờ Admin phê duyệt."}
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#0A4396] p-5 text-white">
+        <div>
+          <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-semibold">
+            <CheckCircle2 className="h-3.5 w-3.5 text-[#FFD600]" />
+            Shop đã duyệt
           </span>
-          <h1 className="font-display mt-3 text-xl font-extrabold text-[#16213E]">{shop.name}</h1>
-          <p className="mt-1 text-xs text-[#52607A]">
-            {shop.student_faculty} · Hoa hồng dự kiến{" "}
-            <strong className="font-mono-code">
-              {Math.round(shop.current_commission_rate * 100)}%
-            </strong>
+          <h1 className="mt-2 text-xl font-bold">{shop.name}</h1>
+          <p className="text-xs text-white/80">
+            {approvedCount} sản phẩm đang bán · {pendingCount} chờ duyệt
           </p>
-          {shop.approval_note && (
-            <div className="mt-4 rounded-2xl border border-[#D8E2EE] bg-white p-3.5 text-left text-xs text-[#52607A]">
-              <strong className="text-[#16213E]">Ghi chú từ Admin LHU:</strong> {shop.approval_note}
-            </div>
-          )}
+        </div>
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
             onClick={() => void loadStudio()}
-            className="touch-target mt-5 inline-flex h-11 items-center gap-2 rounded-2xl bg-[#16213E] px-5 text-xs font-extrabold text-[#FAF9F5] hover:bg-[#D85A2A]"
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-white/15 px-3 text-xs font-semibold text-white hover:bg-white/25"
           >
-            <ArrowClockwise size={15} weight="bold" />
-            Kiểm tra lại trạng thái
+            <RefreshCw className="h-3.5 w-3.5" />
+            Làm mới
           </button>
-        </div>
-      </div>
-    );
-  }
-
-  // 4. Shop ĐÃ DUYỆT -> Student Seller Studio Dashboard (3 Tab)
-  return (
-    <div className="space-y-4">
-      {/* Header Studio */}
-      <section className="clay-surface rounded-3xl border border-[#D8E2EE] bg-[#FAF9F5] p-4 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono-code rounded-full border border-[#BDE3DD] bg-[#EAF6F4] px-2.5 py-0.5 text-[10px] font-extrabold text-[#175F58]">
-                SHOP ĐÃ DUYỆT · {Math.round(shop.current_commission_rate * 100)}% HOA HỒNG
-              </span>
-              {shop.slug && (
-                <Link
-                  href={`/quan/${shop.slug}`}
-                  className="inline-flex items-center gap-1 text-xs font-bold text-[#D85A2A] hover:underline"
-                >
-                  Xem trang Shop công khai
-                  <ArrowSquareOut size={13} weight="bold" />
-                </Link>
-              )}
-            </div>
-            <h1 className="font-display mt-1.5 text-xl font-extrabold text-[#16213E] sm:text-2xl">
-              {shop.name}
-            </h1>
-            <p className="text-xs text-[#52607A]">
-              {shop.student_faculty} · {approvedCount} SP đang bán · {pendingCount} SP chờ duyệt
-            </p>
-          </div>
-
           <button
             type="button"
-            onClick={() => {
-              triggerHaptic("tap");
-              setAddSheetOpen(true);
-            }}
-            className="touch-target inline-flex h-11 items-center gap-2 rounded-2xl bg-[#D85A2A] px-4 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#BF481C]"
+            onClick={() => setAddSheetOpen(true)}
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#FFD600] px-4 text-xs font-bold text-[#111827] hover:bg-[#F2C900]"
           >
-            <Plus size={16} weight="bold" />
-            Đăng sản phẩm mới
+            <Plus className="h-4 w-4" />
+            Đăng sản phẩm
           </button>
         </div>
+      </header>
 
-        {/* 3 Tab */}
-        <div className="mt-4 flex gap-2 overflow-x-auto pb-0.5">
-          {[
-            { id: "PRODUCTS" as const, label: `Sản phẩm (${products.length})`, icon: Package },
-            { id: "ORDERS" as const, label: `Đơn tới Shop (${shopOrders.length})`, icon: Receipt },
-            { id: "PROFILE" as const, label: "Hồ sơ Shop", icon: Storefront },
-          ].map((tab) => {
-            const Icon = tab.icon;
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`touch-target inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl px-4 text-xs font-extrabold transition ${
-                  active
-                    ? "bg-[#16213E] text-[#FAF9F5]"
-                    : "border border-[#D8E2EE] bg-white text-[#52607A] hover:text-[#16213E]"
-                }`}
-              >
-                <Icon size={15} weight={active ? "fill" : "duotone"} />
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
-      </section>
+      <div className="flex border-b border-[#E5E7EB] bg-white px-2 rounded-t-2xl">
+        {(
+          [
+            { key: "PRODUCTS", label: `Sản phẩm (${products.length})`, icon: Package },
+            { key: "ORDERS", label: `Đơn hàng (${shopOrders.length})`, icon: Receipt },
+            { key: "PROFILE", label: "Hồ sơ Shop", icon: Store },
+          ] as const
+        ).map((tab) => {
+          const Icon = tab.icon;
+          const active = activeTab === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setActiveTab(tab.key)}
+              className={`relative inline-flex items-center gap-1.5 px-4 py-3 text-xs font-semibold transition sm:text-sm ${
+                active ? "text-[#0A4396]" : "text-[#64748B] hover:text-[#111827]"
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              {tab.label}
+              {active && <span className="absolute inset-x-3 bottom-0 h-0.5 bg-[#0A4396]" />}
+            </button>
+          );
+        })}
+      </div>
 
-      {/* TAB 1: SẢN PHẨM */}
       {activeTab === "PRODUCTS" && (
-        <section className="space-y-3">
-          {products.length === 0 ? (
-            <div className="clay-surface rounded-3xl border border-dashed border-[#C2D1E3] bg-[#FAF9F5] p-8 text-center">
-              <p className="font-display text-sm font-extrabold text-[#16213E]">
-                Shop chưa có sản phẩm nào
-              </p>
-              <p className="mt-1 text-xs text-[#52607A]">
-                Đăng sản phẩm đầu tiên kèm ảnh chụp thực tế nén WebP để Admin duyệt lên kệ LHU!
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {products.map((p) => (
+            <div key={p.id} className="rounded-2xl border border-[#E5E7EB] bg-white p-4">
+              <div className="flex items-start justify-between gap-2">
+                <p className="font-semibold text-[#111827]">{p.name}</p>
+                <span className="rounded-full bg-[#EBF3FF] px-2 py-0.5 text-[10px] font-semibold text-[#0A4396]">
+                  {p.moderation_status ?? "APPROVED"}
+                </span>
+              </div>
+              <p className="tabular-nums mt-1 text-sm font-bold text-[#0A4396]">
+                {formatVnd(p.base_price)}
               </p>
             </div>
-          ) : (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {products.map((p) => {
-                const status = p.moderation_status ?? "PENDING_REVIEW";
-                return (
-                  <article
-                    key={p.id}
-                    className="clay-surface flex flex-col justify-between rounded-2xl border border-[#D8E2EE] bg-[#FAF9F5] p-3.5"
-                  >
-                    <div className="flex gap-3">
-                      <div className="h-20 w-20 shrink-0 overflow-hidden rounded-xl border border-[#D8E2EE] bg-white">
-                        {p.image_url ? (
-                          <img
-                            src={p.image_url}
-                            alt={p.name}
-                            className="h-full w-full object-cover"
-                          />
-                        ) : (
-                          <div className="flex h-full w-full items-center justify-center text-[#8492A6]">
-                            <Package size={24} weight="duotone" />
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="min-w-0 flex-1">
-                        <span
-                          className={`font-mono-code inline-block rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
-                            status === "APPROVED"
-                              ? "bg-[#EAF6F4] text-[#175F58]"
-                              : status === "REJECTED"
-                                ? "bg-[#FFF2EE] text-[#B84C32]"
-                                : "bg-[#FEF6E7] text-[#9A5E0A]"
-                          }`}
-                        >
-                          {status === "APPROVED"
-                            ? "ĐANG BÁN"
-                            : status === "REJECTED"
-                              ? "CẦN SỬA"
-                              : "CHỜ DUYỆT"}
-                        </span>
-                        <h2 className="mt-1 truncate text-sm font-extrabold text-[#16213E]">
-                          {p.name}
-                        </h2>
-                        <p className="font-mono-code text-sm font-black text-[#D85A2A]">
-                          {formatVnd(p.base_price)}
-                        </p>
-                        {p.stock_qty_simple != null && (
-                          <p className="text-[11px] text-[#52607A]">
-                            Tồn kho: <strong>{p.stock_qty_simple}</strong>
-                          </p>
-                        )}
-                      </div>
-                    </div>
-
-                    {p.moderation_note && (
-                      <p className="mt-2.5 rounded-xl border border-[#D8E2EE] bg-white px-2.5 py-1.5 text-[11px] text-[#52607A]">
-                        <strong>Admin:</strong> {p.moderation_note}
-                      </p>
-                    )}
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </section>
+          ))}
+        </div>
       )}
 
-      {/* TAB 2: ĐƠN TỚI SHOP & GIAO CAMPUS_MEETUP */}
       {activeTab === "ORDERS" && (
-        <section className="space-y-3">
+        <div className="space-y-3">
           {shopOrders.length === 0 ? (
-            <div className="clay-surface rounded-3xl border border-dashed border-[#C2D1E3] bg-[#FAF9F5] p-8 text-center">
-              <p className="font-display text-sm font-extrabold text-[#16213E]">
-                Chưa có đơn hàng nào gửi tới Shop
-              </p>
-              <p className="mt-1 text-xs text-[#52607A]">
-                Khi sinh viên đặt món của bạn, đơn sẽ xuất hiện tại đây để bạn xác nhận và giao
-                hàng.
-              </p>
+            <div className="rounded-2xl border border-[#E5E7EB] bg-white p-8 text-center text-sm text-[#64748B]">
+              Chưa có đơn hàng mới.
             </div>
           ) : (
-            shopOrders.map((vo) => {
-              const isMeetup = vo.fulfillment_mode === "CAMPUS_MEETUP";
-              const busy = actionOrderId === vo.id;
-              return (
-                <article
-                  key={vo.id}
-                  className="clay-surface rounded-2xl border border-[#D8E2EE] bg-[#FAF9F5] p-4"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono-code text-sm font-black text-[#16213E]">
-                        Kiện #{vo.short_code}
-                      </span>
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
-                          isMeetup
-                            ? "bg-[#EAF6F4] text-[#175F58]"
-                            : "bg-[#FEF6E7] text-[#9A5E0A]"
-                        }`}
+            shopOrders.map((vo) => (
+              <div
+                key={vo.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E5E7EB] bg-white p-4"
+              >
+                <div>
+                  <p className="tabular-nums text-sm font-bold text-[#111827]">
+                    Kiện #{vo.short_code} · {formatVnd(vo.subtotal)}
+                  </p>
+                  <p className="text-xs text-[#64748B]">
+                    {vo.items.map((i) => `${i.product_name} ×${i.qty}`).join(", ")}
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  {vo.fulfillment_mode === "CAMPUS_MEETUP" ? (
+                    <button
+                      type="button"
+                      disabled={actionOrderId === vo.id || Boolean(vo.seller_handed_over_at)}
+                      onClick={() => void handleOrderAction(vo.id, "MEETUP_HANDOVER")}
+                      className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#0A4396] px-3.5 text-xs font-semibold text-white disabled:opacity-50"
+                    >
+                      <Handshake className="h-4 w-4" />
+                      {vo.seller_handed_over_at ? "Đã báo giao" : "Báo đã giao trực tiếp"}
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        disabled={actionOrderId === vo.id}
+                        onClick={() => void handleOrderAction(vo.id, "CONFIRM")}
+                        className="h-9 rounded-xl border border-[#E5E7EB] bg-white px-3 text-xs font-semibold text-[#111827]"
                       >
-                        {isMeetup ? "Tự giao sân trường (0đ)" : "Gửi Trạm Ngăn A–F"}
-                      </span>
-                    </div>
-                    <span className="font-mono-code text-sm font-extrabold text-[#D85A2A]">
-                      Thực nhận {formatVnd(vo.net_vendor_amount)}
-                    </span>
-                  </div>
-
-                  <ul className="mt-2.5 space-y-1 text-xs text-[#52607A]">
-                    {vo.items.map((it) => (
-                      <li key={it.id}>
-                        <strong className="text-[#16213E]">{it.product_name}</strong> ×{it.qty}
-                        {it.customer_note ? (
-                          <span className="ml-1.5 rounded bg-[#FEF6E7] px-1.5 py-0.5 text-[11px] font-semibold text-[#9A5E0A]">
-                            {it.customer_note}
-                          </span>
-                        ) : null}
-                      </li>
-                    ))}
-                  </ul>
-
-                  {/* Thanh thao tác theo chế độ giao */}
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-dashed border-[#D8E2EE] pt-3">
-                    {isMeetup ? (
-                      <>
-                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
-                          <span
-                            className={
-                              vo.seller_handed_over_at ? "text-[#1F7A72]" : "text-[#8492A6]"
-                            }
-                          >
-                            {vo.seller_handed_over_at ? "✓ Bạn đã giao" : "○ Chưa giao"}
-                          </span>
-                          <span>→</span>
-                          <span
-                            className={vo.buyer_confirmed_at ? "text-[#1F7A72]" : "text-[#8492A6]"}
-                          >
-                            {vo.buyer_confirmed_at ? "✓ Người mua đã nhận" : "○ Chờ người mua"}
-                          </span>
-                        </div>
-
-                        {!vo.seller_handed_over_at && (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => void handleOrderAction(vo.id, "meetup-handover")}
-                            className="touch-target inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#1F7A72] px-4 text-xs font-extrabold text-white transition hover:bg-[#175F58] disabled:opacity-50"
-                          >
-                            <Handshake size={16} weight="fill" />
-                            {busy ? "Đang cập nhật..." : "Xác nhận đã trao hàng trực tiếp"}
-                          </button>
-                        )}
-                      </>
-                    ) : (
-                      <>
-                        <span className="font-mono-code text-xs font-bold text-[#52607A]">
-                          Trạng thái: {vo.prep_status}
-                        </span>
-                        <div className="flex gap-2">
-                          {vo.prep_status === "PENDING" && (
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => void handleOrderAction(vo.id, "confirm")}
-                              className="touch-target inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#16213E] px-4 text-xs font-extrabold text-white"
-                            >
-                              Nhận đơn
-                            </button>
-                          )}
-                          {vo.prep_status === "ACCEPTED" && (
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => void handleOrderAction(vo.id, "ready")}
-                              className="touch-target inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#D85A2A] px-4 text-xs font-extrabold text-white"
-                            >
-                              <CheckCircle size={15} weight="fill" />
-                              Đã đóng túi xong
-                            </button>
-                          )}
-                        </div>
-                      </>
-                    )}
-                  </div>
-                </article>
-              );
-            })
+                        Nhận đơn
+                      </button>
+                      <button
+                        type="button"
+                        disabled={actionOrderId === vo.id}
+                        onClick={() => void handleOrderAction(vo.id, "READY")}
+                        className="h-9 rounded-xl bg-[#0A4396] px-3 text-xs font-semibold text-white"
+                      >
+                        Đã xong
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            ))
           )}
-        </section>
+        </div>
       )}
 
-      {/* TAB 3: HỒ SƠ SHOP */}
       {activeTab === "PROFILE" && (
-        <section className="clay-surface rounded-3xl border border-[#D8E2EE] bg-[#FAF9F5] p-5 text-xs text-[#52607A]">
-          <dl className="grid gap-3 sm:grid-cols-2">
-            <div className="rounded-2xl border border-[#D8E2EE] bg-white p-3.5">
-              <dt className="font-mono-code text-[10px] uppercase">Tên gian hàng</dt>
-              <dd className="mt-1 text-sm font-extrabold text-[#16213E]">{shop.name}</dd>
-            </div>
-            <div className="rounded-2xl border border-[#D8E2EE] bg-white p-3.5">
-              <dt className="font-mono-code text-[10px] uppercase">Khoa / Khóa</dt>
-              <dd className="mt-1 text-sm font-extrabold text-[#16213E]">
-                {shop.student_faculty ?? "Sinh viên LHU"}
-              </dd>
-            </div>
-            <div className="rounded-2xl border border-[#D8E2EE] bg-white p-3.5">
-              <dt className="font-mono-code text-[10px] uppercase">Chế độ giao hàng</dt>
-              <dd className="mt-1 text-sm font-extrabold text-[#16213E]">
-                {(shop.supported_fulfillment ?? ["STATION_BATCH"]).join(" · ")}
-              </dd>
-            </div>
-            <div className="rounded-2xl border border-[#D8E2EE] bg-white p-3.5">
-              <dt className="font-mono-code text-[10px] uppercase">Hoa hồng sàn</dt>
-              <dd className="font-mono-code mt-1 text-sm font-extrabold text-[#1F7A72]">
-                {Math.round(shop.current_commission_rate * 100)}%
-              </dd>
-            </div>
-          </dl>
-        </section>
+        <div className="rounded-2xl border border-[#E5E7EB] bg-white p-5 space-y-2 text-sm">
+          <p className="font-bold text-[#111827]">{shop.name}</p>
+          <p className="text-[#64748B]">{shop.story}</p>
+          {shop.slug && (
+            <Link
+              href={`/quan/${shop.slug}`}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#0A4396] hover:underline"
+            >
+              Xem trang gian hàng công khai
+              <ExternalLink className="h-3.5 w-3.5" />
+            </Link>
+          )}
+        </div>
       )}
 
-      {/* VAUL DRAWER: ĐĂNG SẢN PHẨM MỚI */}
       <Drawer.Root open={addSheetOpen} onOpenChange={setAddSheetOpen}>
         <Drawer.Portal>
-          <Drawer.Overlay className="fixed inset-0 z-40 bg-[#16213E]/45 backdrop-blur-xs" />
-          <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[92dvh] w-full max-w-xl rounded-t-3xl border border-[#D8E2EE] bg-[#FAF9F5] p-5 text-[#16213E] shadow-2xl focus:outline-none">
-            <div className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-[#C2D1E3]" />
-            <div className="flex items-center justify-between gap-2">
-              <Drawer.Title className="font-display text-lg font-extrabold text-[#16213E]">
-                Đăng sản phẩm lên Shop Sinh viên
+          <Drawer.Overlay className="fixed inset-0 z-50 bg-[#111827]/45" />
+          <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[92dvh] max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <Drawer.Title className="text-base font-bold text-[#111827]">
+                Đăng sản phẩm mới
               </Drawer.Title>
               <button
                 type="button"
                 onClick={() => setAddSheetOpen(false)}
-                className="flex h-9 w-9 items-center justify-center rounded-full border border-[#D8E2EE] bg-white text-[#52607A]"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F5F7FA] text-[#64748B]"
               >
-                <X size={16} weight="bold" />
+                <X className="h-4 w-4" />
               </button>
             </div>
 
-            <form
-              onSubmit={handleSubmitProduct}
-              className="mt-4 max-h-[75dvh] space-y-3.5 overflow-y-auto pr-1"
-            >
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="font-mono-code block text-[11px] font-bold uppercase text-[#52607A]">
-                    Tên sản phẩm *
-                  </label>
-                  <input
-                    required
-                    minLength={3}
-                    maxLength={120}
-                    value={prodName}
-                    onChange={(e) => setProdName(e.target.value)}
-                    placeholder="VD: Móc khóa gấu len handmade"
-                    className="mt-1 h-11 w-full rounded-xl border border-[#D8E2EE] bg-white px-3 text-sm font-semibold focus:border-[#D85A2A] focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="font-mono-code block text-[11px] font-bold uppercase text-[#52607A]">
-                    Danh mục *
-                  </label>
-                  <select
-                    value={prodCategoryId}
-                    onChange={(e) => setProdCategoryId(e.target.value)}
-                    className="mt-1 h-11 w-full rounded-xl border border-[#D8E2EE] bg-white px-3 text-sm font-semibold focus:border-[#D85A2A] focus:outline-none"
-                  >
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-3">
-                <div>
-                  <label className="font-mono-code block text-[11px] font-bold uppercase text-[#52607A]">
-                    Giá bán (VNĐ) *
-                  </label>
-                  <input
-                    type="number"
-                    required
-                    min={1000}
-                    step={500}
-                    value={prodPrice}
-                    onChange={(e) => setProdPrice(e.target.value)}
-                    className="font-mono-code mt-1 h-11 w-full rounded-xl border border-[#D8E2EE] bg-white px-3 text-sm font-bold focus:border-[#D85A2A] focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="font-mono-code block text-[11px] font-bold uppercase text-[#52607A]">
-                    Số lượng tồn
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={500}
-                    value={prodStock}
-                    onChange={(e) => setProdStock(e.target.value)}
-                    className="font-mono-code mt-1 h-11 w-full rounded-xl border border-[#D8E2EE] bg-white px-3 text-sm font-bold focus:border-[#D85A2A] focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="font-mono-code block text-[11px] font-bold uppercase text-[#52607A]">
-                    Nguồn hàng *
-                  </label>
-                  <select
-                    value={prodOrigin}
-                    onChange={(e) => setProdOrigin(e.target.value as ProductOriginType)}
-                    className="mt-1 h-11 w-full rounded-xl border border-[#D8E2EE] bg-white px-3 text-sm font-semibold focus:border-[#D85A2A] focus:outline-none"
-                  >
-                    {ORIGIN_OPTIONS.map((o) => (
-                      <option key={o.value} value={o.value}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="font-mono-code block text-[11px] font-bold uppercase text-[#52607A]">
-                  Mô tả sản phẩm
-                </label>
-                <textarea
-                  rows={2}
-                  maxLength={500}
-                  value={prodDesc}
-                  onChange={(e) => setProdDesc(e.target.value)}
-                  placeholder="Chất liệu, kích thước, hạn dùng hoặc lưu ý giao hàng..."
-                  className="mt-1 w-full rounded-xl border border-[#D8E2EE] bg-white p-3 text-sm focus:border-[#D85A2A] focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="font-mono-code block text-[11px] font-bold uppercase text-[#52607A]">
-                  Chip ghi chú nhanh (ngăn cách bằng dấu phẩy)
-                </label>
+            <form onSubmit={handleSubmitProduct} className="mt-4 space-y-3">
+              <input
+                type="text"
+                required
+                value={prodName}
+                onChange={(e) => setProdName(e.target.value)}
+                placeholder="Tên sản phẩm *"
+                className="h-11 w-full rounded-xl border border-[#E5E7EB] bg-[#F5F7FA] px-3 text-sm"
+              />
+              <div className="grid grid-cols-2 gap-3">
                 <input
-                  value={prodQuickNotes}
-                  onChange={(e) => setProdQuickNotes(e.target.value)}
-                  placeholder="Màu nâu, Màu kem, Gói quà"
-                  className="mt-1 h-10 w-full rounded-xl border border-[#D8E2EE] bg-white px-3 text-xs font-semibold focus:border-[#D85A2A] focus:outline-none"
+                  type="number"
+                  required
+                  value={prodPrice}
+                  onChange={(e) => setProdPrice(e.target.value)}
+                  placeholder="Giá bán (VNĐ)"
+                  className="h-11 w-full rounded-xl border border-[#E5E7EB] bg-[#F5F7FA] px-3 text-sm"
+                />
+                <input
+                  type="number"
+                  value={prodStock}
+                  onChange={(e) => setProdStock(e.target.value)}
+                  placeholder="Số lượng"
+                  className="h-11 w-full rounded-xl border border-[#E5E7EB] bg-[#F5F7FA] px-3 text-sm"
                 />
               </div>
-
-              {/* Upload ảnh WebP */}
-              <div>
-                <span className="font-mono-code block text-[11px] font-bold uppercase text-[#52607A]">
-                  Ảnh thật sản phẩm (tự nén WebP)
-                </span>
-                <div className="mt-2 flex flex-wrap items-center gap-2">
-                  {[prodImageUrl, ...prodGallery].filter(Boolean).map((url, idx) => (
-                    <div
-                      key={`${url}-${idx}`}
-                      className="relative h-16 w-16 overflow-hidden rounded-xl border border-[#D8E2EE] bg-white"
-                    >
-                      <img src={url} alt={`Ảnh SP ${idx + 1}`} className="h-full w-full object-cover" />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (idx === 0) {
-                            setProdImageUrl(prodGallery[0] ?? "");
-                            setProdGallery((prev) => prev.slice(1));
-                          } else {
-                            setProdGallery((prev) => prev.filter((_, i) => i !== idx - 1));
-                          }
-                        }}
-                        className="absolute right-0.5 top-0.5 rounded-full bg-[#16213E]/80 p-0.5 text-white"
-                      >
-                        <Trash size={10} />
-                      </button>
-                    </div>
-                  ))}
-                  <label className="touch-target flex h-16 w-20 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-[#C2D1E3] bg-white text-[11px] font-bold text-[#52607A] hover:border-[#D85A2A]">
-                    <Camera size={18} weight="duotone" />
-                    <span>{uploadingProdImg ? "Đang nén..." : "Tải ảnh"}</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      multiple
-                      disabled={uploadingProdImg}
-                      onChange={(e) => void handleUploadProductImage(e)}
-                      className="hidden"
-                    />
-                  </label>
-                </div>
+              <select
+                value={prodCategoryId}
+                onChange={(e) => setProdCategoryId(e.target.value)}
+                className="h-11 w-full rounded-xl border border-[#E5E7EB] bg-[#F5F7FA] px-3 text-sm"
+              >
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+              <div className="grid grid-cols-2 gap-2">
+                {ORIGIN_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setProdOrigin(opt.value)}
+                    className={`rounded-xl border p-2.5 text-left text-xs ${
+                      prodOrigin === opt.value
+                        ? "border-[#0A4396] bg-[#EBF3FF] font-semibold text-[#0A4396]"
+                        : "border-[#E5E7EB] bg-white text-[#64748B]"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
               </div>
-
+              <textarea
+                rows={2}
+                value={prodDesc}
+                onChange={(e) => setProdDesc(e.target.value)}
+                placeholder="Mô tả ngắn sản phẩm..."
+                className="w-full rounded-xl border border-[#E5E7EB] bg-[#F5F7FA] p-3 text-sm"
+              />
+              <input
+                type="text"
+                value={prodQuickNotes}
+                onChange={(e) => setProdQuickNotes(e.target.value)}
+                placeholder="Ghi chú nhanh cách nhau bằng dấu phẩy"
+                className="h-10 w-full rounded-xl border border-[#E5E7EB] bg-[#F5F7FA] px-3 text-xs"
+              />
+              <div className="flex items-center gap-2">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-dashed border-[#CBD5E1] bg-[#F5F7FA] px-3 py-2 text-xs font-semibold text-[#64748B]">
+                  <Camera className="h-4 w-4" />
+                  {uploadingProdImg ? "Đang tải..." : "Thêm ảnh sản phẩm"}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    disabled={uploadingProdImg}
+                    onChange={handleUploadProductImage}
+                    className="hidden"
+                  />
+                </label>
+                {prodImageUrl && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProdImageUrl("");
+                      setProdGallery([]);
+                    }}
+                    className="inline-flex items-center gap-1 text-xs text-rose-600"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Xóa ảnh
+                  </button>
+                )}
+              </div>
               <button
                 type="submit"
                 disabled={submittingProd || uploadingProdImg}
-                className="touch-target flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#D85A2A] px-4 text-sm font-extrabold text-white transition hover:bg-[#BF481C] disabled:opacity-50"
+                className="h-12 w-full rounded-xl bg-[#0A4396] text-sm font-semibold text-white hover:bg-[#08357A] disabled:opacity-50"
               >
-                <CheckCircle size={18} weight="fill" />
-                {submittingProd ? "Đang gửi duyệt..." : "Gửi Admin duyệt sản phẩm"}
+                {submittingProd ? "Đang gửi duyệt..." : "Gửi duyệt sản phẩm"}
               </button>
             </form>
           </Drawer.Content>

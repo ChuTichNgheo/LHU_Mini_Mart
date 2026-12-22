@@ -1,16 +1,20 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import type {
   AdminVendorAccount,
-  DeliveryZone,
+  Campus,
   VendorConfirmationMode,
   VendorStatus,
   VendorType,
 } from "@lhu-mini-mart/shared-types";
 import {
   Check,
+  CheckCheck,
   Copy,
   KeyRound,
   Lock,
+  MapPin,
+  MapPinOff,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
@@ -24,10 +28,15 @@ import {
 import { toast } from "sonner";
 import { useAuth } from "../../lib/auth-context";
 import {
+  SANDBOX_CAMPUSES,
   SANDBOX_COMPLIANCES,
   SANDBOX_VENDORS,
-  SANDBOX_ZONES,
 } from "../../lib/sandbox-data";
+import {
+  formatCampusCardCode,
+  isPinnedOnMap,
+  toggleCampusSelection,
+} from "../campus-map/map-logic";
 
 function buildSandboxAccounts(): AdminVendorAccount[] {
   return SANDBOX_VENDORS.map((v, idx) => ({
@@ -37,13 +46,14 @@ function buildSandboxAccounts(): AdminVendorAccount[] {
       name: v.name,
       short_name: v.short_name,
       vendor_type: v.vendor_type,
-      zone_id: v.zone_id,
+      campus_ids: v.campus_ids,
       confirmation_mode: v.confirmation_mode,
       vendor_status: v.vendor_status,
       total_portions_per_slot: v.total_portions_per_slot,
       current_commission_rate: v.current_commission_rate,
       map_x: v.map_x,
       map_y: v.map_y,
+      is_pinned: v.is_pinned,
     },
     account: {
       user_id: v.owner_user_id,
@@ -84,19 +94,19 @@ function generateLocalSandboxPassword(): string {
 const VENDOR_STATUS_META: Record<VendorStatus, { label: string; style: string }> = {
   OPEN: {
     label: "Đang nhận đơn",
-    style: "bg-[#EAF6F4] text-[#175F58] border-[#BDE3DD]",
+    style: "bg-[#DCFCE7] text-[#15803D] border-[#BBF7D0]",
   },
   PAUSED: {
     label: "Tạm nghỉ",
-    style: "bg-[#F3EFE8] text-[#52607A] border-[#D6CCBC]",
+    style: "bg-[#F1F5F9] text-[#64748B] border-[#CBD5E1]",
   },
   OVERLOADED: {
     label: "Đang quá tải",
-    style: "bg-[#FEF6E7] text-[#9A5E0A] border-[#F6D599]",
+    style: "bg-[#FEF3C7] text-[#B45309] border-[#F6D599]",
   },
   CLOSED_BY_SLOT: {
     label: "Hết khung giờ",
-    style: "bg-[#F3EFE8] text-[#52607A] border-[#D6CCBC]",
+    style: "bg-[#F1F5F9] text-[#64748B] border-[#CBD5E1]",
   },
 };
 
@@ -121,7 +131,7 @@ export function VendorsManagePage() {
   const [items, setItems] = useState<AdminVendorAccount[]>(() =>
     isLive ? [] : buildSandboxAccounts()
   );
-  const [zones, setZones] = useState<DeliveryZone[]>(() => (isLive ? [] : SANDBOX_ZONES));
+  const [campuses, setCampuses] = useState<Campus[]>(() => (isLive ? [] : SANDBOX_CAMPUSES));
   const [loading, setLoading] = useState<boolean>(isLive);
   const [typeFilter, setTypeFilter] = useState<"ALL" | VendorType>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
@@ -133,7 +143,7 @@ export function VendorsManagePage() {
     name: "",
     short_name: "",
     vendor_type: "PARTNER" as VendorType,
-    zone_id: SANDBOX_ZONES[0]?.id ?? "",
+    campus_ids: SANDBOX_CAMPUSES.filter((c) => c.status === "ACTIVE").map((c) => c.id),
     owner_full_name: "",
     owner_email: "",
     owner_phone: "",
@@ -142,6 +152,10 @@ export function VendorsManagePage() {
     commission_percent: 5,
     confirmation_mode: "SELF_MANAGED" as VendorConfirmationMode,
   });
+
+  const [editCampusesTarget, setEditCampusesTarget] = useState<AdminVendorAccount | null>(null);
+  const [editCampusIds, setEditCampusIds] = useState<string[]>([]);
+  const [savingCampuses, setSavingCampuses] = useState(false);
 
   const [resetTarget, setResetTarget] = useState<AdminVendorAccount | null>(null);
   const [customResetPassword, setCustomResetPassword] = useState("");
@@ -153,22 +167,27 @@ export function VendorsManagePage() {
   const loadData = useCallback(async () => {
     if (!isLive) {
       setItems(buildSandboxAccounts());
-      setZones(SANDBOX_ZONES);
+      setCampuses(SANDBOX_CAMPUSES);
       setLoading(false);
       return;
     }
     setLoading(true);
     try {
-      const [accountsRes, zonesRes] = await Promise.all([
+      const [accountsRes, campusesRes] = await Promise.all([
         api.listAdminVendorAccounts(),
-        api.listZones(),
+        api.listCampuses(),
       ]);
       setItems(accountsRes);
-      setZones(zonesRes);
-      if (zonesRes[0]) {
+      setCampuses(campusesRes);
+      if (campusesRes.length > 0) {
+        const activeIds = campusesRes.filter((c) => c.status === "ACTIVE").map((c) => c.id);
+        const fallbackIds = activeIds.length > 0 ? activeIds : [campusesRes[0]!.id];
         setFormState((prev) => ({
           ...prev,
-          zone_id: prev.zone_id && zonesRes.some((z) => z.id === prev.zone_id) ? prev.zone_id : zonesRes[0]!.id,
+          campus_ids:
+            prev.campus_ids.filter((id) => campusesRes.some((c) => c.id === id)).length > 0
+              ? prev.campus_ids.filter((id) => campusesRes.some((c) => c.id === id))
+              : fallbackIds,
         }));
       }
     } catch (err) {
@@ -199,6 +218,11 @@ export function VendorsManagePage() {
     });
   }, [items, searchQuery, typeFilter]);
 
+  const activeCampusIds = useMemo(
+    () => campuses.filter((c) => c.status === "ACTIVE").map((c) => c.id),
+    [campuses]
+  );
+
   const stats = useMemo(() => {
     const total = items.length;
     const activeAccounts = items.filter((i) => i.account.is_active).length;
@@ -206,10 +230,55 @@ export function VendorsManagePage() {
     return { total, activeAccounts, lockedAccounts };
   }, [items]);
 
+  async function handleSaveVendorCampuses(e: FormEvent) {
+    e.preventDefault();
+    if (!editCampusesTarget) return;
+    if (editCampusIds.length === 0) {
+      toast.error("Vui lòng chọn ít nhất 1 cơ sở phục vụ cho gian hàng.");
+      return;
+    }
+    setSavingCampuses(true);
+    try {
+      if (isLive) {
+        const updatedVendor = await api.updateVendorCampuses(
+          editCampusesTarget.vendor.id,
+          editCampusIds
+        );
+        setItems((prev) =>
+          prev.map((it) =>
+            it.vendor.id === editCampusesTarget.vendor.id
+              ? { ...it, vendor: updatedVendor }
+              : it
+          )
+        );
+      } else {
+        setItems((prev) =>
+          prev.map((it) =>
+            it.vendor.id === editCampusesTarget.vendor.id
+              ? { ...it, vendor: { ...it.vendor, campus_ids: [...editCampusIds] } }
+              : it
+          )
+        );
+      }
+      toast.success(
+        `Đã cập nhật ${editCampusIds.length} cơ sở phục vụ cho ${editCampusesTarget.vendor.short_name}.`
+      );
+      setEditCampusesTarget(null);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Không thể cập nhật cơ sở phục vụ.");
+    } finally {
+      setSavingCampuses(false);
+    }
+  }
+
   async function handleProvisionSubmit(e: FormEvent) {
     e.preventDefault();
     if (!formState.name.trim() || !formState.short_name.trim()) {
       toast.error("Vui lòng nhập tên quán và tên ngắn hiển thị");
+      return;
+    }
+    if (formState.campus_ids.length === 0) {
+      toast.error("Vui lòng chọn ít nhất 1 cơ sở phục vụ");
       return;
     }
     if (!formState.owner_full_name.trim() || !formState.owner_email.trim()) {
@@ -228,7 +297,7 @@ export function VendorsManagePage() {
           name: formState.name.trim(),
           short_name: formState.short_name.trim(),
           vendor_type: formState.vendor_type,
-          zone_id: formState.zone_id,
+          campus_ids: formState.campus_ids,
           owner_full_name: formState.owner_full_name.trim(),
           owner_email: formState.owner_email.trim().toLowerCase(),
           owner_phone: formState.owner_phone.trim() || null,
@@ -260,13 +329,14 @@ export function VendorsManagePage() {
             name: formState.name.trim(),
             short_name: formState.short_name.trim(),
             vendor_type: formState.vendor_type,
-            zone_id: formState.zone_id || SANDBOX_ZONES[0]!.id,
+            campus_ids: [...formState.campus_ids],
             confirmation_mode: formState.confirmation_mode,
             vendor_status: "OPEN",
             total_portions_per_slot: Number(formState.total_portions_per_slot) || 50,
             current_commission_rate: Math.max(0, Math.min(0.5, formState.commission_percent / 100)),
-            map_x: 106.7955,
-            map_y: 10.9554,
+            map_x: null,
+            map_y: null,
+            is_pinned: false,
           },
           account: {
             user_id: fakeUserId,
@@ -466,13 +536,13 @@ export function VendorsManagePage() {
   return (
     <div className="space-y-4">
       {/* Header & Nút cấp tài khoản Quán */}
-      <div className="flex flex-col gap-3 rounded-2xl border border-[#E6DFD3] bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 rounded-2xl border border-[#E2E8F0] bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="flex items-center gap-2 text-lg font-extrabold tracking-tight text-[#16213E] sm:text-xl">
-            <Store className="h-5 w-5 text-[#D85A2A]" />
+          <h1 className="flex items-center gap-2 text-lg font-extrabold tracking-tight text-[#111827] sm:text-xl">
+            <Store className="h-5 w-5 text-[#0A4396]" />
             Quán Đối tác &amp; Kiểm soát Tài khoản
           </h1>
-          <p className="mt-0.5 text-xs text-[#52607A] sm:text-sm">
+          <p className="mt-0.5 text-xs text-[#64748B] sm:text-sm">
             Admin cấp tài khoản đăng nhập cho từng quán, đặt lại mật khẩu, khóa/mở quyền truy cập và
             theo dõi ATTP/eKYC.
           </p>
@@ -483,7 +553,7 @@ export function VendorsManagePage() {
             type="button"
             onClick={() => void loadData()}
             disabled={loading}
-            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#E6DFD3] bg-[#FAF8F4] px-3 text-xs font-bold text-[#16213E] transition hover:border-[#16213E] disabled:opacity-50"
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-xs font-bold text-[#111827] transition hover:border-[#111827] disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
             Làm mới
@@ -491,7 +561,7 @@ export function VendorsManagePage() {
           <button
             type="button"
             onClick={() => setShowCreateModal(true)}
-            className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#16213E] px-4 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#D85A2A]"
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#111827] px-4 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#0A4396]"
           >
             <Plus className="h-4 w-4" />
             Cấp tài khoản Quán mới
@@ -502,35 +572,35 @@ export function VendorsManagePage() {
       {/* Thống kê nhanh + Tìm kiếm & Lọc */}
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
         <div className="grid grid-cols-3 gap-2.5 lg:col-span-5">
-          <div className="rounded-2xl border border-[#E6DFD3] bg-white p-3.5">
-            <div className="text-[11px] font-bold text-[#52607A]">Tổng gian hàng</div>
-            <div className="mt-1 font-mono text-2xl font-extrabold text-[#16213E] tabular-nums">
+          <div className="rounded-2xl border border-[#E2E8F0] bg-white p-3.5">
+            <div className="text-[11px] font-bold text-[#64748B]">Tổng gian hàng</div>
+            <div className="mt-1 font-mono text-2xl font-extrabold text-[#111827] tabular-nums">
               {stats.total}
             </div>
           </div>
-          <div className="rounded-2xl border border-[#BDE3DD] bg-[#EAF6F4] p-3.5">
-            <div className="text-[11px] font-bold text-[#175F58]">TK đang mở</div>
-            <div className="mt-1 font-mono text-2xl font-extrabold text-[#175F58] tabular-nums">
+          <div className="rounded-2xl border border-[#BBF7D0] bg-[#DCFCE7] p-3.5">
+            <div className="text-[11px] font-bold text-[#15803D]">TK đang mở</div>
+            <div className="mt-1 font-mono text-2xl font-extrabold text-[#15803D] tabular-nums">
               {stats.activeAccounts}
             </div>
           </div>
-          <div className="rounded-2xl border border-[#F5C6B3] bg-[#FFF1EB] p-3.5">
-            <div className="text-[11px] font-bold text-[#B84217]">TK đang khóa</div>
-            <div className="mt-1 font-mono text-2xl font-extrabold text-[#B84217] tabular-nums">
+          <div className="rounded-2xl border border-[#BFDBFE] bg-[#EBF3FF] p-3.5">
+            <div className="text-[11px] font-bold text-[#0A4396]">TK đang khóa</div>
+            <div className="mt-1 font-mono text-2xl font-extrabold text-[#0A4396] tabular-nums">
               {stats.lockedAccounts}
             </div>
           </div>
         </div>
 
-        <div className="flex flex-col justify-between gap-2.5 rounded-2xl border border-[#E6DFD3] bg-white p-3.5 sm:flex-row sm:items-center lg:col-span-7">
+        <div className="flex flex-col justify-between gap-2.5 rounded-2xl border border-[#E2E8F0] bg-white p-3.5 sm:flex-row sm:items-center lg:col-span-7">
           <div className="relative flex-1">
-            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#8492A6]" />
+            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#94A3B8]" />
             <input
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Tìm tên quán, chủ quán, email hoặc SĐT..."
-              className="h-10 w-full rounded-xl border border-[#E6DFD3] bg-[#FAF8F4] pr-3 pl-9 text-xs font-medium text-[#16213E] placeholder:text-[#8492A6] focus:border-[#D85A2A] focus:bg-white focus:outline-none"
+              className="h-10 w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] pr-3 pl-9 text-xs font-medium text-[#111827] placeholder:text-[#94A3B8] focus:border-[#0A4396] focus:bg-white focus:outline-none"
             />
           </div>
           <div className="flex flex-wrap gap-1.5">
@@ -541,8 +611,8 @@ export function VendorsManagePage() {
                 onClick={() => setTypeFilter(t)}
                 className={`h-9 rounded-full px-3 text-xs font-bold transition ${
                   typeFilter === t
-                    ? "bg-[#D85A2A] text-white"
-                    : "border border-[#E6DFD3] bg-[#FAF8F4] text-[#52607A] hover:text-[#16213E]"
+                    ? "bg-[#0A4396] text-white"
+                    : "border border-[#E2E8F0] bg-[#F8FAFC] text-[#64748B] hover:text-[#111827]"
                 }`}
               >
                 {t === "ALL" ? "Tất cả" : VENDOR_TYPE_LABEL[t]}
@@ -554,16 +624,16 @@ export function VendorsManagePage() {
 
       {/* Danh sách Quán & Tài khoản */}
       {loading ? (
-        <div className="rounded-2xl border border-[#E6DFD3] bg-white p-8 text-center text-sm font-semibold text-[#52607A]">
+        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-8 text-center text-sm font-semibold text-[#64748B]">
           Đang tải danh sách quán và tài khoản...
         </div>
       ) : filteredItems.length === 0 ? (
-        <div className="rounded-2xl border border-[#E6DFD3] bg-white p-8 text-center">
-          <Store className="mx-auto h-9 w-9 text-[#8492A6]" />
-          <div className="mt-2 text-sm font-extrabold text-[#16213E]">
+        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-8 text-center">
+          <Store className="mx-auto h-9 w-9 text-[#94A3B8]" />
+          <div className="mt-2 text-sm font-extrabold text-[#111827]">
             Chưa có quán phù hợp bộ lọc
           </div>
-          <p className="mt-1 text-xs text-[#52607A]">
+          <p className="mt-1 text-xs text-[#64748B]">
             Bấm &ldquo;Cấp tài khoản Quán mới&rdquo; để khởi tạo quán đối tác và bàn giao mật khẩu.
           </p>
         </div>
@@ -573,38 +643,60 @@ export function VendorsManagePage() {
             const { vendor, account, compliance } = entry;
             const statusMeta = VENDOR_STATUS_META[vendor.vendor_status];
             const isBusy = busyVendorId === vendor.id;
-            const zoneName = zones.find((z) => z.id === vendor.zone_id)?.name;
+            const pinned = isPinnedOnMap(vendor);
+            const servedCampuses = vendor.campus_ids
+              .map((cid) => campuses.find((c) => c.id === cid))
+              .filter((c): c is Campus => Boolean(c));
 
             return (
               <article
                 key={vendor.id}
                 className={`rounded-2xl border bg-white p-4 shadow-[0_1px_2px_rgba(22,33,62,0.04)] transition ${
-                  account.is_active ? "border-[#E6DFD3]" : "border-red-300 bg-red-50/20"
+                  account.is_active ? "border-[#E2E8F0]" : "border-red-300 bg-red-50/20"
                 }`}
               >
                 {/* Header quán */}
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="rounded-full bg-[#F5F1E9] px-2 py-0.5 text-[10px] font-extrabold text-[#52607A]">
+                      <span className="rounded-full bg-[#F5F7FA] px-2 py-0.5 text-[10px] font-extrabold text-[#64748B]">
                         {VENDOR_TYPE_LABEL[vendor.vendor_type]}
                       </span>
-                      {zoneName && (
-                        <span className="truncate text-[11px] font-semibold text-[#8492A6]">
-                          · {zoneName}
-                        </span>
-                      )}
+                      <span
+                        title={
+                          pinned
+                            ? `Tọa độ: ${vendor.map_y?.toFixed(5)}, ${vendor.map_x?.toFixed(5)}`
+                            : "Chưa gắn tọa độ trên Bản đồ LHU (vào Bản đồ LHU → Chế độ Cắm Ghim)"
+                        }
+                        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                          pinned
+                            ? "bg-[#DCFCE7] text-[#15803D]"
+                            : "bg-[#FEF3C7] text-[#B45309]"
+                        }`}
+                      >
+                        {pinned ? (
+                          <>
+                            <MapPin className="h-3 w-3" />
+                            Đã cắm ghim
+                          </>
+                        ) : (
+                          <>
+                            <MapPinOff className="h-3 w-3" />
+                            Chưa cắm ghim
+                          </>
+                        )}
+                      </span>
                     </div>
-                    <h2 className="mt-1 truncate text-base font-extrabold text-[#16213E]">
+                    <h2 className="mt-1 truncate text-base font-extrabold text-[#111827]">
                       {vendor.name}
                     </h2>
-                    <div className="mt-0.5 text-xs font-medium text-[#52607A]">
+                    <div className="mt-0.5 text-xs font-medium text-[#64748B]">
                       Hoa hồng{" "}
-                      <strong className="font-mono text-[#16213E]">
+                      <strong className="font-mono text-[#111827]">
                         {Math.round(vendor.current_commission_rate * 100)}%
                       </strong>{" "}
                       · Công suất{" "}
-                      <strong className="font-mono text-[#16213E]">
+                      <strong className="font-mono text-[#111827]">
                         {vendor.total_portions_per_slot}
                       </strong>{" "}
                       suất/đợt
@@ -627,34 +719,67 @@ export function VendorsManagePage() {
                   </select>
                 </div>
 
+                {/* Danh sách Cơ sở phục vụ (vendor_campuses) + nút sửa nhanh */}
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#F1F5F9] bg-[#F8FAFC]/70 px-3 py-2">
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span className="mr-1 text-[11px] font-bold text-[#64748B]">Phục vụ:</span>
+                    {servedCampuses.length === 0 ? (
+                      <span className="text-[11px] font-semibold text-[#0A4396]">
+                        Chưa chọn cơ sở
+                      </span>
+                    ) : (
+                      servedCampuses.map((c) => (
+                        <span
+                          key={c.id}
+                          className="rounded-md bg-white px-2 py-0.5 font-mono text-[10px] font-extrabold text-[#111827] ring-1 ring-[#E2E8F0]"
+                        >
+                          {formatCampusCardCode(c.short_code)}
+                        </span>
+                      ))
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => {
+                      setEditCampusesTarget(entry);
+                      setEditCampusIds([...vendor.campus_ids]);
+                    }}
+                    className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-[11px] font-bold text-[#111827] transition hover:border-[#0A4396] hover:text-[#0A4396]"
+                  >
+                    <Pencil className="h-3 w-3" />
+                    Sửa cơ sở
+                  </button>
+                </div>
+
                 {/* Khối Tài khoản đăng nhập do Admin kiểm soát */}
-                <div className="mt-3 rounded-xl border border-[#E6DFD3] bg-[#FAF8F4] p-3">
+                <div className="mt-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#16213E]">
-                      <UserCheck className="h-3.5 w-3.5 text-[#1F7A72]" />
+                    <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#111827]">
+                      <UserCheck className="h-3.5 w-3.5 text-[#16A34A]" />
                       <span>Tài khoản đăng nhập Quán</span>
                     </div>
                     <span
                       className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
                         account.is_active
-                          ? "bg-[#EAF6F4] text-[#175F58]"
+                          ? "bg-[#DCFCE7] text-[#15803D]"
                           : "bg-red-100 text-red-800"
                       }`}
                     >
                       <span
                         className={`h-1.5 w-1.5 rounded-full ${
-                          account.is_active ? "bg-[#1F7A72]" : "bg-red-600"
+                          account.is_active ? "bg-[#16A34A]" : "bg-red-600"
                         }`}
                       />
                       {account.is_active ? "Đang hoạt động" : "Admin đã khóa TK"}
                     </span>
                   </div>
 
-                  <div className="mt-2 grid grid-cols-1 gap-1 text-xs text-[#52607A] sm:grid-cols-2">
+                  <div className="mt-2 grid grid-cols-1 gap-1 text-xs text-[#64748B] sm:grid-cols-2">
                     <div className="truncate">
-                      Chủ quán: <strong className="text-[#16213E]">{account.full_name}</strong>
+                      Chủ quán: <strong className="text-[#111827]">{account.full_name}</strong>
                     </div>
-                    <div className="truncate font-mono text-[11px] font-semibold text-[#16213E]">
+                    <div className="truncate font-mono text-[11px] font-semibold text-[#111827]">
                       {account.email}
                     </div>
                     {account.phone && (
@@ -670,9 +795,9 @@ export function VendorsManagePage() {
                         setResetTarget(entry);
                         setCustomResetPassword("");
                       }}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E6DFD3] bg-white px-3 text-xs font-bold text-[#16213E] transition hover:border-[#16213E] disabled:opacity-50"
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-3 text-xs font-bold text-[#111827] transition hover:border-[#111827] disabled:opacity-50"
                     >
-                      <KeyRound className="h-3.5 w-3.5 text-[#D85A2A]" />
+                      <KeyRound className="h-3.5 w-3.5 text-[#0A4396]" />
                       Đặt lại mật khẩu
                     </button>
 
@@ -683,7 +808,7 @@ export function VendorsManagePage() {
                       className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-bold transition disabled:opacity-50 ${
                         account.is_active
                           ? "border-red-200 bg-white text-red-700 hover:bg-red-50"
-                          : "border-[#BDE3DD] bg-[#1F7A72] text-white hover:bg-[#175F58]"
+                          : "border-[#BBF7D0] bg-[#16A34A] text-white hover:bg-[#15803D]"
                       }`}
                     >
                       {account.is_active ? (
@@ -702,27 +827,27 @@ export function VendorsManagePage() {
                 </div>
 
                 {/* Compliance & Hybrid */}
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#EFEAE0] pt-3 text-xs">
-                  <div className="flex flex-wrap items-center gap-2 text-[#52607A]">
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#F1F5F9] pt-3 text-xs">
+                  <div className="flex flex-wrap items-center gap-2 text-[#64748B]">
                     {compliance ? (
-                      <span className="inline-flex items-center gap-1 font-bold text-[#16213E]">
+                      <span className="inline-flex items-center gap-1 font-bold text-[#111827]">
                         {compliance.is_eligible ? (
-                          <ShieldCheck className="h-3.5 w-3.5 text-[#1F7A72]" />
+                          <ShieldCheck className="h-3.5 w-3.5 text-[#16A34A]" />
                         ) : (
-                          <ShieldAlert className="h-3.5 w-3.5 text-[#D98A1F]" />
+                          <ShieldAlert className="h-3.5 w-3.5 text-[#D97706]" />
                         )}
                         ATTP: {compliance.food_safety_status}
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 text-[#8492A6]">
+                      <span className="inline-flex items-center gap-1 text-[#94A3B8]">
                         <ShieldAlert className="h-3.5 w-3.5" />
                         Chưa cập nhật hồ sơ ATTP
                       </span>
                     )}
-                    <span className="text-[#D6CCBC]">|</span>
+                    <span className="text-[#CBD5E1]">|</span>
                     <span>
                       Xác nhận:{" "}
-                      <strong className="text-[#16213E]">
+                      <strong className="text-[#111827]">
                         {vendor.confirmation_mode === "SELF_MANAGED"
                           ? "Quán tự bấm"
                           : "Admin hỗ trợ"}
@@ -734,7 +859,7 @@ export function VendorsManagePage() {
                     type="button"
                     disabled={isBusy}
                     onClick={() => void handleToggleHybridMode(entry)}
-                    className="rounded-lg border border-[#F5C6B3] bg-[#FFF1EB] px-2.5 py-1.5 text-[11px] font-extrabold text-[#B84217] transition hover:border-[#D85A2A] disabled:opacity-50"
+                    className="rounded-lg border border-[#BFDBFE] bg-[#EBF3FF] px-2.5 py-1.5 text-[11px] font-extrabold text-[#0A4396] transition hover:border-[#0A4396] disabled:opacity-50"
                   >
                     Đổi sang{" "}
                     {vendor.confirmation_mode === "SELF_MANAGED" ? "Admin hỗ trợ" : "Quán tự bấm"}
@@ -752,15 +877,15 @@ export function VendorsManagePage() {
           role="dialog"
           aria-modal="true"
           aria-label="Cấp tài khoản Quán đối tác mới"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#16213E]/60 p-4 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#111827]/60 p-4 backdrop-blur-[2px]"
         >
-          <div className="max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-2xl border border-[#E6DFD3] bg-white p-5 shadow-xl">
-            <div className="flex items-start justify-between gap-2 border-b border-[#EFEAE0] pb-3">
+          <div className="max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-xl">
+            <div className="flex items-start justify-between gap-2 border-b border-[#F1F5F9] pb-3">
               <div>
-                <h2 className="text-base font-extrabold text-[#16213E]">
+                <h2 className="text-base font-extrabold text-[#111827]">
                   Tạo Quán &amp; Cấp Tài khoản Đăng nhập
                 </h2>
-                <p className="mt-0.5 text-xs text-[#52607A]">
+                <p className="mt-0.5 text-xs text-[#64748B]">
                   Tạo đồng thời hồ sơ quán và tài khoản VENDOR thuộc quyền kiểm soát của Admin.
                 </p>
               </div>
@@ -768,7 +893,7 @@ export function VendorsManagePage() {
                 type="button"
                 onClick={() => setShowCreateModal(false)}
                 aria-label="Đóng"
-                className="rounded-lg p-1.5 text-[#52607A] hover:bg-[#F5F1E9]"
+                className="rounded-lg p-1.5 text-[#64748B] hover:bg-[#F5F7FA]"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -777,7 +902,7 @@ export function VendorsManagePage() {
             <form onSubmit={handleProvisionSubmit} className="mt-4 space-y-4">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-bold text-[#16213E]">
+                  <label className="block text-xs font-bold text-[#111827]">
                     Tên quán hiển thị *
                   </label>
                   <input
@@ -785,12 +910,12 @@ export function VendorsManagePage() {
                     value={formState.name}
                     onChange={(e) => setFormState((s) => ({ ...s, name: e.target.value }))}
                     placeholder="VD: Cơm Tấm Cô Ba — Cổng Cơ sở 3"
-                    className="mt-1 h-10 w-full rounded-xl border border-[#E6DFD3] bg-[#FAF8F4] px-3 text-sm text-[#16213E] focus:border-[#D85A2A] focus:bg-white focus:outline-none"
+                    className="mt-1 h-10 w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-sm text-[#111827] focus:border-[#0A4396] focus:bg-white focus:outline-none"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-[#16213E]">
+                  <label className="block text-xs font-bold text-[#111827]">
                     Tên ngắn (hiện trên tem/bản đồ) *
                   </label>
                   <input
@@ -798,27 +923,99 @@ export function VendorsManagePage() {
                     value={formState.short_name}
                     onChange={(e) => setFormState((s) => ({ ...s, short_name: e.target.value }))}
                     placeholder="VD: Cơm Cô Ba"
-                    className="mt-1 h-10 w-full rounded-xl border border-[#E6DFD3] bg-[#FAF8F4] px-3 text-sm text-[#16213E] focus:border-[#D85A2A] focus:bg-white focus:outline-none"
+                    className="mt-1 h-10 w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-sm text-[#111827] focus:border-[#0A4396] focus:bg-white focus:outline-none"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-[#16213E]">Vùng giao hàng *</label>
+                  <label className="block text-xs font-bold text-[#111827]">
+                    Loại gian hàng *
+                  </label>
                   <select
-                    value={formState.zone_id}
-                    onChange={(e) => setFormState((s) => ({ ...s, zone_id: e.target.value }))}
-                    className="mt-1 h-10 w-full rounded-xl border border-[#E6DFD3] bg-[#FAF8F4] px-3 text-sm text-[#16213E] focus:border-[#D85A2A] focus:bg-white focus:outline-none"
+                    value={formState.vendor_type}
+                    onChange={(e) =>
+                      setFormState((s) => ({
+                        ...s,
+                        vendor_type: e.target.value as VendorType,
+                        commission_percent: e.target.value === "LHU_INTERNAL" ? 0 : s.commission_percent,
+                      }))
+                    }
+                    className="mt-1 h-10 w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-sm text-[#111827] focus:border-[#0A4396] focus:bg-white focus:outline-none"
                   >
-                    {zones.map((z) => (
-                      <option key={z.id} value={z.id}>
-                        {z.name}
-                      </option>
-                    ))}
+                    <option value="PARTNER">Quán đối tác quanh LHU (5%)</option>
+                    <option value="LHU_INTERNAL">Kho bán lẻ LHU (0%)</option>
                   </select>
                 </div>
 
+                <div className="sm:col-span-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="block text-xs font-bold text-[#111827]">
+                      Cơ sở phục vụ (`vendor_campuses`) * · Đã chọn {formState.campus_ids.length}
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFormState((s) => ({ ...s, campus_ids: [...activeCampusIds] }))
+                        }
+                        className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#BBF7D0] bg-[#DCFCE7] px-2.5 text-[11px] font-extrabold text-[#15803D] transition hover:bg-[#16A34A] hover:text-white"
+                      >
+                        <CheckCheck className="h-3 w-3" />
+                        Tất cả cơ sở đang mở
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFormState((s) => ({ ...s, campus_ids: [] }))}
+                        className="h-7 rounded-lg border border-[#E2E8F0] bg-white px-2 text-[11px] font-bold text-[#64748B] hover:text-[#111827]"
+                      >
+                        Xóa chọn
+                      </button>
+                    </div>
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-1.5 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-2.5">
+                    {campuses.map((c) => {
+                      const checked = formState.campus_ids.includes(c.id);
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          aria-pressed={checked}
+                          onClick={() =>
+                            setFormState((s) => ({
+                              ...s,
+                              campus_ids: toggleCampusSelection(s.campus_ids, c.id),
+                            }))
+                          }
+                          className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-xs font-extrabold transition ${
+                            checked
+                              ? "border-[#0A4396] bg-[#0A4396] text-white"
+                              : "border-[#E2E8F0] bg-white text-[#111827] hover:border-[#0A4396]"
+                          }`}
+                        >
+                          <span
+                            className={`h-2 w-2 rounded-full ${
+                              c.status === "ACTIVE"
+                                ? "bg-[#16A34A]"
+                                : c.status === "COMING_SOON"
+                                  ? "bg-[#D97706]"
+                                  : "bg-[#94A3B8]"
+                            }`}
+                          />
+                          <span>{formatCampusCardCode(c.short_code)}</span>
+                          {checked && <Check className="h-3 w-3 text-[#93C5FD]" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-[#B45309]">
+                    <MapPinOff className="h-3.5 w-3.5" />
+                    Trạng thái bản đồ: <strong>Chưa cắm ghim</strong> — sau khi tạo, gắn vị trí tại
+                    Bản đồ LHU → Chế độ Cắm Ghim.
+                  </div>
+                </div>
+
                 <div>
-                  <label className="block text-xs font-bold text-[#16213E]">
+                  <label className="block text-xs font-bold text-[#111827]">
                     Công suất suất/đợt
                   </label>
                   <input
@@ -832,12 +1029,12 @@ export function VendorsManagePage() {
                         total_portions_per_slot: Number(e.target.value),
                       }))
                     }
-                    className="mt-1 h-10 w-full rounded-xl border border-[#E6DFD3] bg-[#FAF8F4] px-3 font-mono text-sm text-[#16213E] focus:border-[#D85A2A] focus:bg-white focus:outline-none"
+                    className="mt-1 h-10 w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 font-mono text-sm text-[#111827] focus:border-[#0A4396] focus:bg-white focus:outline-none"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-[#16213E]">
+                  <label className="block text-xs font-bold text-[#111827]">
                     Hoa hồng (%) — chuẩn quán là 5%
                   </label>
                   <input
@@ -849,18 +1046,18 @@ export function VendorsManagePage() {
                     onChange={(e) =>
                       setFormState((s) => ({ ...s, commission_percent: Number(e.target.value) }))
                     }
-                    className="mt-1 h-10 w-full rounded-xl border border-[#E6DFD3] bg-[#FAF8F4] px-3 font-mono text-sm text-[#16213E] focus:border-[#D85A2A] focus:bg-white focus:outline-none"
+                    className="mt-1 h-10 w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 font-mono text-sm text-[#111827] focus:border-[#0A4396] focus:bg-white focus:outline-none"
                   />
                 </div>
               </div>
 
-              <div className="rounded-xl border border-[#E6DFD3] bg-[#FAF8F4] p-3.5">
-                <div className="mb-2.5 text-xs font-extrabold uppercase tracking-wide text-[#D85A2A]">
+              <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5">
+                <div className="mb-2.5 text-xs font-extrabold uppercase tracking-wide text-[#0A4396]">
                   Tài khoản đăng nhập cấp cho Chủ quán
                 </div>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
-                    <label className="block text-xs font-bold text-[#16213E]">
+                    <label className="block text-xs font-bold text-[#111827]">
                       Họ tên chủ quán *
                     </label>
                     <input
@@ -870,22 +1067,22 @@ export function VendorsManagePage() {
                         setFormState((s) => ({ ...s, owner_full_name: e.target.value }))
                       }
                       placeholder="VD: Nguyễn Thị Ba"
-                      className="mt-1 h-10 w-full rounded-xl border border-[#E6DFD3] bg-white px-3 text-sm text-[#16213E] focus:border-[#D85A2A] focus:outline-none"
+                      className="mt-1 h-10 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 text-sm text-[#111827] focus:border-[#0A4396] focus:outline-none"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-[#16213E]">
+                    <label className="block text-xs font-bold text-[#111827]">
                       Số điện thoại (tùy chọn)
                     </label>
                     <input
                       value={formState.owner_phone}
                       onChange={(e) => setFormState((s) => ({ ...s, owner_phone: e.target.value }))}
                       placeholder="090xxxxxxx"
-                      className="mt-1 h-10 w-full rounded-xl border border-[#E6DFD3] bg-white px-3 font-mono text-sm text-[#16213E] focus:border-[#D85A2A] focus:outline-none"
+                      className="mt-1 h-10 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 font-mono text-sm text-[#111827] focus:border-[#0A4396] focus:outline-none"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-[#16213E]">
+                    <label className="block text-xs font-bold text-[#111827]">
                       Email đăng nhập *
                     </label>
                     <input
@@ -894,11 +1091,11 @@ export function VendorsManagePage() {
                       value={formState.owner_email}
                       onChange={(e) => setFormState((s) => ({ ...s, owner_email: e.target.value }))}
                       placeholder="comcoba@lhu-partner.vn"
-                      className="mt-1 h-10 w-full rounded-xl border border-[#E6DFD3] bg-white px-3 font-mono text-sm text-[#16213E] focus:border-[#D85A2A] focus:outline-none"
+                      className="mt-1 h-10 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 font-mono text-sm text-[#111827] focus:border-[#0A4396] focus:outline-none"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-[#16213E]">
+                    <label className="block text-xs font-bold text-[#111827]">
                       Mật khẩu khởi tạo (để trống = tự sinh)
                     </label>
                     <input
@@ -908,7 +1105,7 @@ export function VendorsManagePage() {
                         setFormState((s) => ({ ...s, initial_password: e.target.value }))
                       }
                       placeholder="Tự sinh mật khẩu mạnh 12 ký tự"
-                      className="mt-1 h-10 w-full rounded-xl border border-[#E6DFD3] bg-white px-3 font-mono text-sm text-[#16213E] focus:border-[#D85A2A] focus:outline-none"
+                      className="mt-1 h-10 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 font-mono text-sm text-[#111827] focus:border-[#0A4396] focus:outline-none"
                     />
                   </div>
                 </div>
@@ -918,14 +1115,14 @@ export function VendorsManagePage() {
                 <button
                   type="button"
                   onClick={() => setShowCreateModal(false)}
-                  className="h-10 rounded-xl border border-[#E6DFD3] bg-white px-4 text-xs font-bold text-[#52607A] hover:text-[#16213E]"
+                  className="h-10 rounded-xl border border-[#E2E8F0] bg-white px-4 text-xs font-bold text-[#64748B] hover:text-[#111827]"
                 >
                   Hủy
                 </button>
                 <button
                   type="submit"
                   disabled={creating}
-                  className="h-10 rounded-xl bg-[#16213E] px-5 text-xs font-extrabold text-white transition hover:bg-[#D85A2A] disabled:opacity-60"
+                  className="h-10 rounded-xl bg-[#111827] px-5 text-xs font-extrabold text-white transition hover:bg-[#0A4396] disabled:opacity-60"
                 >
                   {creating ? "Đang khởi tạo..." : "Tạo quán & Cấp tài khoản"}
                 </button>
@@ -935,38 +1132,164 @@ export function VendorsManagePage() {
         </div>
       )}
 
-      {/* MODAL 2: Đặt lại mật khẩu */}
-      {resetTarget && (
+      {/* MODAL 1.5: Sửa danh sách Cơ sở phục vụ của Quán / Kho */}
+      {editCampusesTarget && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Đặt lại mật khẩu tài khoản quán"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#16213E]/60 p-4 backdrop-blur-[2px]"
+          aria-label="Sửa cơ sở phục vụ của gian hàng"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#111827]/60 p-4 backdrop-blur-[2px]"
+          onClick={() => setEditCampusesTarget(null)}
         >
           <form
-            onSubmit={handleResetPasswordConfirm}
-            className="w-full max-w-md rounded-2xl border border-[#E6DFD3] bg-white p-5 shadow-xl"
+            onSubmit={(e) => void handleSaveVendorCampuses(e)}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-xl"
           >
-            <div className="flex items-start justify-between gap-2">
+            <div className="flex items-start justify-between gap-2 border-b border-[#F1F5F9] pb-3">
               <div>
-                <h2 className="text-base font-extrabold text-[#16213E]">
-                  Đặt lại mật khẩu cho {resetTarget.vendor.short_name}
+                <h2 className="text-base font-extrabold text-[#111827]">
+                  Cơ sở phục vụ — {editCampusesTarget.vendor.short_name}
                 </h2>
-                <p className="mt-0.5 font-mono text-xs text-[#52607A]">
-                  {resetTarget.account.email}
-                </p>
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[#64748B]">
+                  <span>{VENDOR_TYPE_LABEL[editCampusesTarget.vendor.vendor_type]}</span>
+                  <span>·</span>
+                  {isPinnedOnMap(editCampusesTarget.vendor) ? (
+                    <span className="inline-flex items-center gap-1 font-bold text-[#15803D]">
+                      <MapPin className="h-3.5 w-3.5" />
+                      Đã cắm ghim ({editCampusesTarget.vendor.map_y?.toFixed(4)},{" "}
+                      {editCampusesTarget.vendor.map_x?.toFixed(4)})
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 font-bold text-[#B45309]">
+                      <MapPinOff className="h-3.5 w-3.5" />
+                      Chưa cắm ghim trên bản đồ
+                    </span>
+                  )}
+                </div>
               </div>
               <button
                 type="button"
-                onClick={() => setResetTarget(null)}
-                className="rounded-lg p-1 text-[#52607A] hover:bg-[#F5F1E9]"
+                onClick={() => setEditCampusesTarget(null)}
+                aria-label="Đóng"
+                className="rounded-lg p-1 text-[#64748B] hover:bg-[#F5F7FA]"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             <div className="mt-4">
-              <label className="block text-xs font-bold text-[#16213E]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold text-[#111827]">
+                  Chọn các cơ sở phục vụ ({editCampusIds.length}/{campuses.length})
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setEditCampusIds([...activeCampusIds])}
+                    className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#BBF7D0] bg-[#DCFCE7] px-2.5 text-[11px] font-extrabold text-[#15803D] transition hover:bg-[#16A34A] hover:text-white"
+                  >
+                    <CheckCheck className="h-3 w-3" />
+                    Tất cả cơ sở đang mở
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditCampusIds([])}
+                    className="h-7 rounded-lg border border-[#E2E8F0] bg-white px-2 text-[11px] font-bold text-[#64748B]"
+                  >
+                    Xóa chọn
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-2.5 grid grid-cols-3 gap-2">
+                {campuses.map((c) => {
+                  const checked = editCampusIds.includes(c.id);
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      aria-pressed={checked}
+                      onClick={() =>
+                        setEditCampusIds((prev) => toggleCampusSelection(prev, c.id))
+                      }
+                      className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-extrabold transition ${
+                        checked
+                          ? "border-[#0A4396] bg-[#0A4396] text-white"
+                          : "border-[#E2E8F0] bg-[#F8FAFC] text-[#111827] hover:border-[#0A4396]"
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        <span
+                          className={`h-2 w-2 rounded-full ${
+                            c.status === "ACTIVE"
+                              ? "bg-[#16A34A]"
+                              : c.status === "COMING_SOON"
+                                ? "bg-[#D97706]"
+                                : "bg-[#94A3B8]"
+                          }`}
+                        />
+                        {formatCampusCardCode(c.short_code)}
+                      </span>
+                      {checked && <Check className="h-3.5 w-3.5 text-[#93C5FD]" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditCampusesTarget(null)}
+                className="h-10 rounded-xl border border-[#E2E8F0] bg-white px-4 text-xs font-bold text-[#64748B]"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                disabled={savingCampuses || editCampusIds.length === 0}
+                className="h-10 rounded-xl bg-[#0A4396] px-5 text-xs font-extrabold text-white transition hover:bg-[#08357A] disabled:opacity-50"
+              >
+                {savingCampuses ? "Đang lưu..." : "Lưu cơ sở phục vụ"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL 2: Đặt lại mật khẩu */}
+      {resetTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Đặt lại mật khẩu tài khoản quán"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#111827]/60 p-4 backdrop-blur-[2px]"
+        >
+          <form
+            onSubmit={handleResetPasswordConfirm}
+            className="w-full max-w-md rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-xl"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="text-base font-extrabold text-[#111827]">
+                  Đặt lại mật khẩu cho {resetTarget.vendor.short_name}
+                </h2>
+                <p className="mt-0.5 font-mono text-xs text-[#64748B]">
+                  {resetTarget.account.email}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setResetTarget(null)}
+                className="rounded-lg p-1 text-[#64748B] hover:bg-[#F5F7FA]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4">
+              <label className="block text-xs font-bold text-[#111827]">
                 Mật khẩu mới (để trống hệ thống sẽ tự sinh mật khẩu mạnh)
               </label>
               <input
@@ -974,7 +1297,7 @@ export function VendorsManagePage() {
                 value={customResetPassword}
                 onChange={(e) => setCustomResetPassword(e.target.value)}
                 placeholder="VD: LhuPartner@2026"
-                className="mt-1.5 h-10 w-full rounded-xl border border-[#E6DFD3] bg-[#FAF8F4] px-3 font-mono text-sm text-[#16213E] focus:border-[#D85A2A] focus:bg-white focus:outline-none"
+                className="mt-1.5 h-10 w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 font-mono text-sm text-[#111827] focus:border-[#0A4396] focus:bg-white focus:outline-none"
               />
             </div>
 
@@ -982,14 +1305,14 @@ export function VendorsManagePage() {
               <button
                 type="button"
                 onClick={() => setResetTarget(null)}
-                className="h-10 rounded-xl border border-[#E6DFD3] bg-white px-4 text-xs font-bold text-[#52607A]"
+                className="h-10 rounded-xl border border-[#E2E8F0] bg-white px-4 text-xs font-bold text-[#64748B]"
               >
                 Hủy
               </button>
               <button
                 type="submit"
                 disabled={resetting}
-                className="h-10 rounded-xl bg-[#D85A2A] px-4 text-xs font-extrabold text-white transition hover:bg-[#BF481C] disabled:opacity-60"
+                className="h-10 rounded-xl bg-[#0A4396] px-4 text-xs font-extrabold text-white transition hover:bg-[#08357A] disabled:opacity-60"
               >
                 {resetting ? "Đang cấp lại..." : "Xác nhận đặt lại"}
               </button>
@@ -1004,27 +1327,27 @@ export function VendorsManagePage() {
           role="dialog"
           aria-modal="true"
           aria-label="Thông tin bàn giao tài khoản quán"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#16213E]/60 p-4 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#111827]/60 p-4 backdrop-blur-[2px]"
         >
-          <div className="w-full max-w-md rounded-2xl border border-[#E6DFD3] bg-white p-5 shadow-xl">
-            <div className="flex items-center gap-2 text-[#1F7A72]">
+          <div className="w-full max-w-md rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-xl">
+            <div className="flex items-center gap-2 text-[#16A34A]">
               <ShieldCheck className="h-5 w-5" />
-              <h2 className="text-base font-extrabold text-[#16213E]">{credentialModal.title}</h2>
+              <h2 className="text-base font-extrabold text-[#111827]">{credentialModal.title}</h2>
             </div>
-            <p className="mt-1.5 text-xs leading-relaxed text-[#52607A]">{credentialModal.note}</p>
+            <p className="mt-1.5 text-xs leading-relaxed text-[#64748B]">{credentialModal.note}</p>
 
-            <div className="mt-4 space-y-2 rounded-xl border border-[#E6DFD3] bg-[#FAF8F4] p-3.5 text-xs">
+            <div className="mt-4 space-y-2 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 text-xs">
               <div className="flex justify-between gap-2">
-                <span className="text-[#52607A]">Quán:</span>
-                <strong className="text-right text-[#16213E]">{credentialModal.vendorName}</strong>
+                <span className="text-[#64748B]">Quán:</span>
+                <strong className="text-right text-[#111827]">{credentialModal.vendorName}</strong>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-[#52607A]">Email đăng nhập:</span>
-                <strong className="font-mono text-[#16213E]">{credentialModal.email}</strong>
+                <span className="text-[#64748B]">Email đăng nhập:</span>
+                <strong className="font-mono text-[#111827]">{credentialModal.email}</strong>
               </div>
-              <div className="flex justify-between gap-2 border-t border-[#EFEAE0] pt-2">
-                <span className="text-[#52607A]">Mật khẩu:</span>
-                <strong className="rounded bg-[#FFF1EB] px-2 py-0.5 font-mono text-sm text-[#B84217] select-all">
+              <div className="flex justify-between gap-2 border-t border-[#F1F5F9] pt-2">
+                <span className="text-[#64748B]">Mật khẩu:</span>
+                <strong className="rounded bg-[#EBF3FF] px-2 py-0.5 font-mono text-sm text-[#0A4396] select-all">
                   {credentialModal.password}
                 </strong>
               </div>
@@ -1034,7 +1357,7 @@ export function VendorsManagePage() {
               <button
                 type="button"
                 onClick={() => void handleCopyCredentials()}
-                className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#16213E] px-4 text-xs font-extrabold text-white transition hover:bg-[#D85A2A]"
+                className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#111827] px-4 text-xs font-extrabold text-white transition hover:bg-[#0A4396]"
               >
                 {copiedCredential ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
                 {copiedCredential ? "Đã sao chép!" : "Sao chép gửi Zalo"}
@@ -1042,7 +1365,7 @@ export function VendorsManagePage() {
               <button
                 type="button"
                 onClick={() => setCredentialModal(null)}
-                className="h-10 rounded-xl border border-[#E6DFD3] bg-white px-4 text-xs font-bold text-[#52607A]"
+                className="h-10 rounded-xl border border-[#E2E8F0] bg-white px-4 text-xs font-bold text-[#64748B]"
               >
                 Đóng
               </button>

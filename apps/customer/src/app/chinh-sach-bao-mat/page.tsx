@@ -21,37 +21,40 @@ export default function PrivacyPolicyPage() {
         ])}
       />
 
-      <header className="clay-surface rounded-3xl border border-[#D8E2EE] bg-[#FAF9F5] p-6">
-        <span className="font-mono-code rounded-md border border-[#BDE3DD] bg-[#EAF6F4] px-2.5 py-1 text-[11px] font-bold text-[#175F58]">
-          [PRIVACY-BY-DESIGN // LUẬT 91/2025/QH15]
+      <header className="rounded-2xl border border-[#E5E7EB] bg-white p-6">
+        <span className="inline-flex rounded-full bg-[#EBF3FF] px-3 py-1 text-xs font-semibold text-[#0A4396]">
+          Bảo mật Privacy-by-Design · Luật 91/2025/QH15
         </span>
-        <h1 className="font-display mt-3 text-2xl font-extrabold text-[#16213E] sm:text-3xl">
+        <h1 className="mt-3 text-2xl font-bold text-[#111827] sm:text-3xl">
           Chính sách Bảo mật Dữ liệu Sinh viên
         </h1>
-        <p className="mt-2 text-sm text-[#52607A]">
+        <p className="mt-2 text-sm text-[#64748B]">
           LHU Mini Mart thiết kế bảo mật từ kiến trúc lõi để bảo vệ tối đa thông tin cá nhân của
           sinh viên và giảng viên Đại học Lạc Hồng.
         </p>
       </header>
 
-      <div className="clay-surface space-y-4 rounded-3xl border border-[#D8E2EE] bg-[#FAF9F5] p-6 text-sm leading-relaxed text-[#52607A]">
-        <h2 className="font-display text-lg font-extrabold text-[#16213E]">
+      <div className="space-y-4 rounded-2xl border border-[#E5E7EB] bg-white p-6 text-sm leading-relaxed text-[#64748B]">
+        <h2 className="text-lg font-bold text-[#111827]">
           1. Nguyên tắc Ẩn danh trên Tem giấy &amp; Trạm Nhận hàng
         </h2>
         <p>
-          Tem dán trên túi hàng chỉ hiển thị 4 thông tin vận hành tối thiểu:{" "}
-          <strong className="text-[#16213E]">Cơ sở · Phòng/Trạm · Mã đơn #042 · Số kiện</strong>.
-          Hệ thống tuyệt đối <strong className="text-[#D85A2A]">không in MSSV, họ tên đầy đủ hay
-          số điện thoại</strong> lên tem giấy hoặc ảnh xác nhận giao dự phòng.
+          Tem dán trên túi hàng chỉ hiển thị thông tin vận hành tối thiểu:{" "}
+          <strong className="text-[#111827]">Cơ sở · Trạm · Mã đơn #042 · Số kiện</strong>. Hệ
+          thống tuyệt đối{" "}
+          <strong className="text-[#0A4396]">
+            không in MSSV, họ tên đầy đủ hay số điện thoại
+          </strong>{" "}
+          lên tem giấy hoặc ảnh xác nhận giao dự phòng.
         </p>
 
-        <h2 className="font-display pt-2 text-lg font-extrabold text-[#16213E]">
+        <h2 className="pt-2 text-lg font-bold text-[#111827]">
           2. Phạm vi Thu thập &amp; Lưu trữ
         </h2>
         <ul className="list-disc space-y-1.5 pl-5">
           <li>
-            Thông tin đăng nhập Google và số điện thoại liên hệ chỉ dùng để xác thực đơn hàng, đối
-            soát thanh toán VietQR và hỗ trợ xử lý sự cố giao nhận.
+            Thông tin đăng nhập và số điện thoại liên hệ chỉ dùng để xác thực đơn hàng, đối soát
+            thanh toán VietQR và hỗ trợ xử lý sự cố giao nhận.
           </li>
           <li>
             Chúng tôi không bán, chia sẻ dữ liệu cá nhân cho bên thứ ba ngoài phạm vi thực hiện đơn
@@ -59,7 +62,7 @@ export default function PrivacyPolicyPage() {
           </li>
           <li>
             Người dùng có quyền yêu cầu xuất hoặc xóa dữ liệu tài khoản bất kỳ lúc nào qua trang{" "}
-            <strong className="text-[#16213E]">Liên hệ</strong>.
+            <strong className="text-[#111827]">Liên hệ</strong>.
           </li>
         </ul>
       </div>

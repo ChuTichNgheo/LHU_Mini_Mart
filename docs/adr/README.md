@@ -32,3 +32,5 @@ Vì sao chọn phương án này thay vì phương án khác?
 ## Danh mục Quyết định
 
 - [0001-core-architecture-2026.md](./0001-core-architecture-2026.md) — Kiến trúc Solo Founder Production 2026 (Monorepo 3 trải nghiệm, 3 nguồn hàng, VietQR/SSE, Media Adapter, Privacy-by-Design).
+- [0002-campus-first-dispatch.md](./0002-campus-first-dispatch.md) — Điều phối Campus-First nhiều–nhiều (`vendor_campuses`, `shipper_campuses`), gắn ghim WGS84 (`is_pinned`, `map_bounds`, `campus_presets`) và Shipper Checkpoint Tracking qua SSE (không GPS nền).
+- [0003-royal-blue-dual-ui-and-feature-flags.md](./0003-royal-blue-dual-ui-and-feature-flags.md) — Tái thiết kế Royal Blue Minimalist (`#0A4396`) tách biệt 2 App (Customer đặt món 2/4 cột & Admin Bảng Điều phối Đơn Live) và khóa mềm 7 tính năng nặng bằng Feature Flags (`site_settings`).

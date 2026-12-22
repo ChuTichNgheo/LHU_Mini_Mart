@@ -65,8 +65,8 @@ async def _bootstrap_vendors_and_categories(
 ) -> dict[str, str]:
     admin = _admin_headers(settings)
     await client.post("/api/v1/campuses/seed-default", headers=admin)
-    zones = (await client.get("/api/v1/campuses/zones")).json()["data"]
-    zone_a_id = next(z["id"] for z in zones if z["code"] == "ZONE_A")
+    campuses = (await client.get("/api/v1/campuses")).json()["data"]
+    cs3_id = next(c["id"] for c in campuses if c["short_code"] == "3")
 
     await client.post("/api/v1/catalog/categories/seed-core", headers=admin)
     cats = {
@@ -104,7 +104,7 @@ async def _bootstrap_vendors_and_categories(
                 "name": "Kho LHU Mini Mart - CS3",
                 "short_name": "Kho LHU",
                 "vendor_type": "LHU_INTERNAL",
-                "zone_id": zone_a_id,
+                "campus_ids": [cs3_id],
                 "current_commission_rate": 0.0,
                 "map_x": 106.7989,
                 "map_y": 10.9613,
@@ -121,7 +121,7 @@ async def _bootstrap_vendors_and_categories(
                 "name": "Cơm Tấm Sinh Viên LHU",
                 "short_name": "Cơm SV",
                 "vendor_type": "PARTNER",
-                "zone_id": zone_a_id,
+                "campus_ids": [cs3_id],
                 "current_commission_rate": 0.05,
                 "map_x": 106.7992,
                 "map_y": 10.9616,
@@ -130,7 +130,7 @@ async def _bootstrap_vendors_and_categories(
     ).json()["data"]["id"]
 
     return {
-        "zone_a_id": zone_a_id,
+        "cs3_id": cs3_id,
         "v_retail": v_retail,
         "v_food": v_food,
         "cat_food": cats["food"],
@@ -321,6 +321,12 @@ async def test_promotions_verify_lhu_cap_and_redemption_limit(
     client: AsyncClient, t05_settings: Settings
 ) -> None:
     admin = _admin_headers(t05_settings)
+    enable_res = await client.put(
+        "/api/v1/ops/feature-flags",
+        headers=admin,
+        json={"enable_promotions": True},
+    )
+    assert enable_res.status_code == 200
     now = datetime.now(UTC)
 
     # Tạo mã giảm 20% tối đa 10k cho đơn >= 30k, yêu cầu thành viên LHU đã xác minh

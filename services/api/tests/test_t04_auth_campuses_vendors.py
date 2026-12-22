@@ -153,11 +153,11 @@ async def test_campuses_seed_9_points_and_room_eligibility(
 ) -> None:
     admin_headers = _make_admin_headers(t04_settings)
 
-    # 1. Seed 2 vùng & 9 địa điểm LHU (idempotent)
+    # 1. Seed 9 địa điểm LHU (Campus-First, idempotent, mặc định chưa gắn ghim)
     seed_1 = await client.post("/api/v1/campuses/seed-default", headers=admin_headers)
     assert seed_1.status_code == 200
-    assert seed_1.json()["data"]["zones_created"] == 2
     assert seed_1.json()["data"]["campuses_created"] == 9
+    assert seed_1.json()["data"]["total_campuses"] == 9
 
     seed_2 = await client.post("/api/v1/campuses/seed-default", headers=admin_headers)
     assert seed_2.status_code == 200
@@ -216,10 +216,10 @@ async def test_vendors_hybrid_commission_and_compliance(
 ) -> None:
     admin_headers = _make_admin_headers(t04_settings)
 
-    # Chuẩn bị Zone A & tài khoản chủ quán
+    # Chuẩn bị Cơ sở 3 & tài khoản chủ quán
     await client.post("/api/v1/campuses/seed-default", headers=admin_headers)
-    zones = (await client.get("/api/v1/campuses/zones")).json()["data"]
-    zone_a_id = next(z["id"] for z in zones if z["code"] == "ZONE_A")
+    campuses = (await client.get("/api/v1/campuses")).json()["data"]
+    cs3_id = next(c["id"] for c in campuses if c["short_code"] == "3")
 
     owner_reg = await client.post(
         "/api/v1/auth/register",
@@ -240,7 +240,7 @@ async def test_vendors_hybrid_commission_and_compliance(
             "name": "Cơm Tấm Cô Ba - Cổng CS3",
             "short_name": "Cô Ba",
             "vendor_type": "PARTNER",
-            "zone_id": zone_a_id,
+            "campus_ids": [cs3_id],
             "map_x": 106.7991,
             "map_y": 10.9615,
         },
@@ -248,6 +248,8 @@ async def test_vendors_hybrid_commission_and_compliance(
     assert v_res.status_code == 201
     vendor = v_res.json()["data"]
     vendor_id = vendor["id"]
+    assert vendor["campus_ids"] == [cs3_id]
+    assert vendor["is_pinned"] is False
     assert vendor["current_commission_rate"] == 0.05
 
     # Chủ quán đăng nhập lại để nhận JWT với role VENDOR

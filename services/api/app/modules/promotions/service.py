@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -279,3 +280,102 @@ async def redeem_promotion(
     )
     db.add(redemption)
     return redemption
+
+
+DEFAULT_PROMOTIONS: tuple[dict[str, Any], ...] = (
+    {
+        "code": "LHU10K",
+        "title": "Giảm 10.000đ đơn từ 30k — Chào mừng Sinh viên LHU",
+        "discount_type": DiscountType.FIXED_VND,
+        "discount_value": 10000,
+        "max_discount_vnd": None,
+        "min_order_vnd": 30000,
+        "scope": PromotionScope.ALL,
+        "require_lhu_verified": False,
+        "usage_limit_total": 500,
+        "usage_limit_per_user": 10,
+        "is_active": True,
+    },
+    {
+        "code": "SINHVIEN",
+        "title": "Giảm 15% (tối đa 15.000đ) ưu đãi Sinh viên",
+        "discount_type": DiscountType.PERCENTAGE,
+        "discount_value": 15,
+        "max_discount_vnd": 15000,
+        "min_order_vnd": 20000,
+        "scope": PromotionScope.ALL,
+        "require_lhu_verified": False,
+        "usage_limit_total": 500,
+        "usage_limit_per_user": 10,
+        "is_active": True,
+    },
+)
+
+
+async def seed_default_promotions(
+    db: AsyncSession, admin: CurrentUser | None = None
+) -> dict[str, Any]:
+    """Khởi tạo idempotent 2 mã giảm giá mặc định (LHU10K, SINHVIEN) đang hoạt động."""
+    now = datetime.now(UTC)
+    starts_at = now - timedelta(hours=1)
+    ends_at = now + timedelta(days=365)
+
+    created = 0
+    updated = 0
+    codes: list[str] = []
+
+    for spec in DEFAULT_PROMOTIONS:
+        code = str(spec["code"])
+        codes.append(code)
+        existing = (
+            await db.execute(select(Promotion).where(Promotion.code == code))
+        ).scalar_one_or_none()
+
+        if existing is None:
+            promo = Promotion(
+                code=code,
+                title=str(spec["title"]),
+                discount_type=spec["discount_type"].value,
+                discount_value=int(spec["discount_value"]),
+                max_discount_vnd=spec["max_discount_vnd"],
+                min_order_vnd=int(spec["min_order_vnd"]),
+                scope=spec["scope"].value,
+                require_lhu_verified=bool(spec["require_lhu_verified"]),
+                usage_limit_total=int(spec["usage_limit_total"]),
+                usage_limit_per_user=int(spec["usage_limit_per_user"]),
+                starts_at=starts_at,
+                ends_at=ends_at,
+                is_active=bool(spec["is_active"]),
+            )
+            db.add(promo)
+            created += 1
+        else:
+            existing.title = str(spec["title"])
+            existing.discount_type = spec["discount_type"].value
+            existing.discount_value = int(spec["discount_value"])
+            existing.max_discount_vnd = spec["max_discount_vnd"]
+            existing.min_order_vnd = int(spec["min_order_vnd"])
+            existing.scope = spec["scope"].value
+            existing.require_lhu_verified = bool(spec["require_lhu_verified"])
+            existing.usage_limit_total = int(spec["usage_limit_total"])
+            existing.usage_limit_per_user = int(spec["usage_limit_per_user"])
+            existing.is_active = True
+            if _as_utc(existing.starts_at) > now:
+                existing.starts_at = starts_at
+            if _as_utc(existing.ends_at) < now + timedelta(days=30):
+                existing.ends_at = ends_at
+            updated += 1
+
+    await db.flush()
+    if admin is not None:
+        await record_audit_log(
+            db,
+            actor_id=admin.id,
+            actor_role=admin.role.value,
+            action="PROMOTIONS_DEFAULT_SEEDED",
+            target_table="promotions",
+            target_id="default",
+            payload_json={"created": created, "updated": updated, "codes": codes},
+        )
+    await db.commit()
+    return {"created": created, "updated": updated, "codes": codes}

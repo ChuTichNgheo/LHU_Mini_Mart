@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import uuid
+from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.errors import ApiResponse
+from app.core.feature_flags import require_feature_flag
 from app.core.rbac import CurrentUser, UserRole, get_current_user, require_roles
 from app.modules.promotions import service
 from app.modules.promotions.schemas import (
@@ -21,8 +23,14 @@ from app.modules.promotions.schemas import (
 
 router = APIRouter(prefix="/api/v1/promotions", tags=["Promotions"])
 
+_require_promotions = require_feature_flag("enable_promotions")
 
-@router.get("", response_model=ApiResponse[list[PromotionOut]])
+
+@router.get(
+    "",
+    response_model=ApiResponse[list[PromotionOut]],
+    dependencies=[Depends(_require_promotions)],
+)
 async def get_promotions(
     request: Request,
     include_inactive: bool = Query(default=False),
@@ -47,6 +55,19 @@ async def create_promotion(
     return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
 
 
+@router.post(
+    "/seed-default",
+    response_model=ApiResponse[dict[str, Any]],
+)
+async def seed_default_promotions(
+    request: Request,
+    admin: CurrentUser = Depends(require_roles(UserRole.ADMIN)),
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[dict[str, Any]]:
+    data = await service.seed_default_promotions(db, admin=admin)
+    return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
+
+
 @router.patch("/{promotion_id}", response_model=ApiResponse[PromotionOut])
 async def update_promotion(
     request: Request,
@@ -59,7 +80,11 @@ async def update_promotion(
     return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
 
 
-@router.post("/apply", response_model=ApiResponse[ApplyPromotionResult])
+@router.post(
+    "/apply",
+    response_model=ApiResponse[ApplyPromotionResult],
+    dependencies=[Depends(_require_promotions)],
+)
 async def apply_promotion(
     request: Request,
     payload: ApplyPromotionRequest,

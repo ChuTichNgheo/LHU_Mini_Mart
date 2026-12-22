@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import uuid
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
+from app.core.geo import validate_wgs84_pair
 from app.modules.catalog.models import ProductOriginType
 from app.modules.catalog.schemas import ProductOut
 from app.modules.vendors.models import ApprovalStatus, FulfillmentMode
@@ -19,14 +20,20 @@ class StudentShopApplyRequest(BaseModel):
     story: str = Field(..., min_length=10, max_length=600)
     student_card_photo_url: str | None = Field(default=None, max_length=500)
     cover_image_url: str | None = Field(default=None, max_length=500)
-    zone_id: uuid.UUID
+    campus_ids: list[uuid.UUID] = Field(..., min_length=1, max_length=20)
     supported_fulfillment: list[FulfillmentMode] = Field(
         default_factory=lambda: [FulfillmentMode.STATION_BATCH, FulfillmentMode.CAMPUS_MEETUP],
         min_length=1,
         max_length=2,
     )
-    map_x: float = 106.7985
-    map_y: float = 10.9571
+    map_x: float | None = Field(default=None, ge=-180.0, le=180.0, allow_inf_nan=False)
+    map_y: float | None = Field(default=None, ge=-90.0, le=90.0, allow_inf_nan=False)
+    is_pinned: bool = False
+
+    @model_validator(mode="after")
+    def check_coords(self) -> StudentShopApplyRequest:
+        validate_wgs84_pair(self.map_x, self.map_y, is_pinned=self.is_pinned)
+        return self
 
 
 class AdminReviewShopRequest(BaseModel):

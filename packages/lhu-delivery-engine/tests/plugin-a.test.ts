@@ -16,16 +16,15 @@ import {
   validateOrderEligibility,
 } from "../src/index.js";
 
-const ZONE_A_ID = "11111111-1111-4111-8111-111111111111";
-const ZONE_B_ID = "22222222-2222-4222-8222-222222222222";
+const CAMPUS_1_ID = "11111111-1111-4111-8111-111111111111";
 const CAMPUS_3_ID = "33333333-3333-4333-8333-333333333333";
 const CAMPUS_4_ID = "44444444-4444-4444-8444-444444444444";
 const VENDOR_PARTNER_ID = "55555555-5555-4555-8555-555555555555";
 const VENDOR_LHU_ID = "66666666-6666-4666-8666-666666666666";
 
 describe("Plugin A — LHU Campus Delivery & Locker", () => {
-  describe("1. Validate 9 địa điểm LHU (1-6, D, K, T) & Trạng thái 2 lớp", () => {
-    it("khai báo chuẩn 9 địa điểm LHU với Vùng A (3,K,D), Vùng B (1,2) mở và 4,5,6,T khóa", () => {
+  describe("1. Validate 9 địa điểm LHU (1-6, D, K, T) & Trạng thái 2 lớp (Campus-First)", () => {
+    it("khai báo chuẩn 9 địa điểm LHU với CS 1,2,3,D,K mở và 4,5,6,T khóa", () => {
       expect(DEFAULT_LHU_CAMPUS_PRESETS).toHaveLength(9);
 
       const activeCodes = DEFAULT_LHU_CAMPUS_PRESETS.filter(
@@ -42,56 +41,54 @@ describe("Plugin A — LHU Campus Delivery & Locker", () => {
       expect(isValidLhuCampusCode("9")).toBe(false);
     });
 
-    it("tách bạch Lớp 1 (Cơ sở) và Lớp 2 (Quán) + cho phép Kho LHU phục vụ liên vùng", () => {
+    it("tách bạch Lớp 1 (Cơ sở) và Lớp 2 (Quán) + kiểm tra vendor.campus_ids & Kho LHU liên cơ sở", () => {
       const campus3Active = {
         id: CAMPUS_3_ID,
         short_code: "3" as const,
         name: "Cơ sở 3",
-        zone_id: ZONE_A_ID,
         status: "ACTIVE" as const,
       };
       const campus4Locked = {
         id: CAMPUS_4_ID,
         short_code: "4" as const,
         name: "Cơ sở 4",
-        zone_id: null,
         status: "LOCKED" as const,
       };
-      const partnerZoneA = {
+      const partnerCs3 = {
         id: VENDOR_PARTNER_ID,
         name: "Cơm Cô A",
         vendor_type: "PARTNER" as const,
-        zone_id: ZONE_A_ID,
+        campus_ids: [CAMPUS_3_ID],
         vendor_status: "OPEN" as const,
       };
 
       // Hợp lệ hoàn toàn
       expect(
-        validateOrderEligibility({ campus: campus3Active, vendor: partnerZoneA })
+        validateOrderEligibility({ campus: campus3Active, vendor: partnerCs3 })
       ).toMatchObject({ eligible: true, reasonCode: "OK" });
 
       // Lớp 1 khóa (Cơ sở 4 LOCKED dù quán OPEN)
       expect(
-        validateOrderEligibility({ campus: campus4Locked, vendor: partnerZoneA })
+        validateOrderEligibility({ campus: campus4Locked, vendor: partnerCs3 })
       ).toMatchObject({ eligible: false, reasonCode: "CAMPUS_LOCKED" });
 
       // Lớp 2 quá tải (Cơ sở 3 ACTIVE nhưng quán OVERLOADED)
       expect(
         validateOrderEligibility({
           campus: campus3Active,
-          vendor: { ...partnerZoneA, vendor_status: "OVERLOADED" },
+          vendor: { ...partnerCs3, vendor_status: "OVERLOADED" },
         })
       ).toMatchObject({ eligible: false, reasonCode: "VENDOR_OVERLOADED" });
 
-      // Quán đối tác khác vùng bị chặn
+      // Quán đối tác không phục vụ cơ sở 3 bị chặn
       expect(
         validateOrderEligibility({
           campus: campus3Active,
-          vendor: { ...partnerZoneA, zone_id: ZONE_B_ID },
+          vendor: { ...partnerCs3, campus_ids: [CAMPUS_1_ID] },
         })
-      ).toMatchObject({ eligible: false, reasonCode: "ZONE_MISMATCH" });
+      ).toMatchObject({ eligible: false, reasonCode: "VENDOR_CAMPUS_MISMATCH" });
 
-      // Kho LHU (`LHU_INTERNAL`) được phép phục vụ liên vùng mặc định
+      // Kho LHU (`LHU_INTERNAL`) được phép phục vụ tất cả cơ sở ACTIVE mặc định
       expect(
         validateOrderEligibility({
           campus: campus3Active,
@@ -99,7 +96,7 @@ describe("Plugin A — LHU Campus Delivery & Locker", () => {
             id: VENDOR_LHU_ID,
             name: "Kho LHU Mini Mart",
             vendor_type: "LHU_INTERNAL",
-            zone_id: ZONE_B_ID,
+            campus_ids: [CAMPUS_1_ID],
             vendor_status: "OPEN",
           },
         })

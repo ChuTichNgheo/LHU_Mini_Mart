@@ -1,11 +1,11 @@
 {
-  "name": "LHU Mini Mart — Cửa hàng Nội bộ ĐH Lạc Hồng",
-  "short_name": "LHU Mart",
-  "description": "Đặt đồ ăn, nước uống, đồ ăn vặt và đồ dùng học tập giao tận cơ sở LHU trong 4 chạm.",
+  "name": "LHU Mini Mart — Siêu thị & Đồ ăn Sinh viên ĐH Lạc Hồng",
+  "short_name": "LHU Mini Mart",
+  "description": "Đặt đồ ăn, nước uống, đồ ăn vặt và đồ dùng học tập giao tận cơ sở LHU nhanh gọn.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#ffffff",
-  "theme_color": "#0f766e",
+  "theme_color": "#0A4396",
   "orientation": "portrait",
   "lang": "vi",
   "icons": [

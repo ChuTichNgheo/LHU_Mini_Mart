@@ -1,36 +1,25 @@
 "use client";
 
-import { ApiClientError } from "@lhu-mini-mart/api-client";
-import type {
-  BudgetFilterTier,
-  Category,
-  DeliverySlot,
-  Product,
-} from "@lhu-mini-mart/shared-types";
-import NumberFlow from "@number-flow/react";
+import type { Category, DeliverySlot, Product } from "@lhu-mini-mart/shared-types";
 import {
   ArrowRight,
-  Check,
-  FadersHorizontal,
-  Fire,
-  ListBullets,
-  ShoppingBag,
-  SquaresFour,
-  Wallet,
-  X,
-} from "@phosphor-icons/react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+  Box,
+  Cookie,
+  CupSoda,
+  Gift,
+  NotebookText,
+  SearchX,
+  ShoppingCart,
+  Soup,
+  type LucideIcon,
+} from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Drawer } from "vaul";
 import { useApiClient } from "@/components/api-provider";
-import { resolveCategoryVisual } from "@/components/category-tokens";
-import { LhuMascot } from "@/components/lhu-mascot";
 import { VndFlow } from "@/components/vnd-flow";
-import { useAuth } from "@/features/auth/auth-context";
 import { useCampusPicker } from "@/features/campus-map/campus-picker-context";
 import { useCart } from "@/features/cart/cart-context";
-import { CartDrawer } from "@/features/cart/cart-drawer";
-import { CommandSearchDialog } from "@/features/products/command-search-dialog";
+import { useFeatureFlags } from "@/features/config/feature-flags-context";
 import {
   FALLBACK_CAMPUSES,
   FALLBACK_CATEGORIES,
@@ -39,79 +28,97 @@ import {
 } from "@/features/products/fallback-catalog-data";
 import { ProductCard } from "@/features/products/product-card";
 import { ProductQuickSheet } from "@/features/products/product-quick-sheet";
-import { StorefrontHeroBento } from "@/features/products/storefront-hero-bento";
-import { TopBars } from "@/features/products/top-bars";
 import { trackAddToCart } from "@/lib/analytics";
 import { triggerHaptic } from "@/lib/haptics";
 import type { StorefrontBootstrapData } from "@/lib/seo-server";
 
-const BUDGET_OPTIONS: Array<{
-  tier: BudgetFilterTier;
+type CategoryRailKey = "food" | "drinks" | "snacks" | "stationery" | "kho-lhu" | "combo";
+
+interface RailItem {
+  key: CategoryRailKey;
   label: string;
-  shortLabel: string;
-  hint: string;
-}> = [
-  {
-    tier: "UNDER_20K",
-    label: "Dưới 20.000đ",
-    shortLabel: "≤20k",
-    hint: "Bánh mì, xôi, nước uống & đồ ăn vặt tiết kiệm",
-  },
-  {
-    tier: "FROM_20K_TO_35K",
-    label: "Từ 20.000đ – 35.000đ",
-    shortLabel: "20–35k",
-    hint: "Cơm tấm, cơm gà, bữa trưa no bụng giá gốc",
-  },
-  {
-    tier: "END_OF_MONTH",
-    label: "Chế độ Cuối tháng (≤25k)",
-    shortLabel: "≤25k",
-    hint: "Ưu tiên món no lâu, giá nhẹ túi sinh viên",
-  },
+  icon: LucideIcon;
+}
+
+const CATEGORY_RAIL_ITEMS: readonly RailItem[] = [
+  { key: "food", label: "Cơm & Đồ ăn", icon: Soup },
+  { key: "drinks", label: "Nước uống", icon: CupSoda },
+  { key: "snacks", label: "Ăn vặt", icon: Cookie },
+  { key: "stationery", label: "Học tập", icon: NotebookText },
+  { key: "kho-lhu", label: "Kho LHU", icon: Box },
+  { key: "combo", label: "Combo", icon: Gift },
 ];
 
-function computeRemainingMinutes(cutoffHHmm: string): number {
+function computeCutoffCountdown(cutoffHHmm: string): string {
   const [hh, mm] = cutoffHHmm.split(":").map((n) => Number(n));
-  if (!Number.isFinite(hh) || !Number.isFinite(mm)) return 0;
+  if (!Number.isFinite(hh) || !Number.isFinite(mm)) return "18:45";
+
   const now = new Date();
   const target = new Date(now);
   target.setHours(hh, mm, 0, 0);
-  const diffMs = target.getTime() - now.getTime();
-  return Math.max(0, Math.ceil(diffMs / 60_000));
+  if (target.getTime() <= now.getTime()) {
+    target.setDate(target.getDate() + 1);
+  }
+  const diffSec = Math.max(0, Math.floor((target.getTime() - now.getTime()) / 1000));
+  const hours = Math.floor(diffSec / 3600);
+  const mins = Math.floor((diffSec % 3600) / 60);
+  const secs = diffSec % 60;
+  const pad = (v: number) => String(v).padStart(2, "0");
+
+  if (hours > 0) {
+    return `${pad(hours)}:${pad(mins)}:${pad(secs)}`;
+  }
+  return `${pad(mins)}:${pad(secs)}`;
 }
 
-function filterFallbackProducts(
-  source: Product[],
-  categories: Category[],
-  params: {
-    categorySlug?: string;
-    budgetTier?: BudgetFilterTier | null;
-    query?: string;
-  }
-): Product[] {
-  const catSlugById = new Map(categories.map((c) => [c.id, c.slug]));
-  const q = params.query?.trim().toLowerCase() ?? "";
+function matchesRailItem(
+  product: Product,
+  railKey: CategoryRailKey,
+  categorySlugById: Map<string, string>
+): boolean {
+  const catSlug = (categorySlugById.get(product.category_id) ?? "").toLowerCase();
+  const nameLower = product.name.toLowerCase();
+  const tagsLower = (product.tags ?? []).join(" ").toLowerCase();
 
-  return source.filter((item) => {
-    if (params.categorySlug) {
-      const slug = catSlugById.get(item.category_id);
-      if (slug !== params.categorySlug) return false;
-    }
-    if (params.budgetTier === "UNDER_20K" && item.base_price > 20000) return false;
-    if (
-      params.budgetTier === "FROM_20K_TO_35K" &&
-      (item.base_price < 20000 || item.base_price > 35000)
-    ) {
-      return false;
-    }
-    if (params.budgetTier === "END_OF_MONTH" && item.base_price > 25000) return false;
-    if (q) {
-      const haystack = `${item.name} ${item.description ?? ""} ${(item.tags ?? []).join(" ")}`.toLowerCase();
-      if (!haystack.includes(q)) return false;
-    }
-    return true;
-  });
+  switch (railKey) {
+    case "food":
+      return (
+        catSlug.includes("food") ||
+        catSlug.includes("do-an") ||
+        product.source_type === "PARTNER_FOOD"
+      );
+    case "drinks":
+      return (
+        catSlug.includes("drink") ||
+        catSlug.includes("nuoc") ||
+        nameLower.includes("trà") ||
+        nameLower.includes("nước")
+      );
+    case "snacks":
+      return (
+        catSlug.includes("snack") ||
+        catSlug.includes("vat") ||
+        nameLower.includes("snack") ||
+        nameLower.includes("bánh tráng")
+      );
+    case "stationery":
+      return (
+        catSlug.includes("stationery") ||
+        catSlug.includes("hoc-tap") ||
+        catSlug.includes("van-phong") ||
+        nameLower.includes("bút") ||
+        nameLower.includes("giấy")
+      );
+    case "kho-lhu":
+      return product.source_type === "LHU_RETAIL";
+    case "combo":
+      return (
+        nameLower.includes("combo") ||
+        tagsLower.includes("combo") ||
+        tagsLower.includes("phòng thi") ||
+        tagsLower.includes("bán chạy")
+      );
+  }
 }
 
 interface ProductCatalogProps {
@@ -120,38 +127,20 @@ interface ProductCatalogProps {
 
 export function ProductCatalog({ initialData }: ProductCatalogProps) {
   const api = useApiClient();
-  const { isAuthenticated } = useAuth();
-  const { hydrateCampuses } = useCampusPicker();
-  const { items, totals, addItem, updateQty, replaceItems } = useCart();
+  const { flags } = useFeatureFlags();
+  const { selectedCampus, hydrateCampuses } = useCampusPicker();
+  const { items, totals, addItem, updateQty, openCart, searchQuery, setSearchQuery } = useCart();
 
-  const [slots, setSlots] = useState<DeliverySlot[]>(
-    initialData?.slots ?? FALLBACK_SLOTS
-  );
+  const [slots, setSlots] = useState<DeliverySlot[]>(initialData?.slots ?? FALLBACK_SLOTS);
   const [categories, setCategories] = useState<Category[]>(
     initialData?.categories ?? FALLBACK_CATEGORIES
-  );
-  const [products, setProducts] = useState<Product[]>(
-    initialData?.products ?? FALLBACK_PRODUCTS
   );
   const [allCatalogProducts, setAllCatalogProducts] = useState<Product[]>(
     initialData?.products ?? FALLBACK_PRODUCTS
   );
-
-  const [selectedCategorySlug, setSelectedCategorySlug] = useState<string | null>(null);
-  const [selectedBudget, setSelectedBudget] = useState<BudgetFilterTier | null>(null);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [examModeActive, setExamModeActive] = useState(false);
-  const [mobileLayout, setMobileLayout] = useState<"grid" | "list">("grid");
-
-  const [loading, setLoading] = useState(false);
-  const [usingFallback, setUsingFallback] = useState(initialData?.usingFallback ?? false);
-  const [reordering, setReordering] = useState(false);
-
-  const [cartOpen, setCartOpen] = useState(false);
-  const [budgetFilterOpen, setBudgetFilterOpen] = useState(false);
-  const [searchDialogOpen, setSearchDialogOpen] = useState(false);
+  const [selectedRail, setSelectedRail] = useState<CategoryRailKey | null>(null);
   const [activeProduct, setActiveProduct] = useState<Product | null>(null);
-  const [minsLeft, setMinsLeft] = useState<number | null>(null);
+  const [countdownText, setCountdownText] = useState<string>("18:45");
 
   useEffect(() => {
     if (initialData?.campuses && initialData.campuses.length > 0) {
@@ -160,7 +149,6 @@ export function ProductCatalog({ initialData }: ProductCatalogProps) {
   }, [initialData?.campuses, hydrateCampuses]);
 
   useEffect(() => {
-    // Nếu SSR đã nạp dữ liệu thật thành công, không gọi lại 4 API giống hệt khi mount
     if (initialData && !initialData.usingFallback) {
       return;
     }
@@ -174,18 +162,16 @@ export function ProductCatalog({ initialData }: ProductCatalogProps) {
           api.listProducts(),
         ]);
         if (!active) return;
-        hydrateCampuses(campusList);
-        setSlots(slotList);
-        setCategories(catList);
-        setAllCatalogProducts(allProds);
-        setUsingFallback(false);
+        if (campusList.length > 0) hydrateCampuses(campusList);
+        if (slotList.length > 0) setSlots(slotList);
+        if (catList.length > 0) setCategories(catList);
+        if (allProds.length > 0) setAllCatalogProducts(allProds);
       } catch {
         if (!active) return;
         hydrateCampuses(FALLBACK_CAMPUSES);
         setSlots(FALLBACK_SLOTS);
         setCategories(FALLBACK_CATEGORIES);
         setAllCatalogProducts(FALLBACK_PRODUCTS);
-        setUsingFallback(true);
       }
     }
     void loadBaseData();
@@ -194,61 +180,21 @@ export function ProductCatalog({ initialData }: ProductCatalogProps) {
     };
   }, [api, hydrateCampuses, initialData]);
 
-  const loadProducts = useCallback(async () => {
-    const effectiveSlug = examModeActive ? "stationery" : selectedCategorySlug ?? undefined;
-    const hasNoFilter = !effectiveSlug && !selectedBudget && !searchQuery.trim();
-    if (hasNoFilter && initialData && !initialData.usingFallback) {
-      setProducts(allCatalogProducts);
-      setLoading(false);
-      return;
-    }
-    if (usingFallback) {
-      setProducts(
-        filterFallbackProducts(FALLBACK_PRODUCTS, FALLBACK_CATEGORIES, {
-          categorySlug: effectiveSlug,
-          budgetTier: selectedBudget,
-          query: searchQuery,
-        })
-      );
-      setLoading(false);
-      return;
-    }
+  const activeSlot = useMemo(
+    () => slots.find((s) => s.is_active) ?? slots[0] ?? null,
+    [slots]
+  );
 
-    setLoading(true);
-    try {
-      const list = await api.listProducts({
-        category_slug: effectiveSlug,
-        budget_tier: selectedBudget ?? undefined,
-        q: searchQuery.trim() || undefined,
-      });
-      setProducts(list);
-      setUsingFallback(false);
-    } catch {
-      setUsingFallback(true);
-      setProducts(
-        filterFallbackProducts(FALLBACK_PRODUCTS, FALLBACK_CATEGORIES, {
-          categorySlug: effectiveSlug,
-          budgetTier: selectedBudget,
-          query: searchQuery,
-        })
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [
-    api,
-    usingFallback,
-    examModeActive,
-    selectedCategorySlug,
-    selectedBudget,
-    searchQuery,
-    initialData,
-    allCatalogProducts,
-  ]);
+  const cutoffTime = activeSlot?.order_cutoff_at ?? "11:30";
+  const slotDisplayLabel = activeSlot?.label ? `${activeSlot.label} ${activeSlot.pickup_start_at ?? "12:00"}` : "Đợt Trưa 12:00";
 
   useEffect(() => {
-    void loadProducts();
-  }, [loadProducts]);
+    setCountdownText(computeCutoffCountdown(cutoffTime));
+    const timer = window.setInterval(() => {
+      setCountdownText(computeCutoffCountdown(cutoffTime));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [cutoffTime]);
 
   const categoryById = useMemo(() => {
     const map = new Map<string, Category>();
@@ -258,19 +204,30 @@ export function ProductCatalog({ initialData }: ProductCatalogProps) {
     return map;
   }, [categories]);
 
-  const activeSlot = useMemo(
-    () => slots.find((s) => s.is_active) ?? slots[0] ?? null,
-    [slots]
-  );
+  const categorySlugById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of categories) {
+      map.set(c.id, c.slug);
+    }
+    return map;
+  }, [categories]);
 
-  const cutoffTime = activeSlot?.order_cutoff_at ?? "11:30";
-  useEffect(() => {
-    setMinsLeft(computeRemainingMinutes(cutoffTime));
-    const timer = window.setInterval(() => {
-      setMinsLeft(computeRemainingMinutes(cutoffTime));
-    }, 30_000);
-    return () => window.clearInterval(timer);
-  }, [cutoffTime]);
+  const visibleProducts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return allCatalogProducts.filter((p) => {
+      if (!flags.enable_student_shop && p.source_type === "STUDENT_SHOP") {
+        return false;
+      }
+      if (selectedRail && !matchesRailItem(p, selectedRail, categorySlugById)) {
+        return false;
+      }
+      if (q) {
+        const haystack = `${p.name} ${p.description ?? ""} ${(p.tags ?? []).join(" ")}`.toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [allCatalogProducts, flags.enable_student_shop, selectedRail, categorySlugById, searchQuery]);
 
   const qtyByProductId = useMemo(() => {
     const map = new Map<string, number>();
@@ -280,58 +237,10 @@ export function ProductCatalog({ initialData }: ProductCatalogProps) {
     return map;
   }, [items]);
 
-  const activeBudgetOption = useMemo(
-    () => BUDGET_OPTIONS.find((opt) => opt.tier === selectedBudget) ?? null,
-    [selectedBudget]
-  );
-
-  async function handleQuickReorder() {
-    if (usingFallback) {
-      const quickCombo = FALLBACK_PRODUCTS.slice(0, 2).map((p) => ({ product: p, qty: 1 }));
-      replaceItems(quickCombo);
-      toast.success("Đã nạp combo trưa bán chạy vào giỏ hàng!");
-      setCartOpen(true);
-      return;
-    }
-    if (!isAuthenticated) {
-      toast.info("Đăng nhập bằng Google LHU để đặt lại đơn gần nhất trong 1 chạm.");
-      return;
-    }
-    setReordering(true);
-    try {
-      const orders = await api.listOrders();
-      const latest = orders[0];
-      if (!latest) {
-        toast.info("Bạn chưa có đơn hàng trước đó để đặt lại.");
-        return;
-      }
-      const lookup = new Map(allCatalogProducts.map((p) => [p.id, p]));
-      const nextLines: Array<{ product: Product; qty: number }> = [];
-      for (const vo of latest.vendor_orders) {
-        for (const item of vo.items) {
-          const found = lookup.get(item.product_id);
-          if (found) {
-            nextLines.push({ product: found, qty: item.qty });
-          }
-        }
-      }
-
-      if (nextLines.length === 0) {
-        toast.info("Chưa tìm thấy món còn mở bán từ đơn trước.");
-      } else {
-        replaceItems(nextLines);
-        triggerHaptic("success");
-        toast.success(`Đã thêm lại ${nextLines.length} món quen từ đơn gần nhất!`);
-        setCartOpen(true);
-      }
-    } catch (err) {
-      toast.error(
-        err instanceof ApiClientError ? err.message : "Bạn chưa có đơn hàng trước đó để đặt lại."
-      );
-    } finally {
-      setReordering(false);
-    }
-  }
+  const campusCode = selectedCampus?.short_code ?? "3";
+  const activeRailLabel = selectedRail
+    ? CATEGORY_RAIL_ITEMS.find((i) => i.key === selectedRail)?.label ?? null
+    : null;
 
   function handleQuickAdd(product: Product) {
     addItem(product, 1);
@@ -339,7 +248,7 @@ export function ProductCatalog({ initialData }: ProductCatalogProps) {
     toast.success(`Đã thêm ${product.name}`, {
       action: {
         label: "Xem giỏ",
-        onClick: () => setCartOpen(true),
+        onClick: () => openCart(),
       },
     });
   }
@@ -351,318 +260,165 @@ export function ProductCatalog({ initialData }: ProductCatalogProps) {
       description: note ? `Ghi chú: ${note}` : undefined,
       action: {
         label: "Xem giỏ",
-        onClick: () => setCartOpen(true),
+        onClick: () => openCart(),
       },
     });
   }
 
   return (
-    <div className="space-y-2.5 sm:space-y-3.5">
+    <div className="bg-white">
       <h1 className="sr-only">
-        LHU Mini Mart — Đồ ăn giá gốc tại quán, nước uống &amp; đồ dùng học tập giao tận 9 cơ sở ĐH Lạc Hồng
+        LHU Mini Mart — Siêu thị &amp; Đồ ăn Sinh viên ĐH Lạc Hồng
       </h1>
 
-      {/* 1. Thanh Tìm kiếm (+ chọn cơ sở trên Desktop; Mobile đã gộp lên Header) */}
-      <TopBars searchQuery={searchQuery} onSearchChange={setSearchQuery} />
+      {/* 1. Ultra-thin Batch Status Strip (#EBF3FF + #0A4396, tabular-nums) */}
+      <div
+        role="status"
+        className="w-full bg-[#EBF3FF] px-3 py-2 text-center text-[12px] font-medium text-[#0A4396] lg:py-2.5 lg:text-[13px]"
+      >
+        <p className="tabular-nums truncate lg:hidden">
+          {slotDisplayLabel} · Ship 3.000đ · Khóa đơn sau {countdownText}
+        </p>
+        <p className="tabular-nums hidden lg:block">
+          {slotDisplayLabel} &nbsp;·&nbsp; Nhận tại Trạm CS {campusCode} &nbsp;·&nbsp; Ship 3.000đ
+          &nbsp;·&nbsp; Khóa đơn sau {countdownText}
+        </p>
+      </div>
 
-      {/* 2. Compact Strip 1 dòng: Linh vật + Giờ đợt (duy nhất) + Thời tiết + Lối tắt Phòng thi & Đặt lại */}
-      <StorefrontHeroBento
-        activeSlot={activeSlot}
-        minsLeft={minsLeft}
-        examModeActive={examModeActive}
-        onToggleExamMode={() => setExamModeActive((prev) => !prev)}
-        onQuickReorder={() => void handleQuickReorder()}
-        reordering={reordering}
-        onSelectCategorySlug={(slug) => {
-          setExamModeActive(false);
-          setSelectedCategorySlug(slug);
-        }}
-      />
-
-      {/* 3. Duy nhất 1 hàng: Nút Lọc giá cố định + Dải Danh mục + Nút đổi Grid/List trên Mobile */}
-      <section aria-label="Danh mục và bộ lọc sản phẩm" className="space-y-2.5 sm:space-y-3">
-        <div className="flex items-center gap-1.5 sm:gap-2">
-          {/* Nút Lọc giá cố định ở đầu hàng */}
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic("tap");
-              setBudgetFilterOpen(true);
-            }}
-            aria-label="Lọc theo mức giá"
-            className={`relative inline-flex h-9 shrink-0 items-center gap-1 rounded-full border px-2.5 text-xs font-bold transition active:scale-95 sm:h-10 sm:px-3.5 ${
-              selectedBudget
-                ? "border-[#D85A2A] bg-[#D85A2A] text-white shadow-2xs"
-                : "border-[#E6DFD3] bg-white text-[#16213E] hover:border-[#16213E]"
-            }`}
-          >
-            <FadersHorizontal size={15} weight="bold" aria-hidden="true" />
-            <span>{activeBudgetOption ? activeBudgetOption.shortLabel : "Giá"}</span>
-          </button>
-
-          {/* Dải Danh mục vuốt ngang 1 hàng duy nhất */}
-          <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto sm:flex-wrap sm:gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic("tap");
-                setExamModeActive(false);
-                setSelectedCategorySlug(null);
-              }}
-              className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-bold transition active:scale-95 sm:h-10 sm:px-4 ${
-                !selectedCategorySlug && !examModeActive
-                  ? "border-[#16213E] bg-[#16213E] text-[#FAF9F5] shadow-xs"
-                  : "border-[#E6DFD3] bg-white text-[#52607A] hover:border-[#16213E] hover:text-[#16213E]"
-              }`}
-            >
-              <SquaresFour size={14} weight="duotone" />
-              Tất cả
-            </button>
-
-            {categories.map((cat) => {
-              const visual = resolveCategoryVisual(cat.slug);
-              const Icon = visual.icon;
-              const active = !examModeActive && selectedCategorySlug === cat.slug;
+      {/* 2. 2-Column Split Ordering Layout (Left Vertical Rail + Right Pure White Product Grid) */}
+      <div className="mx-auto flex max-w-7xl items-start bg-white">
+        {/* Left Vertical Category Rail */}
+        <aside
+          aria-label="Danh mục sản phẩm"
+          className="sticky top-[56px] w-[84px] shrink-0 border-r border-[#F1F5F9] bg-white px-1.5 py-2.5 lg:top-[64px] lg:w-[116px] lg:px-2.5 lg:py-4"
+        >
+          <nav className="flex flex-col gap-1.5">
+            {CATEGORY_RAIL_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const isActive = selectedRail === item.key;
               return (
                 <button
-                  key={cat.id}
+                  key={item.key}
                   type="button"
                   onClick={() => {
                     triggerHaptic("tap");
-                    setExamModeActive(false);
-                    setSelectedCategorySlug(active ? null : cat.slug);
+                    setSelectedRail((prev) => (prev === item.key ? null : item.key));
                   }}
-                  className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-bold transition active:scale-95 sm:h-10 sm:px-4 ${
-                    active
-                      ? "border-[#16213E] bg-[#16213E] text-[#FAF9F5] shadow-xs"
-                      : "border-[#E6DFD3] bg-white text-[#16213E] hover:border-[#16213E]"
+                  className={`flex flex-col items-center justify-center gap-1 rounded-xl px-1.5 py-2.5 text-center transition active:scale-95 ${
+                    isActive
+                      ? "bg-[#EBF3FF] font-semibold text-[#0A4396]"
+                      : "font-medium text-[#64748B] hover:bg-[#F5F7FA] hover:text-[#111827]"
                   }`}
                 >
                   <Icon
-                    size={15}
-                    weight={active ? "fill" : "duotone"}
-                    className={active ? "text-[#F8B08E]" : visual.iconColorClass}
+                    className={`h-5 w-5 ${isActive ? "text-[#0A4396]" : "text-[#64748B]"}`}
+                    strokeWidth={isActive ? 2 : 1.65}
+                    aria-hidden="true"
                   />
-                  {cat.name}
+                  <span className="text-[11px] leading-tight lg:text-xs">{item.label}</span>
                 </button>
               );
             })}
-          </div>
+          </nav>
+        </aside>
 
-          {/* Nút chuyển đổi 2 cột gọn <-> 1 cột ngang List View trên Mobile */}
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic("tap");
-              setMobileLayout((prev) => (prev === "grid" ? "list" : "grid"));
-            }}
-            aria-label={
-              mobileLayout === "grid"
-                ? "Chuyển sang danh sách 1 cột ngang"
-                : "Chuyển sang lưới 2 cột"
-            }
-            title={mobileLayout === "grid" ? "Xem dạng danh sách ngang" : "Xem dạng lưới 2 cột"}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#E6DFD3] bg-white text-[#52607A] transition hover:border-[#16213E] hover:text-[#16213E] active:scale-95 md:hidden"
-          >
-            {mobileLayout === "grid" ? (
-              <ListBullets size={17} weight="bold" aria-hidden="true" />
-            ) : (
-              <SquaresFour size={17} weight="bold" aria-hidden="true" />
-            )}
-          </button>
-        </div>
-
-        {/* Lưới sản phẩm: 2 cột gọn hoặc 1 cột ngang trên Mobile / 4 cột trên Desktop */}
-        {loading ? (
-          <div
-            className={
-              mobileLayout === "list"
-                ? "grid grid-cols-1 gap-2.5 md:grid-cols-4 md:gap-4"
-                : "grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4"
-            }
-          >
-            {Array.from({ length: 8 }).map((_, idx) => (
-              <div
-                key={idx}
-                className={
-                  mobileLayout === "list"
-                    ? "h-28 animate-pulse rounded-2xl border border-[#E6DFD3] bg-[#EFEAE0] md:h-64 md:rounded-3xl"
-                    : "h-56 animate-pulse rounded-2xl border border-[#E6DFD3] bg-[#EFEAE0] sm:h-64 sm:rounded-3xl"
-                }
-              />
-            ))}
-          </div>
-        ) : products.length === 0 ? (
-          <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-[#D6CCBC] bg-white px-6 py-10 text-center">
-            <LhuMascot mood="empty" size="md" />
-            <p className="font-display mt-3 text-base font-extrabold text-[#16213E]">
-              Chưa tìm thấy món đúng bộ lọc này
-            </p>
-            <p className="mt-1 text-xs text-[#52607A]">
-              Thử bỏ bớt điều kiện lọc hoặc xem toàn bộ thực đơn đợt trưa LHU nhé.
-            </p>
-            <button
-              type="button"
-              onClick={() => {
-                setExamModeActive(false);
-                setSelectedCategorySlug(null);
-                setSelectedBudget(null);
-                setSearchQuery("");
-              }}
-              className="mt-4 rounded-full bg-[#16213E] px-5 py-2.5 text-xs font-bold text-[#FAF9F5] transition hover:bg-[#D85A2A]"
-            >
-              Xem tất cả món đang mở
-            </button>
-          </div>
-        ) : (
-          <div
-            className={
-              mobileLayout === "list"
-                ? "grid grid-cols-1 gap-2.5 md:grid-cols-4 md:gap-4"
-                : "grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4"
-            }
-          >
-            {products.map((product) => (
-              <ProductCard
-                key={product.id}
-                product={product}
-                category={categoryById.get(product.category_id)}
-                qtyInCart={qtyByProductId.get(product.id) ?? 0}
-                layout={mobileLayout}
-                onOpenDetail={(p) => setActiveProduct(p)}
-                onQuickAdd={handleQuickAdd}
-                onUpdateQty={updateQty}
-              />
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* 4. Thanh Giỏ hàng nổi gọn gàng (Floating Cart Bar) đồng bộ dấu chấm vi-VN */}
-      {totals.itemsCount > 0 && (
-        <div className="fixed inset-x-3.5 bottom-[68px] z-30 mx-auto max-w-md md:bottom-6 md:left-1/2 md:right-auto md:w-full md:-translate-x-1/2">
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic("tap");
-              setCartOpen(true);
-            }}
-            className="flex w-full items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#16213E] px-3.5 py-2.5 text-[#FAF9F5] shadow-[0_14px_32px_-10px_rgba(22,33,62,0.5)] transition hover:bg-[#0E172E] active:scale-[0.98]"
-          >
-            <div className="flex items-center gap-2.5">
-              <span className="relative flex h-9 w-9 items-center justify-center rounded-xl bg-[#D85A2A] text-white">
-                <ShoppingBag size={18} weight="fill" aria-hidden="true" />
-                <span className="font-mono-code absolute -right-1.5 -top-1.5 flex h-5 min-w-[20px] items-center justify-center rounded-full border-2 border-[#16213E] bg-[#FAF9F5] px-1 text-[10px] font-extrabold text-[#16213E]">
-                  <NumberFlow value={totals.itemsCount} />
-                </span>
+        {/* Right Product Grid (2 columns mobile / 4 columns desktop) */}
+        <section
+          aria-label="Danh sách sản phẩm"
+          className="min-w-0 flex-1 bg-white px-3 py-3 lg:px-6 lg:py-5"
+        >
+          {(activeRailLabel || searchQuery.trim()) && (
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[#F1F5F9] pb-2 text-xs">
+              <span className="font-medium text-[#64748B]">
+                {activeRailLabel ? (
+                  <strong className="font-semibold text-[#111827]">{activeRailLabel}</strong>
+                ) : (
+                  "Kết quả tìm kiếm"
+                )}
+                {searchQuery.trim() ? ` · “${searchQuery.trim()}”` : ""} ·{" "}
+                <span className="tabular-nums">{visibleProducts.length} món</span>
               </span>
-              <div className="text-left leading-tight">
-                <span className="block text-[10.5px] font-medium text-[#CFC9BC]">
-                  Giỏ hàng LHU Mini Mart
-                </span>
-                <span className="font-mono-code text-sm font-extrabold text-white">
-                  <VndFlow value={totals.finalTotalVnd} />
-                </span>
-              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedRail(null);
+                  setSearchQuery("");
+                }}
+                className="font-semibold text-[#0A4396] hover:underline"
+              >
+                Xem tất cả
+              </button>
             </div>
+          )}
 
-            <span className="inline-flex items-center gap-1 rounded-xl bg-white/12 px-3 py-1.5 text-xs font-extrabold text-white">
-              Xem giỏ
-              <ArrowRight size={14} weight="bold" />
+          {visibleProducts.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-[#E5E7EB] bg-[#F5F7FA] px-5 py-12 text-center">
+              <SearchX className="h-9 w-9 text-[#94A3B8]" strokeWidth={1.6} aria-hidden="true" />
+              <p className="mt-3 text-sm font-semibold text-[#111827]">
+                Chưa tìm thấy sản phẩm phù hợp
+              </p>
+              <p className="mt-1 text-xs text-[#64748B]">
+                Thử chọn danh mục khác hoặc xem toàn bộ thực đơn đợt trưa LHU.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedRail(null);
+                  setSearchQuery("");
+                }}
+                className="mt-4 rounded-full bg-[#0A4396] px-5 py-2 text-xs font-semibold text-white transition hover:bg-[#08357A]"
+              >
+                Xem tất cả món
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-5">
+              {visibleProducts.map((product) => (
+                <ProductCard
+                  key={product.id}
+                  product={product}
+                  category={categoryById.get(product.category_id)}
+                  qtyInCart={qtyByProductId.get(product.id) ?? 0}
+                  onOpenDetail={(p) => setActiveProduct(p)}
+                  onQuickAdd={handleQuickAdd}
+                  onUpdateQty={updateQty}
+                />
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* 3. Mobile Floating Cart Bar positioned cleanly above Bottom Nav */}
+      {totals.itemsCount > 0 && (
+        <div className="fixed inset-x-3 bottom-[72px] z-30 mx-auto max-w-md lg:hidden">
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic("tap");
+              openCart();
+            }}
+            className="flex h-12 w-full items-center justify-between gap-3 rounded-2xl bg-[#0A4396] px-4 text-white shadow-lg transition hover:bg-[#08357A] active:scale-[0.98]"
+          >
+            <span className="flex items-center gap-2.5">
+              <span className="tabular-nums flex h-6 min-w-[24px] items-center justify-center rounded-full bg-[#FFD600] px-1.5 text-xs font-bold text-[#111827]">
+                {totals.itemsCount}
+              </span>
+              <ShoppingCart className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
+              <span className="tabular-nums text-sm font-bold">
+                <VndFlow value={totals.finalTotalVnd} />
+              </span>
+            </span>
+
+            <span className="inline-flex items-center gap-1 text-xs font-semibold">
+              Xem giỏ hàng
+              <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.2} aria-hidden="true" />
             </span>
           </button>
         </div>
       )}
 
-      {/* Vaul Bottom Sheet Lọc theo mức giá (tách biệt hẳn khỏi lối tắt & danh mục) */}
-      <Drawer.Root open={budgetFilterOpen} onOpenChange={setBudgetFilterOpen}>
-        <Drawer.Portal>
-          <Drawer.Overlay className="fixed inset-0 z-50 bg-[#16213E]/50 backdrop-blur-xs" />
-          <Drawer.Content
-            aria-describedby="budget-filter-desc"
-            className="fixed inset-x-0 bottom-0 z-50 mx-auto max-w-md rounded-t-[28px] border-t border-[#E6DFD3] bg-[#FAF9F5] px-5 pb-7 pt-3 shadow-2xl focus:outline-none"
-          >
-            <div className="mx-auto mb-3.5 h-1.5 w-12 rounded-full bg-[#CFC9BC]" />
-            <div className="flex items-center justify-between">
-              <div>
-                <Drawer.Title className="font-display text-base font-extrabold text-[#16213E]">
-                  Lọc theo túi tiền sinh viên
-                </Drawer.Title>
-                <p id="budget-filter-desc" className="mt-0.5 text-xs text-[#52607A]">
-                  Chọn khoảng giá phù hợp — giá gốc 0% đội giá tại quán.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setBudgetFilterOpen(false)}
-                aria-label="Đóng bộ lọc giá"
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-[#EFEAE0] text-[#52607A]"
-              >
-                <X size={16} weight="bold" />
-              </button>
-            </div>
-
-            <div className="mt-4 space-y-2">
-              {BUDGET_OPTIONS.map((opt) => {
-                const active = selectedBudget === opt.tier;
-                return (
-                  <button
-                    key={opt.tier}
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic("tap");
-                      setSelectedBudget(active ? null : opt.tier);
-                      setBudgetFilterOpen(false);
-                    }}
-                    className={`flex w-full items-center justify-between gap-3 rounded-2xl border px-3.5 py-3 text-left transition ${
-                      active
-                        ? "border-[#D85A2A] bg-[#FFF1EB] text-[#16213E]"
-                        : "border-[#E6DFD3] bg-white text-[#16213E] hover:border-[#16213E]"
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <span
-                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
-                          active
-                            ? "bg-[#D85A2A] text-white"
-                            : "bg-[#FAF8F4] text-[#D85A2A]"
-                        }`}
-                      >
-                        {opt.tier === "END_OF_MONTH" ? (
-                          <Fire size={17} weight="fill" />
-                        ) : (
-                          <Wallet size={17} weight="duotone" />
-                        )}
-                      </span>
-                      <div>
-                        <p className="font-display text-sm font-extrabold">{opt.label}</p>
-                        <p className="text-[11px] text-[#52607A]">{opt.hint}</p>
-                      </div>
-                    </div>
-                    {active && <Check size={18} weight="bold" className="shrink-0 text-[#D85A2A]" />}
-                  </button>
-                );
-              })}
-
-              {selectedBudget && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic("tap");
-                    setSelectedBudget(null);
-                    setBudgetFilterOpen(false);
-                  }}
-                  className="mt-1 w-full rounded-2xl border border-[#E6DFD3] bg-[#EFEAE0]/70 py-2.5 text-xs font-extrabold text-[#52607A] transition hover:text-[#16213E]"
-                >
-                  Xóa lọc giá · Xem tất cả
-                </button>
-              )}
-            </div>
-          </Drawer.Content>
-        </Drawer.Portal>
-      </Drawer.Root>
-
-      {/* Product Quick-Sheet (Vaul + Chip ghi chú 1 chạm) */}
+      {/* Product Quick-Sheet */}
       <ProductQuickSheet
         product={activeProduct}
         category={activeProduct ? categoryById.get(activeProduct.category_id) : undefined}
@@ -671,23 +427,6 @@ export function ProductCatalog({ initialData }: ProductCatalogProps) {
           if (!open) setActiveProduct(null);
         }}
         onConfirmAdd={handleConfirmQuickSheet}
-      />
-
-      {/* Giỏ hàng Vaul Drawer */}
-      <CartDrawer
-        open={cartOpen}
-        onClose={() => setCartOpen(false)}
-        availableProducts={allCatalogProducts}
-      />
-
-      {/* Command Search (cmdk Ctrl+K) */}
-      <CommandSearchDialog
-        open={searchDialogOpen}
-        onOpenChange={setSearchDialogOpen}
-        products={allCatalogProducts}
-        onSelectProduct={(p) => setActiveProduct(p)}
-        onSelectBudget={(tier) => setSelectedBudget(tier)}
-        onActivateExamMode={() => setExamModeActive(true)}
       />
     </div>
   );

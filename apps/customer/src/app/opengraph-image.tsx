@@ -13,34 +13,34 @@ export default function RootOpenGraphImage() {
           display: "flex",
           flexDirection: "column",
           justifyContent: "space-between",
-          backgroundColor: "#EDF3FA",
+          backgroundColor: "#F5F7FA",
           padding: "56px",
           fontFamily: "sans-serif",
-          color: "#16213E",
+          color: "#111827",
         }}
       >
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <span
             style={{
-              backgroundColor: "#16213E",
-              color: "#FAF9F5",
+              backgroundColor: "#0A4396",
+              color: "#FFFFFF",
               padding: "10px 22px",
               borderRadius: "16px",
               fontSize: "26px",
-              fontWeight: 900,
+              fontWeight: 800,
             }}
           >
             LHU MINI MART
           </span>
           <span
             style={{
-              backgroundColor: "#FEF6E7",
-              color: "#9A5E0A",
-              border: "2px solid #F6DCA8",
+              backgroundColor: "#EBF3FF",
+              color: "#0A4396",
+              border: "2px solid #BFDBFE",
               padding: "8px 20px",
               borderRadius: "999px",
               fontSize: "20px",
-              fontWeight: 800,
+              fontWeight: 700,
             }}
           >
             ĐẠI HỌC LẠC HỒNG · 9 CƠ SỞ
@@ -51,41 +51,41 @@ export default function RootOpenGraphImage() {
           style={{
             display: "flex",
             flexDirection: "column",
-            backgroundColor: "#FAF9F5",
-            border: "3px solid #D8E2EE",
-            borderRadius: "36px",
+            backgroundColor: "#FFFFFF",
+            border: "2px solid #E5E7EB",
+            borderRadius: "32px",
             padding: "46px",
             gap: "18px",
           }}
         >
-          <span style={{ fontSize: "54px", fontWeight: 900, lineHeight: 1.15 }}>
-            Giá gốc tại quán · Giao tận 9 cơ sở LHU
+          <span style={{ fontSize: "54px", fontWeight: 800, lineHeight: 1.15, color: "#111827" }}>
+            Siêu thị &amp; Đồ ăn Sinh viên LHU
           </span>
-          <span style={{ fontSize: "26px", color: "#52607A", lineHeight: 1.4 }}>
-            Cơm quán đối tác 0% đội giá · Kho tiện ích phòng thi · Góc Khởi nghiệp Sinh viên LHU ·
-            Nhận nhanh Trạm Ngăn A–F.
+          <span style={{ fontSize: "26px", color: "#64748B", lineHeight: 1.4 }}>
+            Cơm quán đối tác 0% đội giá · Nước uống, ăn vặt &amp; đồ học tập · Nhận nhanh tại Trạm
+            Ngăn A–F.
           </span>
           <div style={{ display: "flex", gap: "16px", marginTop: "8px" }}>
             <span
               style={{
-                backgroundColor: "#D85A2A",
+                backgroundColor: "#0A4396",
                 color: "#FFFFFF",
                 padding: "10px 22px",
                 borderRadius: "999px",
                 fontSize: "22px",
-                fontWeight: 800,
+                fontWeight: 700,
               }}
             >
-              Ship chỉ từ 3.000đ/đợt
+              Ship chỉ 3.000đ/đợt
             </span>
             <span
               style={{
-                backgroundColor: "#EAF6F4",
-                color: "#175F58",
+                backgroundColor: "#EBF3FF",
+                color: "#0A4396",
                 padding: "10px 22px",
                 borderRadius: "999px",
                 fontSize: "22px",
-                fontWeight: 800,
+                fontWeight: 700,
               }}
             >
               Ẩn MSSV · Privacy-by-Design

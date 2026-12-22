@@ -1,5 +1,13 @@
 import { useState, type FormEvent } from "react";
-import { AlertCircle, ArrowRight, Bike, Lock, Map, ShieldCheck, Store } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowRight,
+  Bike,
+  Lock,
+  ShieldCheck,
+  ShoppingBasket,
+  Store,
+} from "lucide-react";
 import { z } from "zod";
 import { useAuth, type ManagementRole } from "../lib/auth-context";
 
@@ -8,11 +16,11 @@ const LoginFormSchema = z.object({
   password: z.string().min(8, "Mật khẩu cần tối thiểu 8 ký tự"),
 });
 
-type MobileAuthTab = "SANDBOX" | "API_LOGIN";
+type MobileAuthTab = "API_LOGIN" | "QUICK_VIEW";
 
 export function LoginScreen() {
   const { loginWithPassword, enterSandboxRole } = useAuth();
-  const [mobileTab, setMobileTab] = useState<MobileAuthTab>("SANDBOX");
+  const [mobileTab, setMobileTab] = useState<MobileAuthTab>("API_LOGIN");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -34,7 +42,7 @@ export function LoginScreen() {
       setError(
         err instanceof Error
           ? err.message
-          : "Không thể kết nối máy chủ API. Bạn có thể chuyển sang tab Dùng thử Sandbox."
+          : "Không thể kết nối máy chủ API. Bạn có thể chuyển sang tab Xem nhanh giao diện."
       );
     } finally {
       setSubmitting(false);
@@ -48,95 +56,103 @@ export function LoginScreen() {
     icon: typeof Store;
   }> = [
     {
+      role: "ADMIN",
+      title: "Admin Điều phối LHU",
+      subtitle: "Bảng đơn trực tiếp · Quán đối tác · Đối soát 95/5",
+      icon: ShieldCheck,
+    },
+    {
       role: "VENDOR",
-      title: "Quán Đối tác (Cô A)",
-      subtitle: "2 nút lớn · Tem giấy 4 ô · AI Chụp Menu",
+      title: "Quán Đối tác (Cơm Cô A)",
+      subtitle: "Nhận đơn 1 chạm · Tem nhiệt 4 ô · Thực đơn",
       icon: Store,
     },
     {
       role: "SHIPPER",
-      title: "Shipper Vùng A",
-      subtitle: "Thu gom · Trạm 6 ngăn A–F · Quá giờ",
+      title: "Shipper Cụm CS 3 · KTX",
+      subtitle: "Thu gom tại quán · Phát hàng Trạm A–F",
       icon: Bike,
-    },
-    {
-      role: "ADMIN",
-      title: "Admin Điều phối LHU",
-      subtitle: "Bản đồ 9 cơ sở · Phân bổ · Đối soát 95/5",
-      icon: Map,
     },
   ];
 
   return (
-    <main className="flex min-h-dvh flex-col justify-center bg-[#F5F1E9] px-3.5 py-5 text-[#16213E] sm:px-6 sm:py-8">
+    <main className="flex min-h-dvh flex-col justify-center bg-[#F5F7FA] px-4 py-6 text-[#111827] sm:px-6 sm:py-10">
       <div className="mx-auto w-full max-w-4xl space-y-4">
-        {/* Header nhận diện gọn trên Mobile */}
+        {/* Mobile Brand Header */}
         <div className="text-center lg:hidden">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FFF1EB] px-3 py-1 text-[11px] font-extrabold text-[#C2410C]">
-            <ShieldCheck className="h-3.5 w-3.5 text-[#FF5A1F]" aria-hidden="true" />
-            LHU Mini Mart · Cổng Vận hành
-          </span>
-          <h1 className="mt-2 text-xl font-extrabold tracking-tight text-[#1C1E21]">
-            Quản lý &amp; Điều phối 9 Cơ sở LHU
+          <div className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-xl bg-[#0A4396] text-white shadow-xs">
+            <ShoppingBasket className="h-6 w-6" aria-hidden="true" />
+          </div>
+          <h1 className="mt-2.5 text-xl font-bold tracking-tight text-[#111827]">
+            LHU Quản lý
           </h1>
+          <p className="mt-0.5 text-xs font-medium text-[#64748B]">
+            Hệ thống vận hành &amp; điều phối 9 cơ sở LHU
+          </p>
         </div>
 
-        {/* Bộ chuyển 2 Tab trên Mobile giúp gọn trọn trong 1 màn hình */}
+        {/* Mobile Tab Switcher */}
         <div
           role="tablist"
           aria-label="Chọn chế độ đăng nhập"
-          className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[#E6DFD3] bg-white p-1.5 shadow-2xs lg:hidden"
+          className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#E2E8F0] bg-white p-1 lg:hidden"
         >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mobileTab === "SANDBOX"}
-            onClick={() => setMobileTab("SANDBOX")}
-            className={`h-11 rounded-xl text-xs font-extrabold transition ${
-              mobileTab === "SANDBOX"
-                ? "bg-[#1C1E21] text-white shadow-xs"
-                : "text-[#5F6266] hover:text-[#1C1E21]"
-            }`}
-          >
-            Dùng thử Sandbox
-          </button>
           <button
             type="button"
             role="tab"
             aria-selected={mobileTab === "API_LOGIN"}
             onClick={() => setMobileTab("API_LOGIN")}
-            className={`h-11 rounded-xl text-xs font-extrabold transition ${
+            className={`h-10 rounded-lg text-xs font-semibold transition ${
               mobileTab === "API_LOGIN"
-                ? "bg-[#FF5A1F] text-white shadow-xs"
-                : "text-[#5F6266] hover:text-[#1C1E21]"
+                ? "bg-[#0A4396] text-white"
+                : "text-[#64748B] hover:text-[#111827]"
             }`}
           >
-            Đăng nhập API
+            Đăng nhập tài khoản
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobileTab === "QUICK_VIEW"}
+            onClick={() => setMobileTab("QUICK_VIEW")}
+            className={`h-10 rounded-lg text-xs font-semibold transition ${
+              mobileTab === "QUICK_VIEW"
+                ? "bg-[#0A4396] text-white"
+                : "text-[#64748B] hover:text-[#111827]"
+            }`}
+          >
+            Xem nhanh giao diện
           </button>
         </div>
 
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-          {/* Cột trái: Trải nghiệm nhanh 3 phân hệ Sandbox */}
+          {/* Left Panel: Royal Blue Ops Brand & Quick Role Access */}
           <aside
             className={`${
-              mobileTab === "SANDBOX" ? "flex" : "hidden"
-            } flex-col justify-between rounded-2xl border border-[#E6DFD3] bg-[#1C1E21] p-5 text-[#F8F9FA] sm:p-6 lg:col-span-6 lg:flex`}
+              mobileTab === "QUICK_VIEW" ? "flex" : "hidden"
+            } flex-col justify-between rounded-2xl bg-[#0A4396] p-6 text-white shadow-sm sm:p-7 lg:col-span-6 lg:flex`}
           >
             <div>
-              <span className="hidden items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[11px] font-bold text-[#FF8A5B] lg:inline-flex">
-                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                LHU Mini Mart · Cổng Vận hành RBAC
-              </span>
-              <h2 className="hidden text-2xl font-extrabold tracking-tight lg:mt-3 lg:block">
-                Hệ thống Quản lý &amp; Điều phối 9 Cơ sở LHU
+              <div className="hidden items-center gap-3 lg:flex">
+                <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-white text-[#0A4396]">
+                  <ShoppingBasket className="h-6 w-6" aria-hidden="true" />
+                </span>
+                <div>
+                  <div className="text-lg font-bold tracking-tight text-white">LHU Quản lý</div>
+                  <div className="text-xs text-white/75">Hệ thống vận hành nội bộ</div>
+                </div>
+              </div>
+
+              <h2 className="hidden text-xl font-bold tracking-tight lg:mt-6 lg:block">
+                Điều phối Đơn hàng · Quán Đối tác · Shipper
               </h2>
-              <p className="text-xs leading-relaxed text-[#CFD1D4] lg:mt-1.5">
-                Chọn nhanh 1 trong 3 vai trò dưới đây để trải nghiệm giao diện chuyên biệt (dữ liệu
-                thử nghiệm Sandbox).
+              <p className="text-xs leading-relaxed text-white/80 lg:mt-1.5">
+                Chọn nhanh một vai trò bên dưới để kiểm tra luồng thao tác với dữ liệu mẫu khi chưa
+                kết nối máy chủ.
               </p>
             </div>
 
-            <div className="mt-4 space-y-2.5 lg:mt-6">
+            <div className="mt-5 space-y-2.5 lg:mt-6">
               {quickRoles.map((item) => {
                 const Icon = item.icon;
                 return (
@@ -144,17 +160,17 @@ export function LoginScreen() {
                     key={item.role}
                     type="button"
                     onClick={() => enterSandboxRole(item.role)}
-                    className="touch-vendor group flex w-full items-center gap-3 rounded-xl border border-[#36393E] bg-[#26292E] px-3.5 py-3 text-left transition hover:border-[#FF5A1F] active:scale-[0.99]"
+                    className="touch-vendor group flex w-full items-center gap-3 rounded-xl border border-white/15 bg-white/10 px-3.5 py-3 text-left transition hover:border-white/40 hover:bg-white/15 active:scale-[0.99]"
                   >
-                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/10 text-[#FF5A1F] transition group-hover:bg-[#FF5A1F] group-hover:text-white">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white text-[#0A4396]">
                       <Icon className="h-5 w-5" aria-hidden="true" />
                     </span>
                     <div className="min-w-0 flex-1">
-                      <div className="text-sm font-extrabold text-white">{item.title}</div>
-                      <div className="truncate text-[11px] text-[#CFD1D4]">{item.subtitle}</div>
+                      <div className="text-sm font-semibold text-white">{item.title}</div>
+                      <div className="truncate text-[11px] text-white/75">{item.subtitle}</div>
                     </div>
                     <ArrowRight
-                      className="h-4 w-4 shrink-0 text-[#A5A9AE] transition group-hover:translate-x-0.5 group-hover:text-[#FF5A1F]"
+                      className="h-4 w-4 shrink-0 text-white/70 transition group-hover:translate-x-0.5 group-hover:text-white"
                       aria-hidden="true"
                     />
                   </button>
@@ -163,18 +179,18 @@ export function LoginScreen() {
             </div>
           </aside>
 
-          {/* Cột phải: Form đăng nhập API Backend */}
+          {/* Right Panel: White Login Form */}
           <div
             className={`${
               mobileTab === "API_LOGIN" ? "flex" : "hidden"
-            } flex-col justify-center rounded-2xl border border-[#E6DFD3] bg-white p-5 shadow-[0_1px_3px_rgba(0,0,0,0.04)] sm:p-8 lg:col-span-6 lg:flex`}
+            } flex-col justify-center rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-xs sm:p-8 lg:col-span-6 lg:flex`}
           >
-            <div className="mb-4 sm:mb-5">
-              <h2 className="text-lg font-extrabold tracking-tight text-[#1C1E21] sm:text-xl">
-                Đăng nhập API Backend
+            <div className="mb-5">
+              <h2 className="text-lg font-bold tracking-tight text-[#111827] sm:text-xl">
+                Đăng nhập Hệ thống
               </h2>
-              <p className="mt-1 text-xs text-[#5F6266] sm:text-sm">
-                Dành cho tài khoản Admin, Shipper hoặc Chủ quán đã cấp quyền.
+              <p className="mt-1 text-xs text-[#64748B] sm:text-sm">
+                Dành cho tài khoản Admin, Shipper hoặc Chủ quán đối tác LHU.
               </p>
             </div>
 
@@ -182,7 +198,7 @@ export function LoginScreen() {
               <div>
                 <label
                   htmlFor="mgmt-email"
-                  className="block text-xs font-bold uppercase tracking-wide text-[#5F6266]"
+                  className="block text-xs font-semibold text-[#334155]"
                 >
                   Email tài khoản vận hành
                 </label>
@@ -193,14 +209,14 @@ export function LoginScreen() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="admin@lhu-minimart.id.vn"
-                  className="mt-1.5 h-12 w-full rounded-xl border border-[#E6DFD3] bg-[#F8F9FA] px-3.5 text-base text-[#1C1E21] placeholder:text-[#9CA3AF] focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
+                  className="mt-1.5 h-11 w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 text-sm text-[#111827] placeholder:text-[#94A3B8] transition focus:border-[#0A4396] focus:bg-white focus:outline-none"
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="mgmt-password"
-                  className="block text-xs font-bold uppercase tracking-wide text-[#5F6266]"
+                  className="block text-xs font-semibold text-[#334155]"
                 >
                   Mật khẩu
                 </label>
@@ -211,14 +227,14 @@ export function LoginScreen() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Nhập mật khẩu (tối thiểu 8 ký tự)"
-                  className="mt-1.5 h-12 w-full rounded-xl border border-[#E6DFD3] bg-[#F8F9FA] px-3.5 text-base text-[#1C1E21] placeholder:text-[#9CA3AF] focus:border-[#FF5A1F] focus:bg-white focus:outline-none"
+                  className="mt-1.5 h-11 w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 text-sm text-[#111827] placeholder:text-[#94A3B8] transition focus:border-[#0A4396] focus:bg-white focus:outline-none"
                 />
               </div>
 
               {error && (
                 <div
                   role="alert"
-                  className="flex items-start gap-2 rounded-xl border border-red-300 bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-red-900"
+                  className="flex items-start gap-2 rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] px-3.5 py-2.5 text-xs font-medium text-[#DC2626]"
                 >
                   <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>{error}</span>
@@ -228,7 +244,7 @@ export function LoginScreen() {
               <button
                 type="submit"
                 disabled={submitting}
-                className="touch-ops mt-2 flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#FF5A1F] px-4 text-sm font-extrabold text-white shadow-sm transition hover:bg-[#E04810] disabled:opacity-60"
+                className="touch-ops mt-2 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#0A4396] px-4 text-sm font-semibold text-white transition hover:bg-[#08357A] disabled:opacity-60"
               >
                 <Lock className="h-4 w-4" aria-hidden="true" />
                 {submitting ? "Đang xác thực..." : "Đăng nhập Hệ thống"}

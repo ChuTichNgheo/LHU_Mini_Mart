@@ -33,6 +33,11 @@ interface CartContextValue {
   replaceItems: (nextItems: CartLineItem[]) => void;
   clearCart: () => void;
   setAppliedPromo: (promo: ApplyPromotionResult | null) => void;
+  cartOpen: boolean;
+  setCartOpen: (open: boolean) => void;
+  openCart: () => void;
+  searchQuery: string;
+  setSearchQuery: (query: string) => void;
 }
 
 const CartContext = createContext<CartContextValue | null>(null);
@@ -41,6 +46,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<CartLineItem[]>([]);
   const [appliedPromo, setAppliedPromo] = useState<ApplyPromotionResult | null>(null);
   const [selectedCampusId, setSelectedCampusId] = useState<string | null>(null);
+  const [cartOpen, setCartOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
@@ -122,6 +129,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
     setAppliedPromo(null);
   }, []);
 
+  const openCart = useCallback(() => {
+    setCartOpen(true);
+  }, []);
+
   const vendorGroups = useMemo(() => groupCartByVendor(items), [items]);
   const totals = useMemo(
     () => computeCartTotals(items, appliedPromo?.applied ? appliedPromo.discount_vnd : 0),
@@ -142,6 +153,11 @@ export function CartProvider({ children }: { children: ReactNode }) {
       replaceItems,
       clearCart,
       setAppliedPromo,
+      cartOpen,
+      setCartOpen,
+      openCart,
+      searchQuery,
+      setSearchQuery,
     }),
     [
       items,
@@ -154,6 +170,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
       updateNote,
       replaceItems,
       clearCart,
+      cartOpen,
+      openCart,
+      searchQuery,
     ]
   );
 

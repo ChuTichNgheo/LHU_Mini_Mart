@@ -1,6 +1,6 @@
 "use client";
 
-import type { UserProfile } from "@lhu-mini-mart/shared-types";
+import type { RegisterRequest, UserProfile } from "@lhu-mini-mart/shared-types";
 import {
   createContext,
   useCallback,
@@ -20,7 +20,12 @@ interface AuthContextValue {
   user: UserProfile | null;
   isLoading: boolean;
   isAuthenticated: boolean;
-  loginWithPassword: (email: string, password: string) => Promise<UserProfile>;
+  loginWithPassword: (
+    email: string,
+    password: string,
+    captchaToken?: string
+  ) => Promise<UserProfile>;
+  registerAccount: (payload: RegisterRequest) => Promise<UserProfile>;
   loginWithGoogleToken: (idToken: string) => Promise<UserProfile>;
   refreshProfile: () => Promise<void>;
   logout: () => void;
@@ -56,8 +61,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refreshProfile]);
 
   const loginWithPassword = useCallback(
-    async (email: string, password: string) => {
-      const res = await api.loginWithPassword({ email, password });
+    async (email: string, password: string, captchaToken?: string) => {
+      const res = await api.loginWithPassword({
+        email,
+        password,
+        ...(captchaToken ? { captcha_token: captchaToken } : {}),
+      });
+      writeStoredAccessToken(res.access_token);
+      setUser(res.user);
+      return res.user;
+    },
+    [api]
+  );
+
+  const registerAccount = useCallback(
+    async (payload: RegisterRequest) => {
+      const res = await api.register(payload);
       writeStoredAccessToken(res.access_token);
       setUser(res.user);
       return res.user;
@@ -86,11 +105,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isLoading,
       isAuthenticated: user !== null,
       loginWithPassword,
+      registerAccount,
       loginWithGoogleToken,
       refreshProfile,
       logout,
     }),
-    [user, isLoading, loginWithPassword, loginWithGoogleToken, refreshProfile, logout]
+    [
+      user,
+      isLoading,
+      loginWithPassword,
+      registerAccount,
+      loginWithGoogleToken,
+      refreshProfile,
+      logout,
+    ]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

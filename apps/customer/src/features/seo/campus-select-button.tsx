@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle, MapPin } from "@phosphor-icons/react";
+import { CheckCircle2, MapPin } from "lucide-react";
 import { toast } from "sonner";
 import { useCart } from "@/features/cart/cart-context";
 import { triggerHaptic } from "@/lib/haptics";
@@ -28,15 +28,15 @@ export function CampusSelectButton({
         triggerHaptic("success");
         toast.success(`Đã chọn Cơ sở ${campusShortCode} làm điểm nhận hàng mặc định.`);
       }}
-      className={`touch-target inline-flex items-center gap-2 rounded-2xl px-4 py-2.5 text-xs font-extrabold transition ${
+      className={`touch-target inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold transition ${
         disabled
-          ? "cursor-not-allowed bg-[#D8E2EE] text-[#8492A6]"
+          ? "cursor-not-allowed bg-[#E5E7EB] text-[#94A3B8]"
           : isSelected
-            ? "bg-[#1F7A72] text-white"
-            : "bg-[#D85A2A] text-white hover:bg-[#BF481C] active:scale-95"
+            ? "bg-[#EBF3FF] text-[#0A4396]"
+            : "bg-[#0A4396] text-white hover:bg-[#08357A] active:scale-95"
       }`}
     >
-      {isSelected ? <CheckCircle size={16} weight="fill" /> : <MapPin size={16} weight="fill" />}
+      {isSelected ? <CheckCircle2 className="h-4 w-4" /> : <MapPin className="h-4 w-4" />}
       {disabled
         ? "Cơ sở đang chuẩn bị mở trạm"
         : isSelected

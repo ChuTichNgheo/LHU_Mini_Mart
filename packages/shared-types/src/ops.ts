@@ -112,3 +112,53 @@ export interface AiConnectionTestResult {
   latency_ms: number | null;
   detail: string;
 }
+
+export type FeatureFlagKey =
+  | "enable_student_shop"
+  | "enable_ai_assistant"
+  | "enable_blog_cms"
+  | "enable_express_delivery"
+  | "enable_reviews"
+  | "enable_admin_map_home"
+  | "enable_promotions";
+
+export interface FeatureFlags {
+  enable_student_shop: boolean;
+  enable_ai_assistant: boolean;
+  enable_blog_cms: boolean;
+  enable_express_delivery: boolean;
+  enable_reviews: boolean;
+  enable_admin_map_home: boolean;
+  enable_promotions: boolean;
+}
+
+export type FeatureFlagsUpdate = Partial<FeatureFlags>;
+
+export const DEFAULT_FEATURE_FLAGS: FeatureFlags = {
+  enable_student_shop: false,
+  enable_ai_assistant: true,
+  enable_blog_cms: true,
+  enable_express_delivery: false,
+  enable_reviews: true,
+  enable_admin_map_home: true,
+  enable_promotions: true,
+};
+
+export function mergeFeatureFlags(raw?: Partial<Record<string, unknown>> | null): FeatureFlags {
+  if (!raw || typeof raw !== "object") {
+    return { ...DEFAULT_FEATURE_FLAGS };
+  }
+  const readBool = (key: FeatureFlagKey): boolean => {
+    const value = raw[key];
+    return typeof value === "boolean" ? value : DEFAULT_FEATURE_FLAGS[key];
+  };
+  return {
+    enable_student_shop: readBool("enable_student_shop"),
+    enable_ai_assistant: readBool("enable_ai_assistant"),
+    enable_blog_cms: readBool("enable_blog_cms"),
+    enable_express_delivery: readBool("enable_express_delivery"),
+    enable_reviews: readBool("enable_reviews"),
+    enable_admin_map_home: readBool("enable_admin_map_home"),
+    enable_promotions: readBool("enable_promotions"),
+  };
+}

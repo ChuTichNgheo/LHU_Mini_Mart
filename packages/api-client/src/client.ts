@@ -5,19 +5,27 @@ import type {
   ApiError,
   ApplyPromotionRequest,
   ApplyPromotionResult,
+  AuthPublicConfig,
   AuthTokenResponse,
   BlogCategorySlug,
   BlogPostDetail,
   BlogPostSummary,
   BudgetFilterTier,
   Campus,
+  CampusBulkStatusUpdate,
+  CampusPreset,
+  CampusStatus,
+  CaptchaChallenge,
   Category,
   ContactMessageRequest,
   CreateOrderRequest,
   CreateReviewRequest,
   DeliverySlot,
-  DeliveryZone,
+  FeatureFlags,
+  FeatureFlagsUpdate,
   GoogleOAuthLoginRequest,
+  MapBoundsConfig,
+  MapPinUpdate,
   OpsTelemetry,
   Order,
   OrderVietQr,
@@ -30,6 +38,10 @@ import type {
   ProductReviewSummary,
   ProductSourceType,
   Promotion,
+  RecordShipperCheckpointRequest,
+  RegisterRequest,
+  Shipper,
+  ShipperCheckpoint,
   SiteSetting,
   TelegramTestResult,
   UpdateAiQuotaConfigRequest,
@@ -38,8 +50,11 @@ import type {
   Vendor,
   VendorOrder,
   VendorPublicDetail,
+  VendorStatus,
+  VendorType,
   WebhookLog,
 } from "@lhu-mini-mart/shared-types";
+import { mergeFeatureFlags } from "@lhu-mini-mart/shared-types";
 
 export interface ApiSuccessEnvelope<T> {
   success: true;
@@ -167,6 +182,21 @@ export class LhuMiniMartApiClient {
   }
 
   // --- Auth ---
+  getAuthConfig(): Promise<AuthPublicConfig> {
+    return this.request<AuthPublicConfig>("/api/v1/auth/config", { method: "GET" });
+  }
+
+  getCaptchaChallenge(): Promise<CaptchaChallenge> {
+    return this.request<CaptchaChallenge>("/api/v1/auth/captcha/challenge", { method: "GET" });
+  }
+
+  register(payload: RegisterRequest): Promise<AuthTokenResponse> {
+    return this.request<AuthTokenResponse>("/api/v1/auth/register", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
   loginWithPassword(payload: PasswordLoginRequest): Promise<AuthTokenResponse> {
     return this.request<AuthTokenResponse>("/api/v1/auth/login", {
       method: "POST",
@@ -185,17 +215,46 @@ export class LhuMiniMartApiClient {
     return this.request<UserProfile>("/api/v1/auth/me", { method: "GET" });
   }
 
-  // --- Campuses & Vendors ---
-  listZones(): Promise<DeliveryZone[]> {
-    return this.request<DeliveryZone[]>("/api/v1/campuses/zones", { method: "GET" });
+  // --- Campuses & Vendors (Campus-First) ---
+  listCampuses(params?: { status?: CampusStatus; is_pinned?: boolean }): Promise<Campus[]> {
+    return this.request<Campus[]>("/api/v1/campuses", { method: "GET", query: params });
   }
 
-  listCampuses(): Promise<Campus[]> {
-    return this.request<Campus[]>("/api/v1/campuses", { method: "GET" });
+  bulkUpdateCampusStatus(payload: CampusBulkStatusUpdate): Promise<Campus[]> {
+    return this.request<Campus[]>("/api/v1/campuses/bulk-status", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
   }
 
-  listVendors(params?: { zone_id?: string }): Promise<Vendor[]> {
+  pinCampus(campusId: string, payload: MapPinUpdate): Promise<Campus> {
+    return this.request<Campus>(`/api/v1/campuses/${encodeURIComponent(campusId)}/pin`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  listVendors(params?: {
+    campus_id?: string;
+    vendor_status?: VendorStatus;
+    vendor_type?: VendorType;
+    is_pinned?: boolean;
+  }): Promise<Vendor[]> {
     return this.request<Vendor[]>("/api/v1/vendors", { method: "GET", query: params });
+  }
+
+  updateVendorCampuses(vendorId: string, payload: { campus_ids: string[] }): Promise<Vendor> {
+    return this.request<Vendor>(`/api/v1/vendors/${encodeURIComponent(vendorId)}/campuses`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  pinVendor(vendorId: string, payload: MapPinUpdate): Promise<Vendor> {
+    return this.request<Vendor>(`/api/v1/vendors/${encodeURIComponent(vendorId)}/pin`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
   }
 
   // --- Catalog & Promotions ---
@@ -207,6 +266,7 @@ export class LhuMiniMartApiClient {
     category_slug?: string;
     source_type?: ProductSourceType;
     vendor_id?: string;
+    campus_id?: string;
     budget_tier?: BudgetFilterTier;
     q?: string;
   }): Promise<Product[]> {
@@ -224,13 +284,65 @@ export class LhuMiniMartApiClient {
     });
   }
 
-  // --- Allocation, Orders & Deliveries ---
-  listStations(): Promise<PickupStation[]> {
-    return this.request<PickupStation[]>("/api/v1/allocation/stations", { method: "GET" });
+  // --- Allocation, Map Config, Orders & Deliveries ---
+  listStations(params?: { campus_id?: string; is_pinned?: boolean }): Promise<PickupStation[]> {
+    return this.request<PickupStation[]>("/api/v1/allocation/stations", {
+      method: "GET",
+      query: params,
+    });
+  }
+
+  pinStation(stationId: string, payload: MapPinUpdate): Promise<PickupStation> {
+    return this.request<PickupStation>(
+      `/api/v1/allocation/stations/${encodeURIComponent(stationId)}/pin`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }
+    );
   }
 
   listSlots(): Promise<DeliverySlot[]> {
     return this.request<DeliverySlot[]>("/api/v1/allocation/slots", { method: "GET" });
+  }
+
+  listShippers(params?: { campus_id?: string }): Promise<Shipper[]> {
+    return this.request<Shipper[]>("/api/v1/allocation/shippers", {
+      method: "GET",
+      query: params,
+    });
+  }
+
+  updateShipperCampuses(shipperId: string, payload: { campus_ids: string[] }): Promise<Shipper> {
+    return this.request<Shipper>(
+      `/api/v1/allocation/shippers/${encodeURIComponent(shipperId)}/campuses`,
+      {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      }
+    );
+  }
+
+  getMapBounds(): Promise<MapBoundsConfig> {
+    return this.request<MapBoundsConfig>("/api/v1/allocation/map-bounds", { method: "GET" });
+  }
+
+  updateMapBounds(payload: MapBoundsConfig): Promise<MapBoundsConfig> {
+    return this.request<MapBoundsConfig>("/api/v1/allocation/map-bounds", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  listCampusPresets(): Promise<CampusPreset[]> {
+    return this.request<CampusPreset[]>("/api/v1/allocation/campus-presets", { method: "GET" });
+  }
+
+  updateCampusPresets(presets: CampusPreset[]): Promise<CampusPreset[]> {
+    return this.request<CampusPreset[]>("/api/v1/allocation/campus-presets", {
+      method: "PUT",
+      body: JSON.stringify({ presets }),
+    });
   }
 
   createOrder(payload: CreateOrderRequest): Promise<Order> {
@@ -250,6 +362,19 @@ export class LhuMiniMartApiClient {
     preferred_compartment?: "A" | "B" | "C" | "D" | "E" | "F";
   }): Promise<PickupTicket> {
     return this.request<PickupTicket>("/api/v1/deliveries/tickets", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  listShipperCheckpoints(): Promise<ShipperCheckpoint[]> {
+    return this.request<ShipperCheckpoint[]>("/api/v1/deliveries/checkpoints", {
+      method: "GET",
+    });
+  }
+
+  recordShipperCheckpoint(payload: RecordShipperCheckpointRequest): Promise<ShipperCheckpoint> {
+    return this.request<ShipperCheckpoint>("/api/v1/deliveries/checkpoints", {
       method: "POST",
       body: JSON.stringify(payload),
     });
@@ -372,6 +497,24 @@ export class LhuMiniMartApiClient {
     return this.request<Record<string, unknown>>("/api/v1/ops/public-flags", { method: "GET" });
   }
 
+  async getFeatureFlags(): Promise<FeatureFlags> {
+    const raw = await this.request<Partial<Record<string, unknown>>>("/api/v1/config/flags", {
+      method: "GET",
+    });
+    return mergeFeatureFlags(raw);
+  }
+
+  async updateFeatureFlags(payload: FeatureFlagsUpdate): Promise<FeatureFlags> {
+    const raw = await this.request<Partial<Record<string, unknown>>>(
+      "/api/v1/ops/feature-flags",
+      {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      }
+    );
+    return mergeFeatureFlags(raw);
+  }
+
   getOpsTelemetry(): Promise<OpsTelemetry> {
     return this.request<OpsTelemetry>("/api/v1/ops/telemetry", { method: "GET" });
   }
@@ -412,11 +555,21 @@ export class LhuMiniMartApiClient {
     story: string;
     student_card_photo_url?: string;
     cover_image_url?: string;
-    zone_id: string;
+    campus_ids: string[];
     supported_fulfillment?: Array<"STATION_BATCH" | "CAMPUS_MEETUP">;
+    map_x?: number | null;
+    map_y?: number | null;
+    is_pinned?: boolean;
   }): Promise<Vendor> {
     return this.request<Vendor>("/api/v1/student-shops/apply", {
       method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  updateMyStudentShopCampuses(payload: { campus_ids: string[] }): Promise<Vendor> {
+    return this.request<Vendor>("/api/v1/student-shops/me/campuses", {
+      method: "PUT",
       body: JSON.stringify(payload),
     });
   }

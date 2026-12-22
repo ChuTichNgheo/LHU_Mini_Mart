@@ -15,7 +15,7 @@ import { toast } from "sonner";
 
 interface AiQuotaControlPanelProps {
   readonly config: AiQuotaConfig;
-  readonly isSandboxMode: boolean;
+  readonly isLocalPreview: boolean;
   readonly onSave: (payload: UpdateAiQuotaConfigRequest) => Promise<void>;
   readonly onTestConnection: () => Promise<void>;
 }
@@ -69,7 +69,7 @@ function clampInt(raw: string, fallback: number, min: number, max: number): numb
 
 export function AiQuotaControlPanel({
   config,
-  isSandboxMode,
+  isLocalPreview,
   onSave,
   onTestConnection,
 }: AiQuotaControlPanelProps) {
@@ -147,34 +147,33 @@ export function AiQuotaControlPanel({
   const keyBadge =
     config.key_status === "CONFIGURED_AQ"
       ? {
-          style: "border-[#BDE3DD] bg-[#EAF6F4] text-[#175F58]",
+          style: "border-[#BBF7D0] bg-[#DCFCE7] text-[#15803D]",
           icon: CheckCircle2,
           label: `Khóa Google AQ hợp lệ (${config.key_preview ?? "AQ.****"})`,
         }
       : config.key_status === "INVALID_PREFIX"
         ? {
-            style: "border-red-200 bg-red-50 text-red-700",
+            style: "border-[#FCA5A5] bg-[#FEF2F2] text-[#DC2626]",
             icon: AlertTriangle,
-            label: "Khóa sai chuẩn (bắt buộc tiền tố AQ., không dùng khóa cũ)",
+            label: "Khóa sai chuẩn (bắt buộc tiền tố AQ.)",
           }
         : {
-            style: "border-amber-200 bg-amber-50 text-amber-800",
+            style: "border-[#FDE68A] bg-[#FEF3C7] text-[#B45309]",
             icon: AlertTriangle,
             label: "Chưa cấu hình GEMINI_API_KEY (tiền tố AQ.)",
           };
   const KeyIcon = keyBadge.icon;
 
   return (
-    <section className="rounded-3xl border border-[#D8E2EE] bg-[#FAF9F5] p-5">
+    <section className="rounded-xl border border-[#E2E8F0] bg-white p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="flex items-center gap-2 text-sm font-black text-[#16213E]">
-            <Bot className="h-4.5 w-4.5 text-[#D85A2A]" />
-            Trợ lý AI Toàn Web &amp; Hạn mức Lượt gọi (1 Phút / 1 Ngày)
+          <h2 className="flex items-center gap-2 text-sm font-bold text-[#111827]">
+            <Bot className="h-4.5 w-4.5 text-[#0A4396]" />
+            Trợ lý AI &amp; Hạn mức Lượt gọi (1 Phút / 1 Ngày)
           </h2>
-          <p className="mt-0.5 text-xs text-[#52607A]">
-            Điều chỉnh số lượt gọi AI trực tiếp theo từng thời điểm (có hiệu lực ngay, không cần
-            khởi động lại server).
+          <p className="mt-0.5 text-xs text-[#64748B]">
+            Điều chỉnh số lượt gọi AI trực tiếp theo từng thời điểm (có hiệu lực ngay).
           </p>
         </div>
 
@@ -183,19 +182,19 @@ export function AiQuotaControlPanel({
             type="button"
             disabled={testing}
             onClick={() => void handleTestClick()}
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#D8E2EE] bg-white px-3 text-xs font-extrabold text-[#16213E] transition hover:border-[#1F7A72] hover:text-[#1F7A72] disabled:opacity-60"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-3 text-xs font-semibold text-[#111827] transition hover:border-[#0A4396] hover:text-[#0A4396] disabled:opacity-60"
           >
-            <Zap className="h-3.5 w-3.5 text-[#1F7A72]" />
+            <Zap className="h-3.5 w-3.5 text-[#0A4396]" />
             {testing ? "Đang kiểm tra..." : "Test kết nối AI"}
           </button>
 
           <button
             type="button"
             onClick={() => setForm((prev) => ({ ...prev, enabled: !prev.enabled }))}
-            className={`inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-extrabold transition ${
+            className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition ${
               form.enabled
-                ? "bg-[#1F7A72] text-white hover:bg-[#175F58]"
-                : "bg-red-600 text-white hover:bg-red-700"
+                ? "bg-[#16A34A] text-white hover:bg-[#15803D]"
+                : "bg-[#DC2626] text-white hover:bg-[#B91C1C]"
             }`}
           >
             <Power className="h-3.5 w-3.5" />
@@ -207,75 +206,75 @@ export function AiQuotaControlPanel({
       {/* Trạng thái khóa AQ & Model */}
       <div className="mt-3.5 flex flex-wrap items-center gap-2 text-xs">
         <span
-          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-bold ${keyBadge.style}`}
+          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-semibold ${keyBadge.style}`}
         >
           <KeyIcon className="h-3.5 w-3.5" />
           {keyBadge.label}
         </span>
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D8E2EE] bg-white px-3 py-1 font-mono text-[11px] font-bold text-[#16213E]">
-          <Sparkles className="h-3.5 w-3.5 text-[#D85A2A]" />
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1 font-mono text-[11px] font-semibold text-[#111827]">
+          <Sparkles className="h-3.5 w-3.5 text-[#0A4396]" />
           Model chính: {config.active_model}
         </span>
         {config.fallback_models.length > 0 && (
-          <span className="inline-flex items-center gap-1 rounded-full border border-[#D8E2EE] bg-white px-3 py-1 font-mono text-[11px] text-[#52607A]">
+          <span className="inline-flex items-center gap-1 rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1 font-mono text-[11px] text-[#64748B]">
             <KeyRound className="h-3 w-3" />
             Dự phòng: {config.fallback_models.join(", ")}
           </span>
         )}
       </div>
 
-      {/* Thanh sử dụng thời gian thực (phút & ngày toàn sàn) */}
+      {/* Thanh sử dụng thời gian thực */}
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
-        <div className="rounded-2xl border border-[#D8E2EE] bg-white p-3.5">
+        <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5">
           <div className="flex items-center justify-between text-xs">
-            <span className="flex items-center gap-1.5 font-bold text-[#52607A]">
-              <Gauge className="h-3.5 w-3.5 text-[#D85A2A]" />
+            <span className="flex items-center gap-1.5 font-semibold text-[#64748B]">
+              <Gauge className="h-3.5 w-3.5 text-[#0A4396]" />
               Toàn sàn trong phút hiện tại
             </span>
-            <span className="font-mono font-black text-[#16213E]">
+            <span className="font-mono font-bold text-[#111827] tabular-nums">
               {config.used_this_minute_global} / {config.per_minute_global} lượt
             </span>
           </div>
-          <div className="mt-2 h-2 overflow-hidden rounded-full bg-[#EDF3FA]">
+          <div className="mt-2 h-2 overflow-hidden rounded-full bg-[#E2E8F0]">
             <div
               className={`h-full rounded-full transition-all ${
-                minutePct >= 85 ? "bg-red-500" : "bg-[#D85A2A]"
+                minutePct >= 85 ? "bg-[#DC2626]" : "bg-[#0A4396]"
               }`}
               style={{ width: `${minutePct}%` }}
             />
           </div>
-          <p className="mt-1.5 text-[11px] text-[#52607A]">
+          <p className="mt-1.5 text-[11px] text-[#64748B]">
             Tự làm mới bộ đếm phút sau ~{config.minute_reset_after_seconds} giây.
           </p>
         </div>
 
-        <div className="rounded-2xl border border-[#D8E2EE] bg-white p-3.5">
+        <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5">
           <div className="flex items-center justify-between text-xs">
-            <span className="flex items-center gap-1.5 font-bold text-[#52607A]">
-              <Gauge className="h-3.5 w-3.5 text-[#1F7A72]" />
-              Toàn sàn hôm nay (giờ VN)
+            <span className="flex items-center gap-1.5 font-semibold text-[#64748B]">
+              <Gauge className="h-3.5 w-3.5 text-[#16A34A]" />
+              Toàn sàn hôm nay (UTC+7)
             </span>
-            <span className="font-mono font-black text-[#16213E]">
+            <span className="font-mono font-bold text-[#111827] tabular-nums">
               {config.used_today_global} / {config.per_day_global} lượt
             </span>
           </div>
-          <div className="mt-2 h-2 overflow-hidden rounded-full bg-[#EDF3FA]">
+          <div className="mt-2 h-2 overflow-hidden rounded-full bg-[#E2E8F0]">
             <div
               className={`h-full rounded-full transition-all ${
-                dayPct >= 85 ? "bg-red-500" : "bg-[#1F7A72]"
+                dayPct >= 85 ? "bg-[#DC2626]" : "bg-[#16A34A]"
               }`}
               style={{ width: `${dayPct}%` }}
             />
           </div>
-          <p className="mt-1.5 text-[11px] text-[#52607A]">
-            Tự đặt lại về 0 vào 00:00 mỗi ngày theo múi giờ Việt Nam (UTC+7).
+          <p className="mt-1.5 text-[11px] text-[#64748B]">
+            Tự đặt lại về 0 vào 00:00 mỗi ngày theo giờ Việt Nam.
           </p>
         </div>
       </div>
 
-      {/* Preset nhanh theo thời điểm */}
+      {/* Preset nhanh */}
       <div className="mt-4 flex flex-wrap items-center gap-2">
-        <span className="text-[11px] font-extrabold uppercase tracking-wide text-[#52607A]">
+        <span className="text-[11px] font-bold uppercase tracking-wide text-[#64748B]">
           Mẫu nhanh:
         </span>
         {QUOTA_PRESETS.map((preset) => (
@@ -283,103 +282,79 @@ export function AiQuotaControlPanel({
             key={preset.id}
             type="button"
             onClick={() => setForm((prev) => ({ ...prev, ...preset.values }))}
-            className="rounded-xl border border-[#D8E2EE] bg-white px-3 py-1.5 text-left transition hover:border-[#D85A2A]"
+            className="rounded-lg border border-[#E2E8F0] bg-white px-3 py-1.5 text-left transition hover:border-[#0A4396] hover:bg-[#EBF3FF]"
           >
-            <div className="text-xs font-extrabold text-[#16213E]">{preset.label}</div>
-            <div className="text-[10px] text-[#52607A]">{preset.hint}</div>
+            <div className="text-xs font-semibold text-[#111827]">{preset.label}</div>
+            <div className="text-[10px] text-[#64748B]">{preset.hint}</div>
           </button>
         ))}
       </div>
 
       {/* 4 ô chỉnh số trực tiếp */}
       <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <label className="rounded-2xl border border-[#D8E2EE] bg-white p-3">
-          <span className="block text-[11px] font-extrabold text-[#52607A]">
-            Mỗi khách / 1 phút
-          </span>
-          <input
-            type="number"
-            min={1}
-            max={120}
-            value={form.per_minute_per_user}
-            onChange={(e) =>
-              setForm((prev) => ({
-                ...prev,
-                per_minute_per_user: clampInt(e.target.value, prev.per_minute_per_user, 1, 120),
-              }))
-            }
-            className="mt-1.5 w-full rounded-xl border border-[#D8E2EE] bg-[#FAF9F5] px-3 py-1.5 font-mono text-sm font-black text-[#16213E] focus:border-[#D85A2A] focus:bg-white focus:outline-none"
-          />
-          <span className="mt-1 block text-[10px] text-[#8492A6]">Khoảng hợp lệ: 1 – 120</span>
-        </label>
-
-        <label className="rounded-2xl border border-[#D8E2EE] bg-white p-3">
-          <span className="block text-[11px] font-extrabold text-[#52607A]">
-            Mỗi khách / 1 ngày
-          </span>
-          <input
-            type="number"
-            min={1}
-            max={2000}
-            value={form.per_day_per_user}
-            onChange={(e) =>
-              setForm((prev) => ({
-                ...prev,
-                per_day_per_user: clampInt(e.target.value, prev.per_day_per_user, 1, 2000),
-              }))
-            }
-            className="mt-1.5 w-full rounded-xl border border-[#D8E2EE] bg-[#FAF9F5] px-3 py-1.5 font-mono text-sm font-black text-[#16213E] focus:border-[#D85A2A] focus:bg-white focus:outline-none"
-          />
-          <span className="mt-1 block text-[10px] text-[#8492A6]">Khoảng hợp lệ: 1 – 2.000</span>
-        </label>
-
-        <label className="rounded-2xl border border-[#D8E2EE] bg-white p-3">
-          <span className="block text-[11px] font-extrabold text-[#52607A]">
-            Toàn sàn / 1 phút
-          </span>
-          <input
-            type="number"
-            min={1}
-            max={1000}
-            value={form.per_minute_global}
-            onChange={(e) =>
-              setForm((prev) => ({
-                ...prev,
-                per_minute_global: clampInt(e.target.value, prev.per_minute_global, 1, 1000),
-              }))
-            }
-            className="mt-1.5 w-full rounded-xl border border-[#D8E2EE] bg-[#FAF9F5] px-3 py-1.5 font-mono text-sm font-black text-[#16213E] focus:border-[#D85A2A] focus:bg-white focus:outline-none"
-          />
-          <span className="mt-1 block text-[10px] text-[#8492A6]">Khoảng hợp lệ: 1 – 1.000</span>
-        </label>
-
-        <label className="rounded-2xl border border-[#D8E2EE] bg-white p-3">
-          <span className="block text-[11px] font-extrabold text-[#52607A]">
-            Toàn sàn / 1 ngày
-          </span>
-          <input
-            type="number"
-            min={1}
-            max={50000}
-            value={form.per_day_global}
-            onChange={(e) =>
-              setForm((prev) => ({
-                ...prev,
-                per_day_global: clampInt(e.target.value, prev.per_day_global, 1, 50000),
-              }))
-            }
-            className="mt-1.5 w-full rounded-xl border border-[#D8E2EE] bg-[#FAF9F5] px-3 py-1.5 font-mono text-sm font-black text-[#16213E] focus:border-[#D85A2A] focus:bg-white focus:outline-none"
-          />
-          <span className="mt-1 block text-[10px] text-[#8492A6]">Khoảng hợp lệ: 1 – 50.000</span>
-        </label>
+        {[
+          {
+            label: "Mỗi khách / 1 phút",
+            value: form.per_minute_per_user,
+            min: 1,
+            max: 120,
+            hint: "1 – 120",
+            key: "per_minute_per_user" as const,
+          },
+          {
+            label: "Mỗi khách / 1 ngày",
+            value: form.per_day_per_user,
+            min: 1,
+            max: 2000,
+            hint: "1 – 2.000",
+            key: "per_day_per_user" as const,
+          },
+          {
+            label: "Toàn sàn / 1 phút",
+            value: form.per_minute_global,
+            min: 1,
+            max: 1000,
+            hint: "1 – 1.000",
+            key: "per_minute_global" as const,
+          },
+          {
+            label: "Toàn sàn / 1 ngày",
+            value: form.per_day_global,
+            min: 1,
+            max: 50000,
+            hint: "1 – 50.000",
+            key: "per_day_global" as const,
+          },
+        ].map((field) => (
+          <label
+            key={field.key}
+            className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3"
+          >
+            <span className="block text-[11px] font-semibold text-[#64748B]">{field.label}</span>
+            <input
+              type="number"
+              min={field.min}
+              max={field.max}
+              value={field.value}
+              onChange={(e) =>
+                setForm((prev) => ({
+                  ...prev,
+                  [field.key]: clampInt(e.target.value, prev[field.key], field.min, field.max),
+                }))
+              }
+              className="mt-1.5 w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-1.5 font-mono text-sm font-bold text-[#111827] focus:border-[#0A4396] focus:outline-none"
+            />
+            <span className="mt-1 block text-[10px] text-[#94A3B8]">Khoảng hợp lệ: {field.hint}</span>
+          </label>
+        ))}
       </div>
 
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#E6DFD3] pt-3">
-        <div className="text-[11px] text-[#52607A]">
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#E2E8F0] pt-3">
+        <div className="text-[11px] text-[#64748B]">
           {config.updated_at
             ? `Cập nhật gần nhất: ${new Date(config.updated_at).toLocaleString("vi-VN")}`
-            : isSandboxMode
-              ? "Chế độ Sandbox: thay đổi áp dụng tạm trên trình duyệt."
+            : isLocalPreview
+              ? "Đang xem trước cục bộ (chưa đồng bộ lên máy chủ)."
               : "Đang dùng hạn mức mặc định từ máy chủ."}
         </div>
 
@@ -387,7 +362,7 @@ export function AiQuotaControlPanel({
           type="button"
           disabled={saving || !isDirty}
           onClick={() => void handleSaveClick()}
-          className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#D85A2A] px-4 text-xs font-extrabold text-white transition hover:bg-[#BF481C] disabled:opacity-50"
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0A4396] px-4 text-xs font-semibold text-white transition hover:bg-[#08357A] disabled:opacity-50"
         >
           <Save className="h-3.5 w-3.5" />
           {saving ? "Đang lưu..." : "Lưu hạn mức AI"}

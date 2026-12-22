@@ -19,6 +19,7 @@ export default function robots(): MetadataRoute.Robots {
           "/huong-dan-mua-hang",
           "/chinh-sach-giao-hang",
           "/chinh-sach-bao-mat",
+          "/lien-he",
           "/contact",
           "/llms.txt",
         ],

@@ -1,10 +1,11 @@
-"""Module Allocation — Trạm nhận hàng, Đợt giao, Shipper & Snapshot khóa cấu hình."""
+"""Module Allocation — Trạm nhận hàng, Đợt giao, Shipper (Campus-First) & Snapshot."""
 
 from app.modules.allocation.models import (
     AllocationSnapshot,
     DeliverySlot,
     PickupStation,
     Shipper,
+    ShipperCampus,
     ShipperStatus,
     StationStatus,
 )
@@ -15,6 +16,7 @@ __all__ = [
     "DeliverySlot",
     "PickupStation",
     "Shipper",
+    "ShipperCampus",
     "ShipperStatus",
     "StationStatus",
     "router",

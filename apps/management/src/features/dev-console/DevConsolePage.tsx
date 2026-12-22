@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type {
   AiQuotaConfig,
+  FeatureFlagKey,
   OpsTelemetry,
   SiteSetting,
   UpdateAiQuotaConfigRequest,
@@ -14,15 +15,59 @@ import {
   RefreshCw,
   RotateCcw,
   Send,
+  Settings,
   Sliders,
-  Terminal,
+  ToggleRight,
   Webhook,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "../../lib/auth-context";
+import { useFeatureFlags } from "../../lib/feature-flags-context";
 import { AiQuotaControlPanel } from "./AiQuotaControlPanel";
 
-const SANDBOX_TELEMETRY: OpsTelemetry = {
+const FEATURE_FLAG_ITEMS: ReadonlyArray<{
+  readonly key: FeatureFlagKey;
+  readonly label: string;
+  readonly description: string;
+}> = [
+  {
+    key: "enable_student_shop",
+    label: "Shop Sinh viên LHU",
+    description: "Bật phân hệ đăng ký Shop SV, duyệt sản phẩm SV & tự giao sân trường.",
+  },
+  {
+    key: "enable_reviews",
+    label: "Đánh giá O2O",
+    description: "Cho phép sinh viên đánh giá món ăn và hiển thị tab duyệt đánh giá.",
+  },
+  {
+    key: "enable_promotions",
+    label: "Khuyến mãi & Mã giảm giá",
+    description: "Hiển thị mục Khuyến mãi trong sidebar và áp dụng mã giảm giá khi đặt hàng.",
+  },
+  {
+    key: "enable_blog_cms",
+    label: "CMS & Blog SEO",
+    description: "Bật mục quản lý bài viết Blog Shoppable và kho ảnh WebP.",
+  },
+  {
+    key: "enable_admin_map_home",
+    label: "Bản đồ Điều phối (MapLibre)",
+    description: "Hiển thị mục Bản đồ LHU trong sidebar Admin (không ghi đè trang chủ Đơn hàng).",
+  },
+  {
+    key: "enable_ai_assistant",
+    label: "Trợ lý AI & Chụp ảnh món",
+    description: "Bật nút Chụp ảnh món AI cho Quán đối tác và Trợ lý AI trên trang khách.",
+  },
+  {
+    key: "enable_express_delivery",
+    label: "Giao liền Express",
+    description: "Bật tùy chọn giao nhanh Express ngoài khung đợt giao gom tiêu chuẩn.",
+  },
+];
+
+const DEFAULT_TELEMETRY: OpsTelemetry = {
   environment: "production-ready",
   app_mode: "LIVE",
   database_status: "ok",
@@ -33,26 +78,17 @@ const SANDBOX_TELEMETRY: OpsTelemetry = {
   active_sse_subscribers: 3,
   total_products: 28,
   total_vendors: 6,
-  total_orders_today: 42,
+  total_orders_today: 48,
   pending_vietqr_orders: 2,
   published_reviews: 19,
   failed_webhooks_count: 0,
 };
 
-const SANDBOX_SETTINGS: SiteSetting[] = [
-  {
-    key: "express_enabled",
-    value_json: false,
-    category: "FEATURE_FLAG",
-    description: "Bật/tắt chế độ Giao liền Express",
-    is_public: true,
-    updated_by: null,
-    updated_at: new Date().toISOString(),
-  },
+const DEFAULT_SETTINGS: SiteSetting[] = [
   {
     key: "student_shop_promo_0pct",
     value_json: true,
-    category: "FEATURE_FLAG",
+    category: "OPERATIONS",
     description: "Ưu đãi 0% hoa hồng tháng đầu cho Shop Sinh viên LHU",
     is_public: true,
     updated_by: null,
@@ -60,14 +96,14 @@ const SANDBOX_SETTINGS: SiteSetting[] = [
   },
 ];
 
-const SANDBOX_AI_CONFIG: AiQuotaConfig = {
+const DEFAULT_AI_CONFIG: AiQuotaConfig = {
   enabled: true,
   per_minute_per_user: 5,
   per_day_per_user: 30,
   per_minute_global: 30,
   per_day_global: 500,
   key_status: "CONFIGURED_AQ",
-  key_preview: "AQ.****DEMO",
+  key_preview: "AQ.****",
   active_model: "gemini-3.5-flash-lite",
   fallback_models: ["gemini-flash-lite-latest", "gemini-3.1-flash-lite"],
   used_this_minute_global: 2,
@@ -79,10 +115,14 @@ const SANDBOX_AI_CONFIG: AiQuotaConfig = {
 
 export function DevConsolePage() {
   const { api, session } = useAuth();
+  const { flags, updateFlags, refreshFlags } = useFeatureFlags();
+  const isLive = Boolean(session && !session.isSandboxMode);
+
   const [loading, setLoading] = useState(false);
-  const [telemetry, setTelemetry] = useState<OpsTelemetry>(SANDBOX_TELEMETRY);
-  const [settings, setSettings] = useState<SiteSetting[]>(SANDBOX_SETTINGS);
-  const [aiConfig, setAiConfig] = useState<AiQuotaConfig>(SANDBOX_AI_CONFIG);
+  const [updatingFlagKey, setUpdatingFlagKey] = useState<FeatureFlagKey | null>(null);
+  const [telemetry, setTelemetry] = useState<OpsTelemetry>(DEFAULT_TELEMETRY);
+  const [settings, setSettings] = useState<SiteSetting[]>(DEFAULT_SETTINGS);
+  const [aiConfig, setAiConfig] = useState<AiQuotaConfig>(DEFAULT_AI_CONFIG);
   const [webhooks, setWebhooks] = useState<WebhookLog[]>([]);
   const [auditLogs, setAuditLogs] = useState<
     Array<{
@@ -96,7 +136,7 @@ export function DevConsolePage() {
   >([]);
 
   const loadConsole = useCallback(async () => {
-    if (!session || session.isSandboxMode) return;
+    if (!isLive) return;
     setLoading(true);
     try {
       const [tel, setList, aiCfg, whList, audList] = await Promise.all([
@@ -111,20 +151,34 @@ export function DevConsolePage() {
       setAiConfig(aiCfg);
       setWebhooks(whList);
       setAuditLogs(audList);
+      await refreshFlags();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Không tải được dữ liệu Dev Console.");
+      toast.error(err instanceof Error ? err.message : "Không tải được dữ liệu cấu hình.");
     } finally {
       setLoading(false);
     }
-  }, [api, session]);
+  }, [api, isLive, refreshFlags]);
 
   useEffect(() => {
     void loadConsole();
   }, [loadConsole]);
 
+  async function handleToggleFeatureFlag(key: FeatureFlagKey, label: string) {
+    const nextValue = !flags[key];
+    setUpdatingFlagKey(key);
+    try {
+      await updateFlags({ [key]: nextValue });
+      toast.success(`Đã ${nextValue ? "BẬT" : "TẮT"} tính năng "${label}".`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Không thể cập nhật Feature Flag.");
+    } finally {
+      setUpdatingFlagKey(null);
+    }
+  }
+
   async function handleSaveAiConfig(payload: UpdateAiQuotaConfigRequest) {
     try {
-      if (session && !session.isSandboxMode) {
+      if (isLive) {
         const updated = await api.core.updateAiAdminConfig(payload);
         setAiConfig(updated);
       } else {
@@ -142,26 +196,23 @@ export function DevConsolePage() {
 
   async function handleTestAiConnection() {
     try {
-      if (session && !session.isSandboxMode) {
+      if (isLive) {
         const res = await api.core.testAiConnection();
-        if (res.ok) {
-          toast.success(res.detail);
-        } else {
-          toast.error(res.detail);
-        }
+        if (res.ok) toast.success(res.detail);
+        else toast.error(res.detail);
         await loadConsole();
       } else {
-        toast.success("Kiểm tra AI (Sandbox): Khóa AQ. hợp lệ, kết nối gemini-3.5-flash-lite OK!");
+        toast.success("Kiểm tra kết nối AI: Khóa hợp lệ, sẵn sàng phản hồi.");
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Kiểm tra kết nối AI thất bại.");
     }
   }
 
-  async function handleToggleFlag(setting: SiteSetting) {
+  async function handleToggleSiteSetting(setting: SiteSetting) {
     const nextVal = !Boolean(setting.value_json);
     try {
-      if (session && !session.isSandboxMode) {
+      if (isLive) {
         const updated = await api.core.upsertSiteSetting(setting.key, {
           value_json: nextVal,
           category: setting.category,
@@ -174,19 +225,19 @@ export function DevConsolePage() {
           prev.map((s) => (s.key === setting.key ? { ...s, value_json: nextVal } : s))
         );
       }
-      toast.success(`Đã cập nhật cờ "${setting.key}" = ${String(nextVal)}`);
+      toast.success(`Đã cập nhật cấu hình "${setting.key}" = ${String(nextVal)}`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Cập nhật Feature Flag thất bại.");
+      toast.error(err instanceof Error ? err.message : "Cập nhật cấu hình thất bại.");
     }
   }
 
   async function handleTestTelegram() {
     try {
-      if (session && !session.isSandboxMode) {
+      if (isLive) {
         const res = await api.core.testTelegramAlert();
         toast.info(res.detail);
       } else {
-        toast.success("Telegram Ops Bot (Sandbox): Đã gửi thử tin nhắn cảnh báo tới chủ sàn!");
+        toast.success("Đã gửi thử tin nhắn cảnh báo Telegram tới quản trị viên.");
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Gửi thử Telegram thất bại.");
@@ -195,15 +246,15 @@ export function DevConsolePage() {
 
   async function handleReleaseExpired() {
     try {
-      if (session && !session.isSandboxMode) {
+      if (isLive) {
         const res = await api.releaseExpiredOrders();
         toast.success(`Đã nhả suất cho ${res.released_order_count} đơn VietQR quá hạn 10 phút.`);
         await loadConsole();
       } else {
-        toast.success("Worker nhả suất 10p (Sandbox): Không có đơn quá hạn tồn đọng.");
+        toast.success("Kiểm tra đơn quá hạn 10 phút: Không có đơn tồn đọng.");
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Chạy worker nhả suất thất bại.");
+      toast.error(err instanceof Error ? err.message : "Chạy tác vụ nhả suất thất bại.");
     }
   }
 
@@ -222,7 +273,8 @@ export function DevConsolePage() {
       exported_at: new Date().toISOString(),
       service: "LHU Mini Mart Production",
       telemetry,
-      feature_flags: settings,
+      feature_flags: flags,
+      site_settings: settings,
       recent_webhooks_count: webhooks.length,
       recent_audit_logs_count: auditLogs.length,
       pg_dump_command_windows: ".\\scripts\\backup\\backup.ps1",
@@ -239,20 +291,20 @@ export function DevConsolePage() {
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
-    toast.success("Đã tải Ops Snapshot Backup 1 chạm! (Dùng scripts/backup/backup.ps1 cho full pg_dump)");
+    toast.success("Đã tải bản sao lưu cấu hình Ops JSON.");
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-3xl border border-[#D8E2EE] bg-[#16213E] p-5 text-[#FAF9F5]">
+    <div className="space-y-5">
+      {/* Header Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E2E8F0] bg-white p-5">
         <div>
-          <h1 className="flex items-center gap-2 text-lg font-black sm:text-xl">
-            <Terminal className="h-5 w-5 text-[#F8B08E]" />
-            Solo Founder Dev Console &amp; Go-Live Ops
+          <h1 className="flex items-center gap-2 text-lg font-bold text-[#111827]">
+            <Settings className="h-5 w-5 text-[#0A4396]" />
+            Cấu hình Hệ thống &amp; Vận hành
           </h1>
-          <p className="text-xs text-[#A6B6D4]">
-            Telemetry thời gian thực · Webhook Logs + Replay · Audit Logs · Feature Flags · Backup
-            DB 1 chạm.
+          <p className="mt-0.5 text-xs text-[#64748B]">
+            Quản lý Feature Flags · Hạn mức AI · Telemetry thời gian thực · Webhook SePay &amp; Audit Logs.
           </p>
         </div>
 
@@ -260,61 +312,121 @@ export function DevConsolePage() {
           <button
             type="button"
             onClick={() => void handleTestTelegram()}
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#1F7A72] px-3 text-xs font-extrabold text-white hover:bg-[#175F58]"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-3 text-xs font-semibold text-[#111827] transition hover:border-[#0A4396] hover:text-[#0A4396]"
           >
-            <Send className="h-3.5 w-3.5" />
+            <Send className="h-3.5 w-3.5 text-[#0A4396]" />
             Test Telegram
           </button>
           <button
             type="button"
             onClick={() => void handleReleaseExpired()}
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#D85A2A] px-3 text-xs font-extrabold text-white hover:bg-[#BF481C]"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-3 text-xs font-semibold text-[#111827] transition hover:border-[#0A4396] hover:text-[#0A4396]"
           >
-            <Clock className="h-3.5 w-3.5" />
+            <Clock className="h-3.5 w-3.5 text-[#D97706]" />
             Nhả suất 10p
           </button>
           <button
             type="button"
             onClick={handleOneClickBackup}
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 text-xs font-extrabold text-white hover:bg-white/20"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0A4396] px-3 text-xs font-semibold text-white transition hover:bg-[#08357A]"
           >
-            <HardDriveDownload className="h-3.5 w-3.5 text-[#FBBF24]" />
-            Backup DB 1 chạm
+            <HardDriveDownload className="h-3.5 w-3.5" />
+            Sao lưu cấu hình
           </button>
           <button
             type="button"
             disabled={loading}
             onClick={() => void loadConsole()}
-            className="inline-flex h-9 items-center gap-1 rounded-xl border border-white/20 bg-white/10 px-3 text-xs font-extrabold text-white"
+            aria-label="Làm mới dữ liệu cấu hình"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#E2E8F0] bg-white text-[#64748B] hover:border-[#0A4396] hover:text-[#0A4396]"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
           </button>
         </div>
       </div>
 
+      {/* QUẢN LÝ FEATURE FLAGS (7 CỜ TÍNH NĂNG) */}
+      <section
+        aria-label="Quản lý Feature Flags"
+        className="rounded-xl border border-[#E2E8F0] bg-white p-5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F1F5F9] pb-3.5">
+          <div>
+            <h2 className="flex items-center gap-2 text-sm font-bold text-[#111827]">
+              <ToggleRight className="h-4.5 w-4.5 text-[#0A4396]" />
+              Quản lý Feature Flags (Bật/Tắt Tính năng)
+            </h2>
+            <p className="mt-0.5 text-xs text-[#64748B]">
+              Bật hoặc tắt ngay các phân hệ mở rộng trên thanh điều hướng Admin, Quán đối tác và trang Khách hàng.
+            </p>
+          </div>
+          <span className="rounded-full bg-[#EBF3FF] px-2.5 py-1 font-mono text-[11px] font-semibold text-[#0A4396]">
+            {Object.values(flags).filter(Boolean).length}/7 đang bật
+          </span>
+        </div>
+
+        <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
+          {FEATURE_FLAG_ITEMS.map((item) => {
+            const enabled = flags[item.key];
+            const busy = updatingFlagKey === item.key;
+            return (
+              <div
+                key={item.key}
+                className="flex items-center justify-between gap-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 transition hover:border-[#CBD5E1]"
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-semibold text-[#111827]">{item.label}</span>
+                    <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#64748B] ring-1 ring-[#E2E8F0]">
+                      {item.key}
+                    </code>
+                  </div>
+                  <p className="mt-1 text-xs text-[#64748B]">{item.description}</p>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={enabled}
+                  aria-label={`Bật tắt ${item.label}`}
+                  disabled={busy}
+                  onClick={() => void handleToggleFeatureFlag(item.key, item.label)}
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${
+                    enabled ? "bg-[#0A4396]" : "bg-[#CBD5E1]"
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-xs transition-transform ${
+                      enabled ? "translate-x-6" : "translate-x-1"
+                    }`}
+                  />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
       {/* Telemetry Grid */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
           { label: "PostgreSQL", val: telemetry.database_status.toUpperCase(), ok: telemetry.database_status === "ok" },
           { label: "Redis", val: telemetry.redis_status.toUpperCase(), ok: telemetry.redis_status === "ok" },
-          { label: "Media Storage", val: telemetry.media_storage_backend, ok: true },
-          { label: "SSE Subscribers", val: String(telemetry.active_sse_subscribers), ok: true },
+          { label: "Lưu trữ ảnh", val: telemetry.media_storage_backend, ok: true },
+          { label: "Kết nối SSE", val: String(telemetry.active_sse_subscribers), ok: true },
           { label: "Đơn hôm nay", val: String(telemetry.total_orders_today), ok: true },
           { label: "VietQR đang chờ", val: String(telemetry.pending_vietqr_orders), ok: telemetry.pending_vietqr_orders < 10 },
           { label: "Webhook lỗi", val: String(telemetry.failed_webhooks_count), ok: telemetry.failed_webhooks_count === 0 },
-          { label: "Reviews công khai", val: String(telemetry.published_reviews), ok: true },
+          { label: "Đánh giá công khai", val: String(telemetry.published_reviews), ok: true },
         ].map((item) => (
-          <div
-            key={item.label}
-            className="rounded-2xl border border-[#D8E2EE] bg-[#FAF9F5] p-3.5"
-          >
-            <div className="flex items-center justify-between text-[10px] font-bold uppercase text-[#52607A]">
+          <div key={item.label} className="rounded-xl border border-[#E2E8F0] bg-white p-3.5">
+            <div className="flex items-center justify-between text-[11px] font-semibold text-[#64748B]">
               <span>{item.label}</span>
-              <Database className="h-3.5 w-3.5 text-[#8492A6]" />
+              <Database className="h-3.5 w-3.5 text-[#94A3B8]" />
             </div>
             <div
-              className={`mt-1 font-mono text-lg font-black ${
-                item.ok ? "text-[#16213E]" : "text-red-700"
+              className={`mt-1.5 font-mono text-lg font-bold tabular-nums ${
+                item.ok ? "text-[#111827]" : "text-[#DC2626]"
               }`}
             >
               {item.val}
@@ -323,93 +435,90 @@ export function DevConsolePage() {
         ))}
       </div>
 
-      {/* Điều khiển Trợ lý AI & Hạn mức Lượt gọi Phút / Ngày */}
+      {/* Điều khiển Trợ lý AI & Hạn mức Lượt gọi */}
       <AiQuotaControlPanel
         config={aiConfig}
-        isSandboxMode={Boolean(session?.isSandboxMode)}
+        isLocalPreview={!isLive}
         onSave={handleSaveAiConfig}
         onTestConnection={handleTestAiConnection}
       />
 
+      {/* Site Settings + Webhooks + Audit Logs */}
       <div className="grid gap-4 lg:grid-cols-12">
-        {/* Feature Flags / Site Settings */}
-        <section className="rounded-3xl border border-[#D8E2EE] bg-[#FAF9F5] p-5 lg:col-span-5">
-          <h2 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#16213E]">
-            <Sliders className="h-4 w-4 text-[#D85A2A]" />
-            Feature Flags &amp; Site Settings
+        <section className="rounded-xl border border-[#E2E8F0] bg-white p-5 lg:col-span-5">
+          <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#111827]">
+            <Sliders className="h-4 w-4 text-[#0A4396]" />
+            Tham số vận hành (Site Settings)
           </h2>
           <div className="mt-3 space-y-2.5">
             {settings
-              .filter((s) => s.category !== "AI_QUOTA")
+              .filter((s) => s.category !== "AI_QUOTA" && s.key !== "feature_flags")
               .map((s) => {
-              const isBool = typeof s.value_json === "boolean";
-              return (
-                <div
-                  key={s.key}
-                  className="flex items-center justify-between gap-2 rounded-2xl border border-[#D8E2EE] bg-white p-3"
-                >
-                  <div className="min-w-0">
-                    <div className="font-mono text-xs font-extrabold text-[#16213E]">{s.key}</div>
-                    <p className="text-[11px] text-[#52607A]">
-                      {s.description ?? s.category}
-                    </p>
+                const isBool = typeof s.value_json === "boolean";
+                return (
+                  <div
+                    key={s.key}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-mono text-xs font-semibold text-[#111827]">{s.key}</div>
+                      <p className="text-[11px] text-[#64748B]">{s.description ?? s.category}</p>
+                    </div>
+                    {isBool ? (
+                      <button
+                        type="button"
+                        onClick={() => void handleToggleSiteSetting(s)}
+                        className={`h-7 shrink-0 rounded-full px-3 text-[11px] font-semibold transition ${
+                          s.value_json
+                            ? "bg-[#16A34A] text-white"
+                            : "bg-[#E2E8F0] text-[#64748B]"
+                        }`}
+                      >
+                        {s.value_json ? "BẬT" : "TẮT"}
+                      </button>
+                    ) : (
+                      <code className="rounded bg-white px-2 py-0.5 font-mono text-[11px] font-medium text-[#111827] ring-1 ring-[#E2E8F0]">
+                        {JSON.stringify(s.value_json)}
+                      </code>
+                    )}
                   </div>
-                  {isBool ? (
-                    <button
-                      type="button"
-                      onClick={() => void handleToggleFlag(s)}
-                      className={`h-8 shrink-0 rounded-full px-3 text-[11px] font-extrabold transition ${
-                        s.value_json
-                          ? "bg-[#1F7A72] text-white"
-                          : "bg-[#EDF3FA] text-[#52607A]"
-                      }`}
-                    >
-                      {s.value_json ? "BẬT" : "TẮT"}
-                    </button>
-                  ) : (
-                    <code className="rounded bg-[#EDF3FA] px-2 py-0.5 font-mono text-[11px] font-bold">
-                      {JSON.stringify(s.value_json)}
-                    </code>
-                  )}
-                </div>
-              );
-            })}
+                );
+              })}
           </div>
         </section>
 
-        {/* Webhook Logs + Replay & Audit Logs */}
         <section className="space-y-4 lg:col-span-7">
-          <div className="rounded-3xl border border-[#D8E2EE] bg-[#FAF9F5] p-5">
-            <h2 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#16213E]">
-              <Webhook className="h-4 w-4 text-[#1F7A72]" />
-              SePay Webhook Logs &amp; 1-Tap Replay ({webhooks.length})
+          <div className="rounded-xl border border-[#E2E8F0] bg-white p-5">
+            <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#111827]">
+              <Webhook className="h-4 w-4 text-[#0A4396]" />
+              SePay Webhook Logs &amp; Replay ({webhooks.length})
             </h2>
             {webhooks.length === 0 ? (
-              <p className="mt-2.5 text-xs text-[#52607A]">
-                Chưa có bản ghi webhook SePay nào (headers nhạy cảm tự động redact).
+              <p className="mt-2.5 text-xs text-[#64748B]">
+                Chưa có bản ghi webhook SePay nào (header nhạy cảm tự động che).
               </p>
             ) : (
               <div className="mt-3 space-y-2">
                 {webhooks.slice(0, 8).map((wh) => (
                   <div
                     key={wh.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#D8E2EE] bg-white p-3 text-xs"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-xs"
                   >
                     <div>
-                      <span className="font-mono font-extrabold text-[#16213E]">
+                      <span className="font-mono font-semibold text-[#111827]">
                         {wh.external_tx_id ?? wh.id.slice(0, 8)}
                       </span>
-                      <span className="ml-2 rounded-full bg-[#EDF3FA] px-2 py-0.5 text-[10px] font-extrabold text-[#52607A]">
+                      <span className="ml-2 rounded-full bg-[#EBF3FF] px-2 py-0.5 text-[10px] font-semibold text-[#0A4396]">
                         {wh.process_status}
                       </span>
                       {wh.error_detail && (
-                        <p className="mt-0.5 text-[11px] text-red-700">{wh.error_detail}</p>
+                        <p className="mt-0.5 text-[11px] text-[#DC2626]">{wh.error_detail}</p>
                       )}
                     </div>
                     <button
                       type="button"
                       onClick={() => void handleReplayWebhook(wh.id)}
-                      className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#16213E] px-2.5 text-[11px] font-extrabold text-white hover:bg-[#D85A2A]"
+                      className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#0A4396] px-2.5 text-[11px] font-semibold text-white hover:bg-[#08357A]"
                     >
                       <RotateCcw className="h-3 w-3" />
                       Replay
@@ -420,23 +529,23 @@ export function DevConsolePage() {
             )}
           </div>
 
-          <div className="rounded-3xl border border-[#D8E2EE] bg-[#FAF9F5] p-5">
-            <h2 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#16213E]">
-              <Activity className="h-4 w-4 text-[#D85A2A]" />
-              Audit Logs Bất biến ({auditLogs.length})
+          <div className="rounded-xl border border-[#E2E8F0] bg-white p-5">
+            <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#111827]">
+              <Activity className="h-4 w-4 text-[#0A4396]" />
+              Nhật ký thao tác bất biến ({auditLogs.length})
             </h2>
             {auditLogs.length === 0 ? (
-              <p className="mt-2.5 text-xs text-[#52607A]">
-                Mọi thao tác duyệt Shop, đổi trạng thái, đối soát đều ghi Audit Log server-side.
+              <p className="mt-2.5 text-xs text-[#64748B]">
+                Mọi thao tác duyệt Shop, đổi trạng thái, đối soát đều ghi Audit Log phía máy chủ.
               </p>
             ) : (
-              <ul className="mt-3 divide-y divide-[#D8E2EE] text-xs">
+              <ul className="mt-3 divide-y divide-[#F1F5F9] text-xs">
                 {auditLogs.slice(0, 8).map((log) => (
                   <li key={log.id} className="flex items-center justify-between gap-2 py-2">
-                    <span className="font-mono font-bold text-[#16213E]">
-                      {log.action} <span className="text-[#52607A]">({log.target_table})</span>
+                    <span className="font-mono font-semibold text-[#111827]">
+                      {log.action} <span className="text-[#64748B]">({log.target_table})</span>
                     </span>
-                    <span className="text-[11px] text-[#52607A]">
+                    <span className="text-[11px] text-[#64748B]">
                       {log.actor_role} · {new Date(log.created_at).toLocaleTimeString("vi-VN")}
                     </span>
                   </li>

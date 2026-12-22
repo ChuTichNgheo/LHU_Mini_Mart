@@ -13,6 +13,7 @@ from app.core.audit import record_audit_log
 from app.core.config import get_settings
 from app.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from app.core.events import OPS_LIVE_CHANNEL, event_bus
+from app.core.feature_flags import ensure_feature_enabled
 from app.core.rbac import CurrentUser, UserRole
 from app.core.telegram import send_telegram_alert
 from app.modules.allocation.models import DeliverySlot, PickupStation, StationStatus
@@ -44,7 +45,7 @@ from app.modules.orders.schemas import (
 from app.modules.payments.models import Payment, PaymentProvider
 from app.modules.promotions.schemas import ApplyPromotionRequest
 from app.modules.promotions.service import evaluate_promotion, redeem_promotion
-from app.modules.vendors.models import Vendor, VendorConfirmationMode, VendorStatus
+from app.modules.vendors.models import Vendor, VendorConfirmationMode, VendorStatus, VendorType
 from app.modules.vendors.service import ensure_vendor_account_active
 
 
@@ -172,6 +173,26 @@ async def create_order(
 
     service_date = payload.service_date or datetime.now(UTC).date()
 
+    # 1b. Kiểm tra khóa mềm Feature Flags trước khi giữ tồn kho / tạo đơn
+    if payload.delivery_mode == DeliveryMode.EXPRESS:
+        await ensure_feature_enabled(
+            db,
+            "enable_express_delivery",
+            "Tính năng Giao liền (EXPRESS) hiện đang tạm tắt.",
+        )
+    if payload.delivery_mode == DeliveryMode.CAMPUS_MEETUP:
+        await ensure_feature_enabled(
+            db,
+            "enable_student_shop",
+            "Tính năng Tự giao sân trường (Shop Sinh viên) hiện đang tạm tắt.",
+        )
+    if payload.promotion_code:
+        await ensure_feature_enabled(
+            db,
+            "enable_promotions",
+            "Tính năng Mã giảm giá & Khuyến mãi hiện đang tạm tắt.",
+        )
+
     # 2. Kiểm tra cơ sở (lớp 1), đợt giao, trạm & chế độ giao
     campus = await db.get(Campus, payload.campus_id)
     if campus is None:
@@ -240,6 +261,16 @@ async def create_order(
                     code="VENDOR_NOT_OPEN",
                 )
             vendors_cache[vendor.id] = vendor
+
+        if (
+            vendor.vendor_type == VendorType.STUDENT_SHOP.value
+            or product.source_type == ProductSourceType.STUDENT_SHOP.value
+        ):
+            await ensure_feature_enabled(
+                db,
+                "enable_student_shop",
+                "Tính năng Shop Sinh viên LHU hiện đang tạm tắt.",
+            )
 
         # Giữ chỗ tồn kho / suất đợt nguyên tử
         if product.source_type == ProductSourceType.LHU_RETAIL.value:

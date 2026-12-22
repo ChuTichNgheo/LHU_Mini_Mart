@@ -32,6 +32,7 @@ from app.modules.deliveries.router import router as deliveries_router
 from app.modules.inventory.router import router as inventory_router
 from app.modules.media.router import router as media_router
 from app.modules.notifications.router import router as notifications_router
+from app.modules.ops.router import config_router
 from app.modules.ops.router import router as ops_router
 from app.modules.orders.router import router as orders_router
 from app.modules.payments.router import router as payments_router
@@ -207,6 +208,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(reviews_router)
     app.include_router(student_shops_router)
     app.include_router(ops_router)
+    app.include_router(config_router)
 
     if cfg.MEDIA_STORAGE_BACKEND == "local":
         media_root = _resolve_local_root(cfg)

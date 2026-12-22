@@ -70,8 +70,6 @@ async def test_full_checkout_sepay_webhook_b482_and_95_5_settlement(
     await client.post("/api/v1/campuses/seed-default", headers=admin)
     await client.post("/api/v1/catalog/categories/seed-core", headers=admin)
 
-    zones = (await client.get("/api/v1/campuses/zones")).json()["data"]
-    zone_a_id = next(z["id"] for z in zones if z["code"] == "ZONE_A")
     campuses = (await client.get("/api/v1/campuses")).json()["data"]
     cs3_id = next(c["id"] for c in campuses if c["short_code"] == "3")
     cats = {
@@ -83,12 +81,12 @@ async def test_full_checkout_sepay_webhook_b482_and_95_5_settlement(
             "/api/v1/allocation/stations",
             headers=admin,
             json={
-                "zone_id": zone_a_id,
                 "campus_id": cs3_id,
                 "name": "Trạm Sân Trường CS3",
                 "compartments": ["A", "B", "C", "D", "E", "F"],
                 "map_x": 106.7988,
                 "map_y": 10.9612,
+                "is_pinned": True,
             },
         )
     ).json()["data"]["id"]
@@ -115,7 +113,7 @@ async def test_full_checkout_sepay_webhook_b482_and_95_5_settlement(
             json={
                 "email": "shipper01@lhu.edu.vn",
                 "password": "Shipper@2026!",
-                "full_name": "Shipper Vùng A",
+                "full_name": "Shipper Cụm CS3",
             },
         )
     ).json()["data"]["user"]["id"]
@@ -124,7 +122,7 @@ async def test_full_checkout_sepay_webhook_b482_and_95_5_settlement(
         await client.post(
             "/api/v1/allocation/shippers",
             headers=admin,
-            json={"user_id": shipper_user_id, "zone_id": zone_a_id, "basket_capacity_units": 30},
+            json={"user_id": shipper_user_id, "campus_ids": [cs3_id], "basket_capacity_units": 30},
         )
     ).json()["data"]["id"]
 
@@ -135,6 +133,10 @@ async def test_full_checkout_sepay_webhook_b482_and_95_5_settlement(
         json={"slot_id": slot_id, "service_date": "2026-12-09"},
     )
     assert snap_1.status_code == 201
+    snap_data = snap_1.json()["data"]
+    assert cs3_id in snap_data["campus_routes_json"]
+    assert shipper_id in snap_data["campus_routes_json"][cs3_id]["shipper_ids"]
+    assert station_id in snap_data["campus_routes_json"][cs3_id]["station_ids"]
     snap_2 = await client.post(
         "/api/v1/allocation/snapshots/lock",
         headers=admin,
@@ -169,7 +171,7 @@ async def test_full_checkout_sepay_webhook_b482_and_95_5_settlement(
                 "name": "Kho LHU Mini Mart",
                 "short_name": "Kho LHU",
                 "vendor_type": "LHU_INTERNAL",
-                "zone_id": zone_a_id,
+                "campus_ids": [cs3_id],
                 "current_commission_rate": 0.0,
                 "map_x": 106.7989,
                 "map_y": 10.9612,
@@ -186,7 +188,7 @@ async def test_full_checkout_sepay_webhook_b482_and_95_5_settlement(
                 "name": "Cơm Tấm Ba LHU",
                 "short_name": "Cơm Ba",
                 "vendor_type": "PARTNER",
-                "zone_id": zone_a_id,
+                "campus_ids": [cs3_id],
                 "current_commission_rate": 0.05,
                 "map_x": 106.7991,
                 "map_y": 10.9615,

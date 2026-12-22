@@ -1,30 +1,22 @@
 export default function Loading() {
   return (
-    <div className="space-y-3" aria-busy="true" aria-label="Đang tải nội dung">
-      {/* Skeleton thanh tìm kiếm */}
-      <div className="h-[42px] w-full animate-pulse rounded-2xl border border-[#E6DFD3] bg-white/80 md:h-11" />
-
-      {/* Skeleton Compact Strip 1 dòng */}
-      <div className="h-11 w-full animate-pulse rounded-2xl border border-[#E6DFD3] bg-white/75" />
-
-      {/* Skeleton hàng danh mục */}
-      <div className="flex items-center gap-2 overflow-hidden">
-        {Array.from({ length: 5 }).map((_, idx) => (
-          <div
-            key={idx}
-            className="h-9 w-20 shrink-0 animate-pulse rounded-full border border-[#E6DFD3] bg-white/80"
-          />
-        ))}
-      </div>
-
-      {/* Skeleton lưới sản phẩm 2 cột mobile / 4 cột desktop */}
-      <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
-        {Array.from({ length: 6 }).map((_, idx) => (
-          <div
-            key={idx}
-            className="h-56 animate-pulse rounded-2xl border border-[#E6DFD3] bg-[#EFEAE0]/70 sm:h-64 sm:rounded-3xl"
-          />
-        ))}
+    <div className="bg-white" aria-busy="true" aria-label="Đang tải nội dung">
+      <div className="h-9 w-full animate-pulse bg-[#EBF3FF]" />
+      <div className="mx-auto flex max-w-7xl items-start">
+        <div className="w-[84px] shrink-0 space-y-2 border-r border-[#F1F5F9] p-2 lg:w-[116px]">
+          {Array.from({ length: 6 }).map((_, idx) => (
+            <div key={idx} className="h-14 animate-pulse rounded-xl bg-[#F5F7FA]" />
+          ))}
+        </div>
+        <div className="grid flex-1 grid-cols-2 gap-3 p-3 lg:grid-cols-4 lg:gap-5 lg:p-6">
+          {Array.from({ length: 8 }).map((_, idx) => (
+            <div key={idx} className="space-y-2">
+              <div className="aspect-square w-full animate-pulse rounded-xl bg-[#F5F7FA]" />
+              <div className="h-4 w-5/6 animate-pulse rounded bg-[#F5F7FA]" />
+              <div className="h-4 w-1/2 animate-pulse rounded bg-[#F5F7FA]" />
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );

@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.errors import ApiResponse
+from app.core.feature_flags import require_feature_flag
 from app.core.rate_limit import get_client_ip, rate_limit_dependency
 from app.core.rbac import CurrentUser, UserRole, require_roles
 from app.modules.blog import service
@@ -26,9 +27,14 @@ from app.modules.blog.schemas import (
 router = APIRouter(tags=["Blog & Contact"])
 
 _contact_rate_limit = rate_limit_dependency(limit=5, window_seconds=60, scope="contact")
+_require_blog_cms = require_feature_flag("enable_blog_cms")
 
 
-@router.get("/api/v1/blog/posts", response_model=ApiResponse[list[BlogPostSummaryOut]])
+@router.get(
+    "/api/v1/blog/posts",
+    response_model=ApiResponse[list[BlogPostSummaryOut]],
+    dependencies=[Depends(_require_blog_cms)],
+)
 async def get_blog_posts(
     request: Request,
     category_slug: BlogCategorySlug | None = Query(default=None),
@@ -39,7 +45,11 @@ async def get_blog_posts(
     return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
 
 
-@router.get("/api/v1/blog/posts/{slug}", response_model=ApiResponse[BlogPostDetailOut])
+@router.get(
+    "/api/v1/blog/posts/{slug}",
+    response_model=ApiResponse[BlogPostDetailOut],
+    dependencies=[Depends(_require_blog_cms)],
+)
 async def get_blog_post_detail(
     request: Request,
     slug: str,
@@ -53,6 +63,7 @@ async def get_blog_post_detail(
     "/api/v1/blog/posts",
     status_code=status.HTTP_201_CREATED,
     response_model=ApiResponse[BlogPostDetailOut],
+    dependencies=[Depends(_require_blog_cms)],
 )
 async def create_blog_post(
     request: Request,
@@ -64,7 +75,11 @@ async def create_blog_post(
     return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
 
 
-@router.patch("/api/v1/blog/posts/{post_id}", response_model=ApiResponse[BlogPostDetailOut])
+@router.patch(
+    "/api/v1/blog/posts/{post_id}",
+    response_model=ApiResponse[BlogPostDetailOut],
+    dependencies=[Depends(_require_blog_cms)],
+)
 async def update_blog_post(
     request: Request,
     post_id: uuid.UUID,

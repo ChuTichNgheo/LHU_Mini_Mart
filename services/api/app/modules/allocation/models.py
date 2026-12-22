@@ -1,4 +1,4 @@
-"""ORM Models cho trạm nhận hàng, khung giờ đợt giao, Shipper & Allocation Snapshot."""
+"""ORM Models cho trạm nhận hàng, khung giờ đợt giao, Shipper (Campus-First) & Snapshot."""
 
 from __future__ import annotations
 
@@ -38,16 +38,10 @@ class ShipperStatus(StrEnum):
 
 
 class PickupStation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Bảng pickup_stations — Trạm nhận hàng sân trường phân ngăn A-F."""
+    """Bảng pickup_stations — Trạm nhận hàng sân trường phân ngăn A-F kèm ghim WGS84."""
 
     __tablename__ = "pickup_stations"
 
-    zone_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("delivery_zones.id", ondelete="RESTRICT"),
-        nullable=False,
-        index=True,
-    )
     campus_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("campuses.id", ondelete="RESTRICT"),
@@ -61,8 +55,11 @@ class PickupStation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     status: Mapped[str] = mapped_column(
         String(20), default=StationStatus.OPEN.value, nullable=False
     )
-    map_x: Mapped[float] = mapped_column(Float, nullable=False)
-    map_y: Mapped[float] = mapped_column(Float, nullable=False)
+    map_x: Mapped[float | None] = mapped_column(Float, nullable=True)
+    map_y: Mapped[float | None] = mapped_column(Float, nullable=True)
+    is_pinned: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
 
 
 class DeliverySlot(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -80,8 +77,27 @@ class DeliverySlot(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
 
+class ShipperCampus(Base):
+    """Bảng nối nhiều-nhiều shipper_campuses — Các cơ sở mà mỗi Shipper phụ trách."""
+
+    __tablename__ = "shipper_campuses"
+
+    shipper_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("shippers.id", ondelete="CASCADE"),
+        primary_key=True,
+        index=True,
+    )
+    campus_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("campuses.id", ondelete="CASCADE"),
+        primary_key=True,
+        index=True,
+    )
+
+
 class Shipper(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Bảng shippers — Nhân sự thu gom & giao nhận theo vùng và sức chứa giỏ xe."""
+    """Bảng shippers — Nhân sự thu gom & giao nhận theo cơ sở và sức chứa giỏ xe."""
 
     __tablename__ = "shippers"
 
@@ -91,12 +107,6 @@ class Shipper(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         unique=True,
         nullable=False,
     )
-    zone_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid(as_uuid=True),
-        ForeignKey("delivery_zones.id", ondelete="RESTRICT"),
-        nullable=False,
-        index=True,
-    )
     basket_capacity_units: Mapped[int] = mapped_column(Integer, default=30, nullable=False)
     status: Mapped[str] = mapped_column(
         String(20), default=ShipperStatus.AVAILABLE.value, nullable=False
@@ -104,7 +114,7 @@ class Shipper(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 
 class AllocationSnapshot(UUIDPrimaryKeyMixin, Base):
-    """Bảng allocation_snapshots — Khóa cấu hình vận hành & biểu phí cho từng đợt giao."""
+    """Bảng allocation_snapshots — Đóng băng cấu hình Shipper ↔ Cơ sở ↔ Trạm & biểu phí."""
 
     __tablename__ = "allocation_snapshots"
     __table_args__ = (UniqueConstraint("slot_id", "service_date", name="uq_snapshot_slot_date"),)
@@ -116,7 +126,7 @@ class AllocationSnapshot(UUIDPrimaryKeyMixin, Base):
         index=True,
     )
     service_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
-    zone_config_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    campus_routes_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
     station_config_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
     shipper_assignment_json: Mapped[dict[str, Any]] = mapped_column(
         JSON, default=dict, nullable=False

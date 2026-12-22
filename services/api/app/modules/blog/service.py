@@ -56,7 +56,7 @@ async def get_post_by_slug(
     if post is None or (not allow_unpublished and post.status != BlogPostStatus.PUBLISHED.value):
         raise NotFoundError(message="Không tìm thấy bài viết", code="BLOG_POST_NOT_FOUND")
 
-    related_rows = (
+    related_rows = list(
         (
             await db.execute(
                 select(BlogPost)
@@ -72,6 +72,25 @@ async def get_post_by_slug(
         .scalars()
         .all()
     )
+    if len(related_rows) < 3:
+        picked_ids = [post.id, *(r.id for r in related_rows)]
+        needed = 4 - len(related_rows)
+        extra_rows = (
+            (
+                await db.execute(
+                    select(BlogPost)
+                    .where(
+                        BlogPost.id.notin_(picked_ids),
+                        BlogPost.status == BlogPostStatus.PUBLISHED.value,
+                    )
+                    .order_by(BlogPost.published_at.desc())
+                    .limit(needed)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        related_rows.extend(extra_rows)
 
     return BlogPostDetailOut(
         id=post.id,

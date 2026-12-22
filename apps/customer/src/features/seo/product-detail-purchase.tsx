@@ -2,7 +2,7 @@
 
 import type { Product } from "@lhu-mini-mart/shared-types";
 import NumberFlow from "@number-flow/react";
-import { Check, Minus, NotePencil, Plus, ShoppingBagOpen } from "@phosphor-icons/react";
+import { Check, Minus, PencilLine, Plus, ShoppingBag } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { VndFlow } from "@/components/vnd-flow";
@@ -20,7 +20,7 @@ interface ProductDetailPurchaseProps {
 }
 
 export function ProductDetailPurchase({ product }: ProductDetailPurchaseProps) {
-  const { addItem } = useCart();
+  const { addItem, openCart } = useCart();
   const [qty, setQty] = useState(1);
   const [selectedChips, setSelectedChips] = useState<string[]>([]);
   const [customNote, setCustomNote] = useState("");
@@ -29,25 +29,28 @@ export function ProductDetailPurchase({ product }: ProductDetailPurchaseProps) {
     trackViewItem(product);
   }, [product]);
 
+  const isOutOfStock = !product.is_active;
   const chips = resolveDefaultQuickNotes(product.source_type, product.quick_notes);
   const totalVnd = product.base_price * qty;
 
   function handleAdd() {
+    if (isOutOfStock) return;
     const note = buildCombinedNote(selectedChips, customNote);
     addItem(product, qty, note || undefined);
     trackAddToCart(product, qty);
     triggerHaptic("success");
     toast.success(`Đã thêm ${qty} × ${product.name} vào giỏ!`, {
       description: note ? `Ghi chú: ${note}` : undefined,
+      action: { label: "Xem giỏ", onClick: () => openCart() },
     });
   }
 
   return (
     <div className="space-y-4">
-      <div className="rounded-2xl border border-[#D8E2EE] bg-white p-4">
-        <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#16213E]">
-          <NotePencil size={16} weight="duotone" className="text-[#D85A2A]" />
-          <span>Ghi chú 1 chạm cho quán / kho</span>
+      <div className="rounded-2xl border border-[#E5E7EB] bg-[#F5F7FA] p-4">
+        <div className="flex items-center gap-1.5 text-xs font-semibold text-[#111827]">
+          <PencilLine className="h-4 w-4 text-[#0A4396]" strokeWidth={1.85} />
+          <span>Ghi chú nhanh cho quán / kho</span>
         </div>
 
         <div className="mt-2.5 flex flex-wrap gap-2">
@@ -61,13 +64,13 @@ export function ProductDetailPurchase({ product }: ProductDetailPurchaseProps) {
                   triggerHaptic("tap");
                   setSelectedChips((prev) => toggleQuickNote(prev, chip));
                 }}
-                className={`inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-bold transition active:scale-95 ${
+                className={`inline-flex h-8 items-center gap-1 rounded-full border px-3 text-xs font-medium transition active:scale-95 ${
                   active
-                    ? "border-[#16213E] bg-[#16213E] text-[#FAF9F5]"
-                    : "border-[#D8E2EE] bg-[#FAF9F5] text-[#16213E] hover:border-[#16213E]"
+                    ? "border-[#0A4396] bg-[#EBF3FF] font-semibold text-[#0A4396]"
+                    : "border-[#E5E7EB] bg-white text-[#111827] hover:border-[#0A4396]"
                 }`}
               >
-                {active && <Check size={12} weight="bold" className="text-[#F8B08E]" />}
+                {active && <Check className="h-3.5 w-3.5" strokeWidth={2.2} />}
                 {chip}
               </button>
             );
@@ -81,49 +84,52 @@ export function ProductDetailPurchase({ product }: ProductDetailPurchaseProps) {
           maxLength={140}
           placeholder="Ghi chú riêng (VD: ít cay, giao trước 12h)..."
           aria-label="Ghi chú riêng cho sản phẩm"
-          className="mt-3 w-full rounded-xl border border-[#D8E2EE] bg-[#FAF9F5] px-3 py-2 text-xs text-[#16213E] placeholder:text-[#8492A6] focus:border-[#D85A2A] focus:bg-white focus:outline-none"
+          className="mt-3 w-full rounded-xl border border-[#E5E7EB] bg-white px-3 py-2 text-xs text-[#111827] placeholder:text-[#94A3B8] focus:border-[#0A4396] focus:outline-none"
         />
       </div>
 
       <div className="flex items-center gap-3">
-        <div className="flex h-12 items-center gap-1 rounded-2xl border border-[#D8E2EE] bg-white px-1.5">
+        <div className="flex h-12 items-center gap-1 rounded-xl border border-[#E5E7EB] bg-[#F5F7FA] px-1.5">
           <button
             type="button"
+            disabled={isOutOfStock}
             onClick={() => {
               triggerHaptic("tap");
               setQty((prev) => Math.max(1, prev - 1));
             }}
             aria-label="Giảm số lượng"
-            className="flex h-9 w-9 items-center justify-center rounded-xl text-[#16213E] hover:bg-[#EDF3FA]"
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-[#111827] hover:bg-white disabled:opacity-40"
           >
-            <Minus size={15} weight="bold" />
+            <Minus className="h-4 w-4" strokeWidth={2} />
           </button>
-          <span className="font-mono-code min-w-[24px] text-center text-sm font-extrabold text-[#16213E]">
+          <span className="tabular-nums min-w-[24px] text-center text-sm font-bold text-[#111827]">
             <NumberFlow value={qty} />
           </span>
           <button
             type="button"
+            disabled={isOutOfStock}
             onClick={() => {
               triggerHaptic("tap");
               setQty((prev) => Math.min(20, prev + 1));
             }}
             aria-label="Tăng số lượng"
-            className="flex h-9 w-9 items-center justify-center rounded-xl text-[#16213E] hover:bg-[#EDF3FA]"
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-[#111827] hover:bg-white disabled:opacity-40"
           >
-            <Plus size={15} weight="bold" />
+            <Plus className="h-4 w-4" strokeWidth={2} />
           </button>
         </div>
 
         <button
           type="button"
+          disabled={isOutOfStock}
           onClick={handleAdd}
-          className="touch-target flex h-12 flex-1 items-center justify-between rounded-2xl bg-[#D85A2A] px-4 text-sm font-extrabold text-white shadow-md transition hover:bg-[#BF481C] active:scale-[0.98]"
+          className="touch-target flex h-12 flex-1 items-center justify-between rounded-xl bg-[#0A4396] px-4 text-sm font-semibold text-white transition hover:bg-[#08357A] active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-[#94A3B8]"
         >
           <span className="inline-flex items-center gap-1.5">
-            <ShoppingBagOpen size={18} weight="bold" />
-            Thêm vào giỏ
+            <ShoppingBag className="h-4 w-4" strokeWidth={2} />
+            {isOutOfStock ? "Tạm hết hàng" : "Thêm vào giỏ"}
           </span>
-          <span className="font-mono-code">
+          <span className="tabular-nums font-bold">
             <VndFlow value={totalVnd} />
           </span>
         </button>

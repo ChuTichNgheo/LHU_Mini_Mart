@@ -32,9 +32,14 @@ export function transitionSettlementPayout(
   action: "APPROVE" | "PAY",
   actorId: string,
   txRef?: string
-): { readonly ok: true; readonly next: SandboxSettlementRow } | { readonly ok: false; readonly reason: string } {
+):
+  | { readonly ok: true; readonly next: SandboxSettlementRow }
+  | { readonly ok: false; readonly reason: string } {
   if (row.payout_status === "PAID") {
-    return { ok: false, reason: "Khoản đối soát này đã được chuyển khoản (PAID) — khóa chống chi trả trùng." };
+    return {
+      ok: false,
+      reason: "Khoản đối soát này đã được chuyển khoản (PAID) — khóa chống chi trả trùng.",
+    };
   }
 
   if (action === "APPROVE") {
@@ -64,7 +69,10 @@ export function transitionSettlementPayout(
   }
 
   if (row.payout_status !== "APPROVED") {
-    return { ok: false, reason: "Bắt buộc duyệt đối soát (APPROVED) trước khi xác nhận chuyển khoản." };
+    return {
+      ok: false,
+      reason: "Bắt buộc duyệt đối soát (APPROVED) trước khi xác nhận chuyển khoản.",
+    };
   }
 
   const cleanRef = (txRef ?? "").trim();
@@ -105,7 +113,7 @@ export function FinanceSettlementPage() {
         name: r.vendor_name.slice(0, 16),
         "Doanh thu gộp": r.gross_completed_amount,
         "Trả quán (95%)": r.net_payable_amount,
-        "Lãi hoa hồng": r.commission_deducted,
+        "Phí sàn (5%)": r.commission_deducted,
       })),
     [rows]
   );
@@ -150,141 +158,144 @@ export function FinanceSettlementPage() {
     }
     setRows((prev) => prev.map((r) => (r.id === row.id ? res.next : r)));
     notify(
-      `Đã xác nhận chuyển ${formatVnd(row.net_payable_amount)} cho ${row.vendor_name} (Khóa chống chi trả trùng).`
+      `Đã xác nhận chuyển ${formatVnd(row.net_payable_amount)} cho ${row.vendor_name}.`
     );
   }
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E2E8F0] bg-white p-5">
         <div>
-          <h1 className="flex items-center gap-2 text-lg font-black text-[#1C1E21] sm:text-xl">
-            <Landmark className="h-5 w-5 text-[#FF5A1F]" />
+          <h1 className="flex items-center gap-2 text-lg font-bold text-[#111827]">
+            <Landmark className="h-5 w-5 text-[#0A4396]" />
             Đối soát Từng Đợt (95% / 5%)
           </h1>
-          <p className="text-sm text-slate-600">
-            Kỳ đối soát: <strong>{SANDBOX_SETTLEMENT_BATCH.batch_code}</strong> · Khóa idempotency
-            chống chi trả 2 lần.
+          <p className="mt-0.5 text-xs text-[#64748B] sm:text-sm">
+            Kỳ đối soát: <strong className="font-mono text-[#111827]">{SANDBOX_SETTLEMENT_BATCH.batch_code}</strong> · Khóa idempotency chống chi trả 2 lần.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1 rounded-full bg-[#EAF6F4] px-3 py-1 text-xs font-extrabold text-[#175F58]">
-            <ShieldCheck className="h-4 w-4" /> Chống chi trả trùng (Idempotent)
+          <span className="inline-flex items-center gap-1 rounded-full bg-[#DCFCE7] px-3 py-1 text-xs font-semibold text-[#16A34A]">
+            <ShieldCheck className="h-4 w-4" /> Chống chi trả trùng
           </span>
           <button
             type="button"
             onClick={handleExportCsv}
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#16213E] px-3.5 text-xs font-extrabold text-[#FAF9F5] transition hover:bg-[#D85A2A]"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0A4396] px-3.5 text-xs font-semibold text-white transition hover:bg-[#08357A]"
           >
-            <Download className="h-3.5 w-3.5 text-[#F8B08E]" />
-            Xuất CSV (Excel)
+            <Download className="h-3.5 w-3.5" />
+            Xuất CSV
           </button>
         </div>
       </div>
 
-      {/* 3 Thẻ KPI + Biểu đồ Lãi thực Recharts */}
-      <div className="grid gap-3 sm:grid-cols-3">
-        <div className="rounded-2xl border border-[#D8E2EE] bg-[#FAF9F5] p-4">
-          <div className="text-[11px] font-bold uppercase text-[#52607A]">Tổng doanh thu gộp</div>
-          <div className="mt-1 font-mono text-xl font-black text-[#16213E]">
+      {/* 3 Thẻ KPI */}
+      <div className="grid gap-3.5 sm:grid-cols-3">
+        <div className="rounded-xl border border-[#E2E8F0] bg-white p-4">
+          <div className="text-xs font-medium text-[#64748B]">Tổng doanh thu gộp</div>
+          <div className="mt-1.5 font-mono text-2xl font-bold text-[#111827] tabular-nums">
             {formatVnd(kpi.gross)}
           </div>
         </div>
-        <div className="rounded-2xl border border-[#D8E2EE] bg-[#FAF9F5] p-4">
-          <div className="text-[11px] font-bold uppercase text-[#52607A]">Thực trả Quán (95%)</div>
-          <div className="mt-1 font-mono text-xl font-black text-[#D85A2A]">
+        <div className="rounded-xl border border-[#E2E8F0] bg-white p-4">
+          <div className="text-xs font-medium text-[#64748B]">95% Trả đối tác</div>
+          <div className="mt-1.5 font-mono text-2xl font-bold text-[#0A4396] tabular-nums">
             {formatVnd(kpi.netVendor)}
           </div>
         </div>
-        <div className="rounded-2xl border border-[#BDE3DD] bg-[#EAF6F4] p-4">
-          <div className="text-[11px] font-bold uppercase text-[#175F58]">Lãi hoa hồng sàn (5%)</div>
-          <div className="mt-1 font-mono text-xl font-black text-[#175F58]">
+        <div className="rounded-xl border border-[#BBF7D0] bg-[#DCFCE7] p-4">
+          <div className="text-xs font-semibold text-[#15803D]">5% Phí sàn</div>
+          <div className="mt-1.5 font-mono text-2xl font-bold text-[#16A34A] tabular-nums">
             {formatVnd(kpi.commission)}
           </div>
         </div>
       </div>
 
-      <section className="rounded-3xl border border-[#D8E2EE] bg-[#FAF9F5] p-4 sm:p-5">
-        <h2 className="mb-3 flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#16213E]">
-          <TrendingUp className="h-4 w-4 text-[#D85A2A]" />
-          Biểu đồ Doanh thu &amp; Lãi thực theo Quán (Recharts)
+      <section className="rounded-xl border border-[#E2E8F0] bg-white p-5">
+        <h2 className="mb-3 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#111827]">
+          <TrendingUp className="h-4 w-4 text-[#0A4396]" />
+          Biểu đồ Doanh thu &amp; Hoa hồng theo Quán
         </h2>
         <div className="h-64 w-full">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={chartData} margin={{ top: 8, right: 12, left: 4, bottom: 4 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#D8E2EE" />
-              <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#52607A" }} />
-              <YAxis tick={{ fontSize: 11, fill: "#52607A" }} />
+              <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+              <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#64748B" }} />
+              <YAxis tick={{ fontSize: 11, fill: "#64748B" }} />
               <Tooltip formatter={(val) => formatVnd(Number(val))} />
               <Legend wrapperStyle={{ fontSize: 11 }} />
-              <Bar dataKey="Doanh thu gộp" fill="#16213E" radius={[6, 6, 0, 0]} />
-              <Bar dataKey="Trả quán (95%)" fill="#D85A2A" radius={[6, 6, 0, 0]} />
-              <Bar dataKey="Lãi hoa hồng" fill="#1F7A72" radius={[6, 6, 0, 0]} />
+              <Bar dataKey="Doanh thu gộp" fill="#0A4396" radius={[6, 6, 0, 0]} />
+              <Bar dataKey="Trả quán (95%)" fill="#3B82F6" radius={[6, 6, 0, 0]} />
+              <Bar dataKey="Phí sàn (5%)" fill="#16A34A" radius={[6, 6, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </div>
       </section>
 
       {toast && (
-        <div role="status" className="flex items-center gap-2 rounded-xl bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white">
+        <div
+          role="status"
+          className="flex items-center gap-2 rounded-xl bg-[#16A34A] px-4 py-2.5 text-sm font-semibold text-white"
+        >
           <CheckCircle2 className="h-4 w-4 shrink-0" />
           <span>{toast}</span>
         </div>
       )}
       {error && (
-        <div role="alert" className="rounded-xl border border-red-300 bg-red-50 px-4 py-2.5 text-sm font-bold text-red-900">
+        <div
+          role="alert"
+          className="rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] px-4 py-2.5 text-sm font-semibold text-[#DC2626]"
+        >
           {error}
         </div>
       )}
 
       <div className="space-y-3">
         {rows.map((row) => (
-          <div
-            key={row.id}
-            className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs"
-          >
+          <div key={row.id} className="rounded-xl border border-[#E2E8F0] bg-white p-4">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
-                <h2 className="text-base font-black text-slate-950">{row.vendor_name}</h2>
-                <div className="text-xs font-semibold text-slate-500">
-                  Tài khoản nhận tiền (che số): <strong>{row.bank_masked}</strong>
+                <h2 className="text-base font-bold text-[#111827]">{row.vendor_name}</h2>
+                <div className="text-xs text-[#64748B]">
+                  Tài khoản nhận tiền (che số):{" "}
+                  <strong className="font-mono text-[#111827]">{row.bank_masked}</strong>
                 </div>
               </div>
               <span
-                className={`rounded-full px-3 py-1 text-xs font-black ${
+                className={`rounded-full px-3 py-1 text-xs font-bold ${
                   row.payout_status === "PAID"
-                    ? "bg-emerald-100 text-emerald-950"
+                    ? "bg-[#DCFCE7] text-[#16A34A]"
                     : row.payout_status === "APPROVED"
-                      ? "bg-amber-100 text-amber-950"
-                      : "bg-slate-100 text-slate-800"
+                      ? "bg-[#FEF3C7] text-[#B45309]"
+                      : "bg-[#F1F5F9] text-[#64748B]"
                 }`}
               >
                 {row.payout_status}
               </span>
             </div>
 
-            <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-3 text-xs sm:grid-cols-4">
+            <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl bg-[#F8FAFC] p-3 text-xs sm:grid-cols-4">
               <div>
-                <div className="text-slate-500">Tổng thu hoàn tất</div>
-                <div className="tabular-nums text-sm font-black text-slate-950">
+                <div className="text-[#64748B]">Tổng thu hoàn tất</div>
+                <div className="font-mono text-sm font-bold text-[#111827] tabular-nums">
                   {formatVnd(row.gross_completed_amount)}
                 </div>
               </div>
               <div>
-                <div className="text-slate-500">Hoa hồng 5%</div>
-                <div className="tabular-nums text-sm font-black text-slate-800">
+                <div className="text-[#64748B]">Phí sàn 5%</div>
+                <div className="font-mono text-sm font-bold text-[#64748B] tabular-nums">
                   −{formatVnd(row.commission_deducted)}
                 </div>
               </div>
               <div>
-                <div className="text-slate-500">Tạm giữ tranh chấp</div>
-                <div className="tabular-nums text-sm font-black text-amber-800">
+                <div className="text-[#64748B]">Tạm giữ tranh chấp</div>
+                <div className="font-mono text-sm font-bold text-[#D97706] tabular-nums">
                   −{formatVnd(row.pending_dispute_amount)}
                 </div>
               </div>
               <div>
-                <div className="text-slate-500">Thực chi cho quán</div>
-                <div className="tabular-nums text-base font-black text-emerald-800">
+                <div className="text-[#64748B]">Thực chi cho quán</div>
+                <div className="font-mono text-base font-bold text-[#16A34A] tabular-nums">
                   {formatVnd(row.net_payable_amount)}
                 </div>
               </div>
@@ -295,9 +306,9 @@ export function FinanceSettlementPage() {
                 <button
                   type="button"
                   onClick={() => void handleApprove(row)}
-                  className="touch-ops h-11 w-full rounded-xl bg-[#FF5A1F] px-4 text-xs font-extrabold text-white transition hover:bg-[#E04810] sm:w-auto"
+                  className="touch-ops h-10 w-full rounded-xl bg-[#0A4396] px-4 text-xs font-semibold text-white transition hover:bg-[#08357A] sm:w-auto"
                 >
-                  1. DUYỆT ĐỐI SOÁT (APPROVED)
+                  1. Duyệt đối soát (APPROVED)
                 </button>
               )}
 
@@ -310,22 +321,22 @@ export function FinanceSettlementPage() {
                       setTxRefs((prev) => ({ ...prev, [row.id]: e.target.value }))
                     }
                     placeholder="Mã GD ngân hàng (VD: FT26343...)"
-                    className="h-11 w-full rounded-xl border border-[#E5E7EB] bg-[#F8F9FA] px-3.5 text-xs font-bold text-[#1C1E21] focus:border-[#FF5A1F] focus:bg-white focus:outline-none sm:w-64"
+                    className="h-10 w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 font-mono text-xs font-semibold text-[#111827] focus:border-[#0A4396] focus:bg-white focus:outline-none sm:w-64"
                   />
                   <button
                     type="button"
                     onClick={() => void handlePay(row)}
-                    className="touch-ops h-11 w-full shrink-0 rounded-xl bg-emerald-700 px-4 text-xs font-extrabold text-white hover:bg-emerald-800 sm:w-auto"
+                    className="touch-ops h-10 w-full shrink-0 rounded-xl bg-[#16A34A] px-4 text-xs font-semibold text-white hover:bg-[#15803D] sm:w-auto"
                   >
-                    2. XÁC NHẬN ĐÃ CHUYỂN KHOẢN
+                    2. Xác nhận đã chuyển khoản
                   </button>
                 </>
               )}
 
               {row.payout_status === "PAID" && (
-                <div className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 px-3 py-2 text-xs font-extrabold text-emerald-900">
+                <div className="inline-flex items-center gap-1.5 rounded-xl bg-[#DCFCE7] px-3 py-2 text-xs font-semibold text-[#15803D]">
                   <Lock className="h-3.5 w-3.5" />
-                  Đã chi trả · Mã GD: {row.payout_tx_ref} (Khóa chống trả trùng)
+                  Đã chi trả · Mã GD: <span className="font-mono">{row.payout_tx_ref}</span>
                 </div>
               )}
             </div>

@@ -7,42 +7,44 @@
 
 ## 1. Trạng thái Hiện tại (Current State)
 
-- **Mô hình vận hành:** **Solo Founder — Website Thương mại Điện tử Bán Hàng Thật (2026)** tại ĐH Lạc Hồng (LHU). Không còn cơ chế khóa file nhóm hay tư duy demo nộp bài.
-- **Giai đoạn đang chạy:** Hoàn tất toàn bộ Wave `W1 → W6` và đã thiết lập xong **Môi trường AI Dài hạn** (8 tài liệu chuẩn trong `docs/`, 7 skills điều hướng trong `.agents/skills/`, `check-ai-env.mjs` & hook `safety-guard.mjs`) → **Sẵn sàng Go-Live Production!**
-- **Bước tiếp theo:** Xem [docs/TASKS.md](./TASKS.md) & [docs/RUNBOOK.md](./RUNBOOK.md) — điền `deploy/.env.production`, triển khai Docker Compose + Caddy Auto HTTPS, nạp dữ liệu thực địa LHU (quán, kho SKU, phòng học/KTX) và cài cron backup hằng đêm.
-- **Stack Production:** `Next.js App Router PWA` (`apps/customer`) · `React + Vite` (`apps/management`) · `MapLibre GL JS` (Tech Ops Map đa lớp) · `FastAPI + PostgreSQL + Redis + Alembic` (`services/api`) · `FastMCP + Gemini Vision/Pillow` · `packages/lhu-delivery-engine`.
+- **Mô hình vận hành:** **Solo Founder — Website Thương mại Điện tử Bán Hàng Thật (2026)** tại ĐH Lạc Hồng (LHU).
+- **Giai đoạn đang chạy:** Hoàn tất **Auth thật Gmail + Mật khẩu mạnh (Argon2id/JWT/Khóa 5 lần + Captcha), mở đủ tiêu chí chấm điểm (Mã giảm giá `LHU10K`/`SINHVIEN`, VietQR + COD, Blog + bài liên quan, Chatbot AI, trang `/lien-he` + Zalo/Facebook) trên giao diện Royal Blue Minimalist (`#0A4396`) & chỉ khóa mềm 2 luồng thừa (`STUDENT_SHOP`, `EXPRESS`)** — toàn bộ `pytest` (40/40), `vitest`, production build 2 Frontend, `audit_secrets.py` và `check-ai-env.mjs` đều xanh 100% → **Sẵn sàng Thuyết trình & Go-Live!**
+- **Bước tiếp theo:** Xem [docs/TASKS.md](./TASKS.md) & [docs/RUNBOOK.md](./RUNBOOK.md) — điền `deploy/.env.production`, triển khai Docker Compose + Caddy Auto HTTPS, nạp dữ liệu thực địa LHU và cài cron backup hằng đêm.
+- **Stack Production:** `Next.js App Router PWA` (`apps/customer`) · `React + Vite` (`apps/management`) · `FastAPI + PostgreSQL + Redis + Alembic` (`services/api`) · `packages/lhu-delivery-engine`, `shared-types`, `api-client`.
 - **Cổng local:** Customer `3000` · Management `5173` · API `8000` · PostgreSQL `5432` · Redis `6379`.
 - **Biến môi trường (chỉ ghi tên, CẤM ghi giá trị):** `DATABASE_URL`, `REDIS_URL`, `JWT_SECRET`, `GOOGLE_CLIENT_ID`, `SEPAY_API_KEY`, `SEPAY_WEBHOOK_SECRET`, `GEMINI_API_KEY` (hoặc `OLLAMA_BASE_URL`).
 
 ---
 
-## 2. Định hướng Kiến trúc & Bản sắc Đã chốt (2026)
+## 2. Định hướng Kiến trúc & Bản sắc Đã chốt (2026 — Phase 1)
 
-- **Thương mại & Giao nhận:** 9 cơ sở LHU (`1–6, D, K, T`), 3 nguồn hàng (*Kho LHU SKU* · *Quán đối tác 0% đội giá, 5% hoa hồng* · ***Shop Sinh viên LHU `STUDENT_SHOP`*** duyệt Shop + duyệt từng SP, hỗ trợ cả *Trạm Ngăn A–F 3k* & *Tự giao sân trường `CAMPUS_MEETUP` 0đ xác nhận 2 chiều*), trạng thái 2 lớp (`campus_status` vs `vendor_status`), Privacy-by-Design ẩn MSSV/SĐT trên tem giấy.
-- **Bản sắc Customer UX/UI & Admin Light (Warm Cream Harmonious × 3D Clay):** Nền Kem Yến Mạch `#F5F1E9` hòa quyện + Thẻ Trắng Kem `#FFFFFF`/`#FAF8F4` + Viền Cát Ấm `#E6DFD3` + Chữ Deep Navy `#16213E` + 4 màu nhấn Terracotta/Hổ phách/Xanh ngọc/San hô; `Phosphor Icons` (Duotone/Fill) + **4 ảnh 3D Clay Isometric** (`/images/clay/*.jpg`); `Plus Jakarta Sans` + `Be Vietnam Pro` + `JetBrains Mono`; **Linh vật `LhuMascot` SVG 60fps**; Vaul, NumberFlow, Sonner, Embla, cmdk, tối ưu Above-the-Fold.
-- **Admin Command Center, Vendor v2 & Shipper v2 (Wave 5–6):** Admin Tactical Command Center + Bản đồ `LhuCampusMap` v2 (Dark/Light, Heatmap, tuyến gom, radar SLA, thao tác trực tiếp) + Duyệt Shop/SP SV + Dev Console; **Vendor v2** (SSE chuông Web Audio, in tem nhiệt 4 ô có Linh vật & QR, AI Menu WebP); **Shipper v2** (1 tay ngoài nắng, SSE báo quán xong, camera quét QR vé `B482`, chụp ảnh dự phòng upload WebP).
+- **Feature Flags khóa mềm (`site_settings.feature_flags`):** Không xóa bảng DB hay sửa migration `0001`–`0008`; mặc định chỉ tắt **2 cờ** (`enable_student_shop`, `enable_express_delivery`) và mở sẵn **5 cờ** (`enable_promotions`, `enable_blog_cms`, `enable_ai_assistant`, `enable_reviews`, `enable_admin_map_home`) qua `GET /api/v1/config/flags` (Redis cache 60s), Admin bật/tắt live tại `Cấu hình` (`PUT /api/v1/ops/feature-flags` + SSE `FEATURE_FLAGS_UPDATED`).
+- **Auth thật & Luồng lõi chạy mượt end-to-end:** Đăng ký/Đăng nhập thật bằng Gmail hoặc `@lhu.edu.vn` + mật khẩu mạnh (Argon2id + PyJWT + khóa tạm 15p sau 5 lần sai + Captcha tự lưu trữ, ẩn Google OAuth khi chưa cấu hình `GOOGLE_CLIENT_ID`), 2 nguồn hàng (`LHU_RETAIL` + `PARTNER_FOOD` 0% đội giá, 5% hoa hồng), Trạm Ngăn `A–F` (`3.000đ`, mã `B482`), mã giảm giá thật (`LHU10K`, `SINHVIEN`), VietQR Napas/SePay SSE & COD, Blog có chuyên mục/tìm kiếm/bài liên quan, Trợ lý AI & trang `/lien-he` (Form lưu DB + Zalo/Facebook), Privacy-by-Design.
+- **Hệ thiết kế Royal Blue Minimalist (`#0A4396`) tách biệt 2 App:** Sạch hoàn toàn Warm Cream, 3D Clay, `LhuMascot` và `@phosphor-icons`; thống nhất icon nét mảnh `lucide-react`.
+  - **`apps/customer`:** Duy nhất `Be Vietnam Pro` (`tabular-nums`), nền `#FFFFFF`/`#F5F7FA`, dải đợt giao `#EBF3FF`, cột danh mục dọc bên trái + lưới sản phẩm 2 cột (mobile) / 4 cột (desktop), nút `+` `#FFD600`, Bottom Nav 4 tab, `/orders` tab gạch chân + vé `B482`, `/auth` tối giản.
+  - **`apps/management`:** `Be Vietnam Pro` + `JetBrains Mono` (chỉ cho mã đơn `#042`, mã ngăn `B482`, tiền đối soát); Admin Desktop có sidebar `#0A4396` & trang chủ **Bảng Điều phối Đơn Live** (4 KPI + bảng đơn 70% kèm nút `Tiếp quản` Hybrid SLA >5p + cột phải `Shipper đang gom` & `Đối soát 95/5` xuất CSV); Mobile Vendor KDS & Shipper 2 bước (`Gom tại quán → Phát Trạm A–F`) header `#0A4396`, nút `≥ 48px`, tem nhiệt 58mm sắc nét không linh vật.
 
 ---
 
 ## 3. Bản đồ Code Thực tế (Tự động cập nhật — Không sửa tay bên trong thẻ)
 
 <!-- AUTO_SYNC:START -->
-_Tự động đồng bộ lúc: `2026-12-18 18:12 UTC` bởi `scripts/sync-context.mjs`_
+_Tự động đồng bộ lúc: `2026-12-22 13:38 UTC` bởi `scripts/sync-context.mjs`_
 
 | Khu vực | Số file | Trạng thái | Phân bổ chính |
 | :--- | :---: | :--- | :--- |
-| `apps/customer` | `99` | Đang hoạt động | 9 file gốc, `public` (2), `public/images` (4), `src/app` (28), `src/components` (7), +2 mục khác |
-| `apps/management` | `49` | Đang hoạt động | 7 file gốc, `src` (4), `src/components` (3), `src/features` (28), `src/lib` (7) |
-| `services/api` | `131` | Đang hoạt động | 4 file gốc, `alembic` (2), `alembic/versions` (7), `app` (2), `app/core` (15), +4 mục khác |
+| `apps/customer` | `95` | Đang hoạt động | 9 file gốc, `public` (2), `src/app` (29), `src/components` (6), `src/features` (43), +1 mục khác |
+| `apps/management` | `51` | Đang hoạt động | 7 file gốc, `src` (4), `src/components` (3), `src/features` (28), `src/lib` (9) |
+| `services/api` | `138` | Đang hoạt động | 4 file gốc, `alembic` (2), `alembic/versions` (8), `app` (2), `app/core` (17), +4 mục khác |
 | `packages/` | `31` | Đang hoạt động | `api-client` (2), `api-client/src` (2), `api-client/tests` (1), `lhu-delivery-engine` (2), `lhu-delivery-engine/src` (7), +4 mục khác |
 | `deploy/` | `7` | Đang hoạt động | 2 file gốc, `caddy` (1), `docker` (3), `nginx` (1) |
 | `scripts/` | `9` | Đang hoạt động | `backup` (6), 3 file gốc |
-| `docs/` | `12` | Đang hoạt động | `adr` (2), 9 file gốc, `modules` (1) |
+| `docs/` | `14` | Đang hoạt động | `adr` (4), 9 file gốc, `modules` (1) |
 
 **File code/script hiện có (tóm tắt gọn):**
-- **apps/customer:** `apps/customer/.env`, `apps/customer/.env.example`, `apps/customer/next-env.d.ts`, `apps/customer/next.config.ts`, `apps/customer/package.json`, `apps/customer/postcss.config.mjs` *(+93 file khác)*
-- **apps/management:** `apps/management/.env.example`, `apps/management/.env.local`, `apps/management/index.html`, `apps/management/package.json`, `apps/management/src/App.tsx`, `apps/management/src/components/LoginScreen.tsx` *(+43 file khác)*
-- **services/api:** `services/api/.env.example`, `services/api/.env.local`, `services/api/alembic/env.py`, `services/api/alembic/script.py.mako`, `services/api/alembic/versions/0001_init_audit_logs.py`, `services/api/alembic/versions/0002_auth_campuses_vendors.py` *(+125 file khác)*
+- **apps/customer:** `apps/customer/.env`, `apps/customer/.env.example`, `apps/customer/next-env.d.ts`, `apps/customer/next.config.ts`, `apps/customer/package.json`, `apps/customer/postcss.config.mjs` *(+89 file khác)*
+- **apps/management:** `apps/management/.env.example`, `apps/management/.env.local`, `apps/management/index.html`, `apps/management/package.json`, `apps/management/src/App.tsx`, `apps/management/src/components/LoginScreen.tsx` *(+45 file khác)*
+- **services/api:** `services/api/.env.example`, `services/api/.env.local`, `services/api/alembic/env.py`, `services/api/alembic/script.py.mako`, `services/api/alembic/versions/0001_init_audit_logs.py`, `services/api/alembic/versions/0002_auth_campuses_vendors.py` *(+132 file khác)*
 - **packages:** `packages/api-client/package.json`, `packages/api-client/src/client.ts`, `packages/api-client/src/index.ts`, `packages/api-client/tests/client.test.ts`, `packages/api-client/tsconfig.json`, `packages/lhu-delivery-engine/package.json` *(+25 file khác)*
 - **deploy:** `deploy/.env.production.example`, `deploy/caddy/Caddyfile`, `deploy/docker/api.Dockerfile`, `deploy/docker/customer.Dockerfile`, `deploy/docker/management.Dockerfile`, `deploy/nginx/management.conf` *(+1 file khác)*
 - **scripts:** `scripts/backup/audit_secrets.py`, `scripts/backup/backup.ps1`, `scripts/backup/backup.sh`, `scripts/backup/README.md`, `scripts/backup/restore.ps1`, `scripts/backup/restore.sh` *(+3 file khác)*
@@ -52,6 +54,6 @@ _Tự động đồng bộ lúc: `2026-12-18 18:12 UTC` bởi `scripts/sync-cont
 
 ## 4. Tối đa 3 Thay đổi Gần nhất (Rolling Window — Xóa dòng cũ nhất khi thêm mới)
 
-1. `2026-12-20`: Khắc phục triệt để lỗi lập chỉ mục Google Search Console (`noindex` soft-404, streaming metadata ngoài `<head>`, thiếu `canonical`, `www.` redirect 308): bật `htmlLimitedBots: /.*/` (`apps/customer/next.config.ts`), bổ sung ISR fetch caching + fallback khi API trả mảng rỗng `[]` (`seo-server.ts`), thêm `generateStaticParams` + `canonical` + `robots: index, follow` + `OpenGraph`/`Twitter` cho toàn bộ 20 bài `/blog/[slug]`, 9 `/co-so/[code]`, `/danh-muc/*`, `/quan/*`, `/san-pham/*` và trang tĩnh, hiển thị ảnh bìa `<figure>` trong `BlogDetailView`, chuẩn hóa URL ảnh không `www.` và cập nhật lại 20 bài trong DB (`seed_seo_blog_20.py`).
-2. `2026-12-19`: Thiết kế lại hoàn toàn **Giao diện Quán Đối tác (Merchant KDS v3)** trên `apps/management` (Desktop 2 cột + Mobile Bottom Nav 3 tab `Đơn bếp / Thực đơn / Doanh thu`, `CompactThermalStrip` 1 dòng ẩn MSSV, công tắc gạt `Còn/Hết` có Hoàn tác, nối API đơn & thực đơn thật + SSE) và bổ sung trọn bộ **Admin cấp & kiểm soát tài khoản Quán đối tác** (`POST /api/v1/vendors/admin/provision`, `GET /admin/accounts`, `PATCH /{id}/account-status`, `POST /{id}/reset-password`, `GET /vendors/me`, `GET /orders/vendor-orders/mine`) kèm UI quản trị tài khoản trên `VendorsManagePage`.
-3. `2026-12-19`: Thiết kế lại **Trợ lý AI hiểu toàn bộ web** (`services/api/app/modules/ai_assistant/`): chuẩn hóa 100% **Google AI Studio Auth Key tiền tố `AQ.`** (`generativelanguage.googleapis.com`, model mặc định `gemini-3.5-flash-lite` + fallback `gemini-flash-lite-latest`/`3.1-flash-lite`, loại bỏ hoàn toàn nhánh key cũ/Vertex 403), nạp snapshot sống toàn web (sản phẩm, ngành hàng, quán/Shop SV, 9 cơ sở, trạm Ngăn A–F, mã giảm giá, 20 bài `/blog`, lịch sử 8 lượt) và bổ sung **quản trị hạn mức gọi AI động theo 1 phút & 1 ngày** (từng khách + toàn sàn, công tắc bật/tắt & Test AI 1 chạm) trên **Admin → Dev Console**.
+1. `2026-12-22`: **Hoàn thiện Auth thật Gmail + Mật khẩu, Vá đủ Tiêu chí Chấm điểm & Giữ gọn 2 Cờ Khóa mềm (`#0A4396`):** Mở rộng `POST /api/v1/auth/register` (`default_campus_id`, báo `400 WEAK_PASSWORD` tiếng Việt chi tiết), `POST /api/v1/auth/login` (báo số lần sai/thời gian khóa 5 lần + Captcha động), thêm `GET /api/v1/auth/config` tự ẩn Google OAuth khi thiếu `GOOGLE_CLIENT_ID`; dựng `/auth` 2 tab Đăng nhập/Đăng ký + thanh đo độ mạnh mật khẩu 5 tiêu chí; mở mặc định 5 cờ chấm điểm (chỉ khóa mềm `enable_student_shop` & `enable_express_delivery`), seed thật `LHU10K` & `SINHVIEN` (`POST /api/v1/promotions/seed-default` + `scripts/seed_presentation_ready.py`) nối vào Giỏ hàng; đảm bảo Blog luôn có 4 bài liên quan + menu `Cẩm nang` dễ thấy; thêm `/lien-he` (Form lưu DB + Zalo/Facebook) và dock nổi Zalo/Facebook/AI không che giỏ hàng mobile. Pass 100% `pytest` (40/40), `vitest`, production build 2 Frontend, `audit_secrets.py` & `check-ai-env.mjs`.
+2. `2026-12-22`: **Tái cấu trúc UX/UI Royal Blue Minimalist (`#0A4396`) & Khóa mềm Feature Flags (4 Wave):** Thêm `FeatureFlags` trong `shared-types` & `api-client`, `services/api/app/core/feature_flags.py` (`GET /api/v1/config/flags` cache Redis, `PUT/PATCH /api/v1/ops/feature-flags` + SSE, 7 soft-lock guards trả `403 FEATURE_DISABLED`, giữ nguyên DB & migration `0001`–`0008`); gỡ sạch Warm Cream, 4 ảnh 3D Clay (`public/images/clay/`), `LhuMascot` (cả trên Storefront lẫn tem nhiệt 58mm) và `@phosphor-icons`; dựng lại `apps/customer` và `apps/management`.
+3. `2026-12-21`: **Đợt 4 / 4 — Nối Shipper Checkpoint Realtime (SSE), Rà soát Toàn Monorepo & Chốt Hồ sơ:** Bổ sung `POST/GET /api/v1/deliveries/checkpoints` (RBAC ownership + phát SSE `SHIPPER_CHECKPOINT` trên `OPS_LIVE_CHANNEL`), gắn 4 mốc thao tác 1 tay trên `ShipperPortalPage` và nối `LhuCampusMap` tự di chuyển huy hiệu Shipper tới đúng ghim Quán/Trạm kèm giờ cập nhật (không GPS nền); dọn sạch 100% tham chiếu `Vùng A/B`; chốt `docs/adr/0002-campus-first-dispatch.md`.

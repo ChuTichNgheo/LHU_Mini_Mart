@@ -4,7 +4,7 @@ import type { Category, Product } from "@lhu-mini-mart/shared-types";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useCart } from "@/features/cart/cart-context";
-import { CartDrawer } from "@/features/cart/cart-drawer";
+import { useFeatureFlags } from "@/features/config/feature-flags-context";
 import { ProductCard } from "@/features/products/product-card";
 import { ProductQuickSheet } from "@/features/products/product-quick-sheet";
 import { trackAddToCart } from "@/lib/analytics";
@@ -18,9 +18,17 @@ export function InteractiveProductGrid({
   products,
   categories,
 }: InteractiveProductGridProps) {
-  const { items, addItem, updateQty } = useCart();
+  const { flags } = useFeatureFlags();
+  const { items, addItem, updateQty, openCart } = useCart();
   const [activeProduct, setActiveProduct] = useState<Product | null>(null);
-  const [cartOpen, setCartOpen] = useState(false);
+
+  const visibleProducts = useMemo(
+    () =>
+      products.filter(
+        (p) => flags.enable_student_shop || p.source_type !== "STUDENT_SHOP"
+      ),
+    [products, flags.enable_student_shop]
+  );
 
   const categoryById = useMemo(
     () => new Map(categories.map((c) => [c.id, c])),
@@ -39,14 +47,14 @@ export function InteractiveProductGrid({
     addItem(product, 1);
     trackAddToCart(product, 1);
     toast.success(`Đã thêm ${product.name}`, {
-      action: { label: "Xem giỏ", onClick: () => setCartOpen(true) },
+      action: { label: "Xem giỏ", onClick: () => openCart() },
     });
   }
 
   return (
     <>
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-        {products.map((product) => (
+        {visibleProducts.map((product) => (
           <ProductCard
             key={product.id}
             product={product}
@@ -70,12 +78,10 @@ export function InteractiveProductGrid({
           addItem(p, qty, note || undefined);
           trackAddToCart(p, qty);
           toast.success(`Đã thêm ${qty} × ${p.name}`, {
-            action: { label: "Xem giỏ", onClick: () => setCartOpen(true) },
+            action: { label: "Xem giỏ", onClick: () => openCart() },
           });
         }}
       />
-
-      <CartDrawer open={cartOpen} onClose={() => setCartOpen(false)} availableProducts={products} />
     </>
   );
 }

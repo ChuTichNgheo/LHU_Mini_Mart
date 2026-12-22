@@ -1,7 +1,7 @@
 "use client";
 
 import type { Product } from "@lhu-mini-mart/shared-types";
-import { Plus, ShoppingBagOpen } from "@phosphor-icons/react";
+import { Plus, ShoppingBag } from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { resolveCategoryVisual } from "@/components/category-tokens";
@@ -14,33 +14,37 @@ interface ShoppableProductCardProps {
   product: Product;
 }
 
-/**
- * Thẻ sản phẩm mua ngay 1 chạm nhúng giữa bài viết Shoppable Blog ([[product:slug]]).
- */
 export function ShoppableProductCard({ product }: ShoppableProductCardProps) {
   const { addItem } = useCart();
   const visual = resolveCategoryVisual(product.name);
+  const PlaceholderIcon = visual.icon;
   const slug = product.slug ?? product.id;
 
   return (
-    <div className="my-4 flex flex-col items-start justify-between gap-3 rounded-2xl border border-[#D8E2EE] bg-[#EDF3FA]/65 p-3.5 sm:flex-row sm:items-center">
+    <div className="my-4 flex flex-col items-start justify-between gap-3 rounded-2xl border border-[#E5E7EB] bg-[#F5F7FA] p-3.5 sm:flex-row sm:items-center">
       <div className="flex min-w-0 items-center gap-3">
-        <img
-          src={product.image_url || visual.clayImage}
-          alt={product.name}
-          className="h-16 w-16 shrink-0 rounded-xl border border-[#D8E2EE] bg-[#FAF9F5] object-contain p-1"
-        />
+        <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[#E5E7EB] bg-white">
+          {product.image_url ? (
+            <img
+              src={product.image_url}
+              alt={product.name}
+              className="h-full w-full object-cover"
+            />
+          ) : (
+            <PlaceholderIcon className="h-6 w-6 text-[#94A3B8]" strokeWidth={1.6} />
+          )}
+        </div>
         <div className="min-w-0">
-          <span className="font-mono-code inline-block rounded bg-white px-1.5 py-0.5 text-[10px] font-bold text-[#52607A]">
-            {product.source_type === "PARTNER_FOOD" ? "[QUÁN · 0% ĐỘI GIÁ]" : "[KHO LHU · CÓ SẴN]"}
+          <span className="inline-block rounded-full bg-[#EBF3FF] px-2 py-0.5 text-[10px] font-semibold text-[#0A4396]">
+            {product.source_type === "PARTNER_FOOD" ? "Quán đối tác · 0% đội giá" : "Kho LHU · Có sẵn"}
           </span>
           <Link
             href={`/san-pham/${slug}`}
-            className="font-display mt-0.5 block truncate text-sm font-extrabold text-[#16213E] hover:text-[#D85A2A]"
+            className="mt-0.5 block truncate text-sm font-bold text-[#111827] hover:text-[#0A4396]"
           >
             {product.name}
           </Link>
-          <p className="font-mono-code text-sm font-extrabold text-[#D85A2A]">
+          <p className="tabular-nums text-sm font-bold text-[#0A4396]">
             {formatVnd(product.base_price)}
           </p>
         </div>
@@ -49,7 +53,7 @@ export function ShoppableProductCard({ product }: ShoppableProductCardProps) {
       <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto">
         <Link
           href={`/san-pham/${slug}`}
-          className="inline-flex h-10 flex-1 items-center justify-center rounded-xl border border-[#D8E2EE] bg-white px-3 text-xs font-bold text-[#16213E] hover:border-[#16213E] sm:flex-initial"
+          className="inline-flex h-10 flex-1 items-center justify-center rounded-xl border border-[#E5E7EB] bg-white px-3 text-xs font-semibold text-[#111827] hover:border-[#0A4396] sm:flex-initial"
         >
           Chi tiết
         </Link>
@@ -61,10 +65,10 @@ export function ShoppableProductCard({ product }: ShoppableProductCardProps) {
             triggerHaptic("success");
             toast.success(`Đã thêm ${product.name} vào giỏ!`);
           }}
-          className="inline-flex h-10 flex-1 items-center justify-center gap-1 rounded-xl bg-[#D85A2A] px-3.5 text-xs font-extrabold text-white transition hover:bg-[#BF481C] active:scale-95 sm:flex-initial"
+          className="inline-flex h-10 flex-1 items-center justify-center gap-1 rounded-xl bg-[#0A4396] px-3.5 text-xs font-semibold text-white transition hover:bg-[#08357A] active:scale-95 sm:flex-initial"
         >
-          <Plus size={14} weight="bold" />
-          <ShoppingBagOpen size={14} weight="bold" />
+          <Plus className="h-3.5 w-3.5" strokeWidth={2.2} />
+          <ShoppingBag className="h-3.5 w-3.5" strokeWidth={2} />
           Thêm ngay
         </button>
       </div>

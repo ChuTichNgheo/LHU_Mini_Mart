@@ -16,7 +16,7 @@ export type EligibilityReasonCode =
   | "VENDOR_PAUSED"
   | "VENDOR_OVERLOADED"
   | "VENDOR_CLOSED_BY_SLOT"
-  | "ZONE_MISMATCH"
+  | "VENDOR_CAMPUS_MISMATCH"
   | "LOCATION_CAMPUS_MISMATCH"
   | "LOCATION_LAB_FORBIDDEN"
   | "LOCATION_DELIVERY_DISABLED"
@@ -102,22 +102,22 @@ export function validateFallbackLocation(
 }
 
 export interface ValidateOrderEligibilityInput {
-  readonly campus: Pick<Campus, "id" | "short_code" | "name" | "zone_id" | "status">;
-  readonly vendor: Pick<Vendor, "id" | "name" | "vendor_type" | "zone_id" | "vendor_status">;
+  readonly campus: Pick<Campus, "id" | "short_code" | "name" | "status">;
+  readonly vendor: Pick<Vendor, "id" | "name" | "vendor_type" | "campus_ids" | "vendor_status">;
   readonly fallbackLocation?: Pick<
     PickupLocation,
     "campus_id" | "location_type" | "delivery_enabled" | "blocked_time_windows" | "room_code"
   >;
   readonly currentTimeHHmm?: TimeHHmm;
-  /** Kho nội bộ LHU (`LHU_INTERNAL`) mặc định được phép phục vụ liên vùng (Vùng A & Vùng B). */
-  readonly allowCrossZoneForInternal?: boolean;
+  /** Kho nội bộ LHU (`LHU_INTERNAL`) mặc định được phép phục vụ tất cả cơ sở đang ACTIVE. */
+  readonly allowAllCampusesForInternal?: boolean;
 }
 
 /**
- * Kiểm tra điều kiện đặt hàng theo mô hình Tách 2 Lớp Trạng thái:
+ * Kiểm tra điều kiện đặt hàng theo mô hình Campus-First & Tách 2 Lớp Trạng thái:
  * - Lớp 1: Trạng thái Cơ sở (`campus.status`: ACTIVE / LOCKED / COMING_SOON)
  * - Lớp 2: Trạng thái Quán (`vendor.vendor_status`: OPEN / PAUSED / OVERLOADED / CLOSED_BY_SLOT)
- * - Khớp vùng giao hàng (Vùng A/B) và kiểm tra phòng dự phòng nếu khách chọn.
+ * - Khớp danh sách cơ sở phục vụ (`vendor.campus_ids`) và kiểm tra phòng dự phòng nếu khách chọn.
  */
 export function validateOrderEligibility(
   input: ValidateOrderEligibilityInput
@@ -127,7 +127,7 @@ export function validateOrderEligibility(
     vendor,
     fallbackLocation,
     currentTimeHHmm,
-    allowCrossZoneForInternal = true,
+    allowAllCampusesForInternal = true,
   } = input;
 
   if (!isValidLhuCampusCode(campus.short_code)) {
@@ -143,7 +143,7 @@ export function validateOrderEligibility(
     return {
       eligible: false,
       reasonCode: "CAMPUS_LOCKED",
-      message: `${campus.name} hiện đang tạm khóa đặt hàng ở giai đoạn thử nghiệm.`,
+      message: `${campus.name} hiện đang tạm khóa đặt hàng.`,
     };
   }
   if (campus.status === "COMING_SOON") {
@@ -154,7 +154,7 @@ export function validateOrderEligibility(
     };
   }
 
-  // Lớp 2: Trạng thái Quán đối tác / Kho
+  // Lớp 2: Trạng thái Quán đối tác / Kho / Shop SV
   if (vendor.vendor_status === "PAUSED") {
     return {
       eligible: false,
@@ -177,14 +177,14 @@ export function validateOrderEligibility(
     };
   }
 
-  // Kiểm tra vùng phục vụ (Vùng A / Vùng B)
-  const isInternalCrossZoneAllowed =
-    allowCrossZoneForInternal && vendor.vendor_type === "LHU_INTERNAL";
-  if (!isInternalCrossZoneAllowed && campus.zone_id !== vendor.zone_id) {
+  // Kiểm tra danh sách cơ sở phục vụ (Campus-First)
+  const isInternalAllCampusesAllowed =
+    allowAllCampusesForInternal && vendor.vendor_type === "LHU_INTERNAL";
+  if (!isInternalAllCampusesAllowed && !vendor.campus_ids.includes(campus.id)) {
     return {
       eligible: false,
-      reasonCode: "ZONE_MISMATCH",
-      message: `${vendor.name} không thuộc vùng giao hàng của ${campus.name}.`,
+      reasonCode: "VENDOR_CAMPUS_MISMATCH",
+      message: `${vendor.name} hiện chưa phục vụ tại ${campus.name}.`,
     };
   }
 

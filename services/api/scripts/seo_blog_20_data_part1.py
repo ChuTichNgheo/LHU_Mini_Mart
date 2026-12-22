@@ -47,7 +47,7 @@ ARTICLES_PART_1: list[dict[str, object]] = [
 
 Khi đặt gom theo đợt trưa trên LHU Mini Mart (chốt đơn trước 11:30, nhận tại trạm cổng lúc 12:00–12:30):
 - Giá món giữ nguyên 100% đúng giá niêm yết tại quán, không phụ thu ẩn.
-- Phí giao theo đợt chỉ 3.000đ cho đơn đầu tiên vì shipper gom chung nhiều phần cùng tuyến Vùng A (Cơ sở 3, KTX, Cơ sở Dược).
+- Phí giao theo đợt chỉ 3.000đ cho đơn đầu tiên vì shipper gom chung nhiều phần cùng cụm cơ sở (Cơ sở 3, KTX, Cơ sở Dược).
 - Không cần đứng chờ shipper gọi điện ngoài cổng nắng; chỉ cần tới đúng Ngăn A–F theo mã vé 4 ký tự là lấy túi hàng trong chưa tới 15 giây.
 
 ## Hai lựa chọn cơm trưa dưới 30k chắc bụng nhất
@@ -161,7 +161,7 @@ Trên trang chủ LHU Mini Mart, bạn chỉ cần bấm nút lọc Giá ở đ�
 
 Ai từng gọi đồ ăn trên các ứng dụng giao hàng lớn vào giờ mưa chắc đều gặp cảnh phí ship nhảy vọt gấp đôi, hoặc chờ cả tiếng đồng hồ vẫn không có tài xế nhận đơn.
 
-Với mô hình giao theo đợt nội bộ cho tuyến Vùng A (gom chung Cơ sở 3, KTX LHU và Cơ sở Dược):
+Với mô hình giao theo đợt nội bộ gom chung theo cụm cơ sở (Cơ sở 3, KTX LHU và Cơ sở Dược):
 - Biểu phí giao theo đợt được khóa cố định theo cấu hình đợt (3.000đ cho đơn đầu), không tự ý nhân hệ số tăng giá khi trời đổ mưa.
 - Shipper đi đúng khung tuyến cố định về điểm trạm có mái che, nên bạn chỉ cần chọn Trạm nhận hàng là Ký túc xá LHU ngay trên thanh đầu trang.
 - Ngay trên thanh trạng thái đầu trang chủ có pill thời tiết Biên Hòa cập nhật tự động: khi trời mưa, bấm vào đó sẽ gợi ý thẳng nhóm đồ ăn nóng hổi để bạn chọn nhanh.
@@ -380,8 +380,8 @@ Chuẩn bị gọn từ đầu giúp một buổi học nhóm 2–3 tiếng gi�
 ## Cách nhớ nhanh các cụm cơ sở chính của LHU
 
 Thay vì học thuộc lòng rời rạc từng địa chỉ, bạn chỉ cần chia các cơ sở LHU thành các cụm địa lý quen thuộc:
-- Cụm trung tâm (Vùng B): Gồm Cơ sở 1 (trục đường Huỳnh Văn Nghệ) và Cơ sở 2 (khu hội trường). Hai cơ sở này rất gần nhau, nhiều môn đại cương và hoạt động sinh viên tập trung ở đây.
-- Cụm Bửu Long (Vùng A): Gồm Cơ sở 3 (cơ sở quy mô lớn với thư viện và nhiều phòng học hiện đại), Cơ sở Dược và khu Ký túc xá (KTX LHU). Đây là cụm có mật độ sinh viên học và sinh hoạt đông nhất trong ngày.
+- Cụm trung tâm (CS 1 · CS 2): Gồm Cơ sở 1 (trục đường Huỳnh Văn Nghệ) và Cơ sở 2 (khu hội trường). Hai cơ sở này rất gần nhau, nhiều môn đại cương và hoạt động sinh viên tập trung ở đây.
+- Cụm Bửu Long (CS 3 · D · KTX): Gồm Cơ sở 3 (cơ sở quy mô lớn với thư viện và nhiều phòng học hiện đại), Cơ sở Dược và khu Ký túc xá (KTX LHU). Đây là cụm có mật độ sinh viên học và sinh hoạt đông nhất trong ngày.
 - Các cơ sở khác (Cơ sở 4, 5, 6 và Trung tâm Giáo dục Thể chất): Chủ yếu phục vụ các học phần chuyên ngành, thực hành xưởng hoặc môn thể chất tùy theo thời khóa biểu từng khoa.
 
 ## Ba mẹo thực tế cho tân sinh viên trong tháng đầu tiên

@@ -62,11 +62,15 @@ async def test_student_shop_apply_moderate_and_campus_meetup_flow(
     client: AsyncClient, w15_settings: Settings
 ) -> None:
     admin = _admin_headers(w15_settings)
+    enable_res = await client.put(
+        "/api/v1/ops/feature-flags",
+        headers=admin,
+        json={"enable_student_shop": True},
+    )
+    assert enable_res.status_code == 200
     await client.post("/api/v1/campuses/seed-default", headers=admin)
     await client.post("/api/v1/catalog/categories/seed-core", headers=admin)
 
-    zones = (await client.get("/api/v1/campuses/zones")).json()["data"]
-    zone_a_id = next(z["id"] for z in zones if z["code"] == "ZONE_A")
     campuses = (await client.get("/api/v1/campuses")).json()["data"]
     cs3_id = next(c["id"] for c in campuses if c["short_code"] == "3")
     cats = {
@@ -109,7 +113,7 @@ async def test_student_shop_apply_moderate_and_campus_meetup_flow(
             "short_name": "Len Thảo Nhi",
             "student_faculty": "Khoa Quản trị - K22",
             "story": "Chuyên móc hoa len tốt nghiệp, móc khóa thú bông tự làm 100%.",
-            "zone_id": zone_a_id,
+            "campus_ids": [cs3_id],
             "supported_fulfillment": ["STATION_BATCH", "CAMPUS_MEETUP"],
         },
     )
@@ -253,12 +257,11 @@ async def test_student_shop_apply_moderate_and_campus_meetup_flow(
         "/api/v1/allocation/stations",
         headers=admin,
         json={
-            "zone_id": zone_a_id,
             "campus_id": cs3_id,
             "name": "Trạm Cổng Chính CS3",
             "compartments": ["A", "B", "C", "D", "E", "F"],
-            "map_x": 0.4,
-            "map_y": 0.4,
+            "map_x": 106.7988,
+            "map_y": 10.9612,
         },
     )
     assert station_res.status_code == 201

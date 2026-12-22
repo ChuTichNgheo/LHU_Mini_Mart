@@ -41,7 +41,7 @@ const SANDBOX_PROFILES: Record<ManagementRole, AuthSession> = {
     user: {
       id: "11111111-1111-4111-8111-111111111102",
       email: "shipper01@lhu.edu.vn",
-      full_name: "Nguyễn Minh Tuấn (Shipper Vùng A)",
+      full_name: "Nguyễn Minh Tuấn (Shipper Cụm CS3 · KTX)",
       role: "SHIPPER",
       member_code: null,
       phone: null,

@@ -61,6 +61,12 @@ async def test_blog_seo_related_posts_and_contact_anti_spam(
     client: AsyncClient, t07_settings: Settings
 ) -> None:
     admin = _admin_headers(t07_settings)
+    enable_res = await client.put(
+        "/api/v1/ops/feature-flags",
+        headers=admin,
+        json={"enable_blog_cms": True},
+    )
+    assert enable_res.status_code == 200
     long_md = "## Trải nghiệm ăn trưa quanh Cơ sở 3 LHU\n\n" + (
         "Nội dung kiểm chứng thực tế tại LHU. " * 6
     )
@@ -153,6 +159,12 @@ async def test_fastmcp_ai_chat_and_vendor_menu_guardrail_isolation(
     client: AsyncClient, t07_settings: Settings
 ) -> None:
     admin = _admin_headers(t07_settings)
+    enable_res = await client.put(
+        "/api/v1/ops/feature-flags",
+        headers=admin,
+        json={"enable_ai_assistant": True},
+    )
+    assert enable_res.status_code == 200
 
     # Kiểm tra danh sách 6 FastMCP tools (READ_ONLY / DRAFT_ONLY)
     tools = (await client.get("/api/v1/ai/mcp/tools")).json()["data"]
@@ -161,8 +173,8 @@ async def test_fastmcp_ai_chat_and_vendor_menu_guardrail_isolation(
 
     # Tạo 2 quán đối tác A & B để kiểm chứng cách ly vendor_dish_memory
     await client.post("/api/v1/campuses/seed-default", headers=admin)
-    zones = (await client.get("/api/v1/campuses/zones")).json()["data"]
-    zone_a_id = next(z["id"] for z in zones if z["code"] == "ZONE_A")
+    campuses = (await client.get("/api/v1/campuses")).json()["data"]
+    cs3_id = next(c["id"] for c in campuses if c["short_code"] == "3")
 
     owner_a = (
         await client.post(
@@ -186,7 +198,7 @@ async def test_fastmcp_ai_chat_and_vendor_menu_guardrail_isolation(
                 "name": "Quán Cơm A",
                 "short_name": "Quán A",
                 "vendor_type": "PARTNER",
-                "zone_id": zone_a_id,
+                "campus_ids": [cs3_id],
                 "map_x": 106.799,
                 "map_y": 10.961,
             },
@@ -201,7 +213,7 @@ async def test_fastmcp_ai_chat_and_vendor_menu_guardrail_isolation(
                 "name": "Quán Cơm B",
                 "short_name": "Quán B",
                 "vendor_type": "PARTNER",
-                "zone_id": zone_a_id,
+                "campus_ids": [cs3_id],
                 "map_x": 106.799,
                 "map_y": 10.962,
             },
@@ -504,6 +516,14 @@ async def test_admin_dynamic_ai_quota_minute_day_and_toggle(
     assert tight_res.status_code == 200
     assert tight_res.json()["data"]["per_minute_per_user"] == 2
     assert tight_res.json()["data"]["per_day_per_user"] == 3
+
+    # Bật feature flag AI để kiểm thử luồng chat & hạn mức động
+    enable_ai = await client.put(
+        "/api/v1/ops/feature-flags",
+        headers=admin,
+        json={"enable_ai_assistant": True},
+    )
+    assert enable_ai.status_code == 200
 
     # Gọi 2 lượt thành công -> lượt thứ 3 bị chặn AI_RATE_LIMIT_MINUTE
     r1 = await client.post("/api/v1/ai/chat", json={"message": "Xin chào LHU Mini Mart"})

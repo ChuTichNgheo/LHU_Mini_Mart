@@ -4,11 +4,42 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from enum import StrEnum
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.modules.deliveries.models import DeliveryTaskType, PickupTicketStatus
+
+
+class ShipperCheckpointType(StrEnum):
+    COLLECTING_AT_VENDOR = "COLLECTING_AT_VENDOR"
+    COLLECTED_VENDOR = "COLLECTED_VENDOR"
+    HEADING_TO_STATION = "HEADING_TO_STATION"
+    AT_STATION = "AT_STATION"
+
+
+class RecordShipperCheckpointRequest(BaseModel):
+    shipper_id: uuid.UUID | None = None
+    checkpoint_type: ShipperCheckpointType
+    target_id: uuid.UUID
+    slot_id: uuid.UUID | None = None
+    basket_used_units: int | None = Field(default=None, ge=0, le=500)
+    note: str | None = Field(default=None, max_length=160)
+
+
+class ShipperCheckpointOut(BaseModel):
+    shipper_id: uuid.UUID
+    checkpoint_type: ShipperCheckpointType
+    target_id: uuid.UUID
+    target_kind: Literal["VENDOR", "STATION"]
+    target_name: str
+    label: str
+    lat: float | None
+    lng: float | None
+    basket_used_units: int
+    basket_capacity_units: int
+    updated_at: datetime
 
 
 class IssuePickupTicketRequest(BaseModel):

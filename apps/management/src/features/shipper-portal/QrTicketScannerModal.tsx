@@ -135,18 +135,18 @@ export function QrTicketScannerModal({ open, onClose, onDetected }: QrTicketScan
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Quét QR vé Boarding Pass B482"
-      className="fixed inset-0 z-50 flex items-end justify-center bg-[#16213E]/65 p-0 sm:items-center sm:p-4"
+      aria-label="Quét QR vé nhận hàng"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[#111827]/60 p-0 sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md overflow-hidden rounded-t-3xl border border-[#D8E2EE] bg-[#FAF9F5] shadow-2xl sm:rounded-3xl"
+        className="w-full max-w-md overflow-hidden rounded-t-2xl border border-[#E2E8F0] bg-white shadow-2xl sm:rounded-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-[#D8E2EE] bg-[#16213E] px-4 py-3.5 text-[#FAF9F5]">
-          <div className="flex items-center gap-2 text-sm font-extrabold">
-            <QrCode className="h-4 w-4 text-[#F8B08E]" />
-            Quét QR vé Boarding Pass B482
+        <div className="flex items-center justify-between bg-[#0A4396] px-4 py-3.5 text-white">
+          <div className="flex items-center gap-2 text-sm font-bold">
+            <QrCode className="h-4 w-4" />
+            Quét QR vé nhận hàng B482
           </div>
           <button
             type="button"
@@ -159,7 +159,7 @@ export function QrTicketScannerModal({ open, onClose, onDetected }: QrTicketScan
         </div>
 
         <div className="space-y-3.5 p-4">
-          <div className="relative overflow-hidden rounded-2xl bg-[#0F172A]">
+          <div className="relative overflow-hidden rounded-xl bg-[#0F172A]">
             <video
               ref={videoRef}
               playsInline
@@ -168,44 +168,44 @@ export function QrTicketScannerModal({ open, onClose, onDetected }: QrTicketScan
             />
             {cameraActive && (
               <div
-                className="pointer-events-none absolute inset-6 rounded-2xl border-2 border-dashed border-[#D85A2A]"
+                className="pointer-events-none absolute inset-6 rounded-xl border-2 border-dashed border-[#60A5FA]"
                 aria-hidden="true"
               />
             )}
             {!cameraActive && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-4 text-center text-xs font-semibold text-[#A6B6D4]">
-                <Camera className="h-7 w-7 text-[#F8B08E]" />
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-4 text-center text-xs font-medium text-[#CBD5E1]">
+                <Camera className="h-7 w-7 text-[#60A5FA]" />
                 <span>{cameraError ?? "Đang bật camera sau..."}</span>
               </div>
             )}
           </div>
 
           {cameraError && cameraActive && (
-            <p className="rounded-xl border border-[#F6DCA8] bg-[#FEF6E7] px-3 py-2 text-[11px] font-bold text-[#9A5E0A]">
+            <p className="rounded-lg border border-[#FDE68A] bg-[#FEF3C7] px-3 py-2 text-[11px] font-semibold text-[#B45309]">
               {cameraError}
             </p>
           )}
 
           <form onSubmit={handleManualSubmit} className="space-y-2">
-            <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[#52607A]">
-              Hoặc nhập nhanh mã vé / chuỗi QR (1 tay)
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
+              Hoặc nhập nhanh mã vé / chuỗi QR
             </label>
             <div className="flex gap-2">
               <input
                 value={manualInput}
                 onChange={(e) => setManualInput(e.target.value)}
                 placeholder="VD: B482 hoặc LHU:B482:4821"
-                className="h-11 flex-1 rounded-xl border border-[#D8E2EE] bg-white px-3 font-mono text-sm font-bold uppercase text-[#16213E] focus:border-[#D85A2A] focus:outline-none"
+                className="h-11 flex-1 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 font-mono text-sm font-bold uppercase text-[#111827] focus:border-[#0A4396] focus:bg-white focus:outline-none"
               />
               <button
                 type="submit"
-                className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-[#D85A2A] px-4 text-xs font-extrabold text-white hover:bg-[#BF481C]"
+                className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-[#0A4396] px-4 text-xs font-semibold text-white hover:bg-[#08357A]"
               >
                 <Search className="h-4 w-4" />
                 Khớp vé
               </button>
             </div>
-            {manualError && <p className="text-xs font-bold text-red-700">{manualError}</p>}
+            {manualError && <p className="text-xs font-semibold text-[#DC2626]">{manualError}</p>}
           </form>
         </div>
       </div>

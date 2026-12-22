@@ -16,6 +16,7 @@ from app.core.rbac import CurrentUser, UserRole, get_current_user, require_roles
 from app.core.security import create_self_hosted_captcha_challenge
 from app.modules.auth import service
 from app.modules.auth.schemas import (
+    AuthPublicConfigOut,
     AuthTokenResponse,
     GoogleOAuthLoginRequest,
     PasswordLoginRequest,
@@ -38,6 +39,22 @@ _captcha_rate_limit = rate_limit_dependency(
     window_seconds=60,
     scope="captcha",
 )
+
+
+@router.get("/config", response_model=ApiResponse[AuthPublicConfigOut])
+async def get_auth_config(request: Request) -> ApiResponse[AuthPublicConfigOut]:
+    """Trả về cấu hình xác thực công khai (Google OAuth, Captcha, chính sách khóa brute-force)."""
+    cfg = get_settings()
+    google_client_id = cfg.GOOGLE_CLIENT_ID.strip() or None
+    data = AuthPublicConfigOut(
+        google_oauth_enabled=bool(google_client_id),
+        google_client_id=google_client_id,
+        captcha_provider=cfg.effective_captcha_provider,
+        captcha_required_after_failures=cfg.CAPTCHA_REQUIRED_AFTER_FAILURES,
+        max_failed_login_attempts=service.MAX_FAILED_LOGIN_ATTEMPTS,
+        account_lockout_minutes=service.ACCOUNT_LOCKOUT_MINUTES,
+    )
+    return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
 
 
 @router.post(

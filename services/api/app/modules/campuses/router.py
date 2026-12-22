@@ -9,15 +9,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.errors import ApiResponse
+from app.core.geo import MapPinUpdate
 from app.core.rbac import CurrentUser, UserRole, require_roles
 from app.modules.campuses import service
 from app.modules.campuses.models import CampusStatus
 from app.modules.campuses.schemas import (
+    CampusBulkStatusUpdate,
     CampusCreate,
     CampusOut,
     CampusUpdate,
-    DeliveryZoneCreate,
-    DeliveryZoneOut,
     LocationEligibilityOut,
     PickupLocationCreate,
     PickupLocationOut,
@@ -28,38 +28,14 @@ from app.modules.campuses.schemas import (
 router = APIRouter(prefix="/api/v1/campuses", tags=["Campuses"])
 
 
-@router.get("/zones", response_model=ApiResponse[list[DeliveryZoneOut]])
-async def get_zones(
-    request: Request,
-    db: AsyncSession = Depends(get_db),
-) -> ApiResponse[list[DeliveryZoneOut]]:
-    data = await service.list_zones(db)
-    return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
-
-
-@router.post(
-    "/zones",
-    status_code=status.HTTP_201_CREATED,
-    response_model=ApiResponse[DeliveryZoneOut],
-)
-async def create_zone(
-    request: Request,
-    payload: DeliveryZoneCreate,
-    admin: CurrentUser = Depends(require_roles(UserRole.ADMIN)),
-    db: AsyncSession = Depends(get_db),
-) -> ApiResponse[DeliveryZoneOut]:
-    data = await service.create_zone(db, payload, admin)
-    return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
-
-
 @router.get("", response_model=ApiResponse[list[CampusOut]])
 async def get_campuses(
     request: Request,
     campus_status: CampusStatus | None = Query(default=None, alias="status"),
-    zone_id: uuid.UUID | None = Query(default=None),
+    is_pinned: bool | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
 ) -> ApiResponse[list[CampusOut]]:
-    data = await service.list_campuses(db, status=campus_status, zone_id=zone_id)
+    data = await service.list_campuses(db, status=campus_status, is_pinned=is_pinned)
     return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
 
 
@@ -85,6 +61,29 @@ async def seed_default_campuses(
     db: AsyncSession = Depends(get_db),
 ) -> ApiResponse[SeedCampusesResult]:
     data = await service.seed_default_lhu_campuses(db, admin)
+    return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.patch("/bulk-status", response_model=ApiResponse[list[CampusOut]])
+async def bulk_update_status(
+    request: Request,
+    payload: CampusBulkStatusUpdate,
+    admin: CurrentUser = Depends(require_roles(UserRole.ADMIN)),
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[list[CampusOut]]:
+    data = await service.bulk_update_campus_status(db, payload, admin)
+    return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.patch("/{campus_id}/pin", response_model=ApiResponse[CampusOut])
+async def pin_campus(
+    request: Request,
+    campus_id: uuid.UUID,
+    payload: MapPinUpdate,
+    admin: CurrentUser = Depends(require_roles(UserRole.ADMIN)),
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[CampusOut]:
+    data = await service.update_campus_pin(db, campus_id, payload, admin)
     return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
 
 

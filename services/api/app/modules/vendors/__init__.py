@@ -3,6 +3,7 @@
 from app.modules.vendors.models import (
     ComplianceStatus,
     Vendor,
+    VendorCampus,
     VendorCommissionHistory,
     VendorCompliance,
     VendorConfirmationMode,
@@ -14,6 +15,7 @@ from app.modules.vendors.router import router
 __all__ = [
     "ComplianceStatus",
     "Vendor",
+    "VendorCampus",
     "VendorCommissionHistory",
     "VendorCompliance",
     "VendorConfirmationMode",

@@ -1,7 +1,7 @@
 "use client";
 
 import type { Order, PickupTicket } from "@lhu-mini-mart/shared-types";
-import { CheckCircle, Key, Package, QrCode, ShieldCheck } from "@phosphor-icons/react";
+import { CheckCircle2, KeyRound, Package, QrCode, ShieldCheck } from "lucide-react";
 import { useMemo } from "react";
 
 interface PickupTicketCardProps {
@@ -10,10 +10,6 @@ interface PickupTicketCardProps {
   compact?: boolean;
 }
 
-/**
- * Sinh ma trận họa tiết QR nhận diện nhanh từ mã nhận hàng (B482 + PIN)
- * để tạo điểm nhấn thị giác Boarding Pass, không chứa PII.
- */
 function buildTicketVisualCells(seed: string): boolean[] {
   let hash = 2166136261;
   for (let i = 0; i < seed.length; i += 1) {
@@ -23,8 +19,7 @@ function buildTicketVisualCells(seed: string): boolean[] {
   const cells: boolean[] = [];
   for (let r = 0; r < 7; r += 1) {
     for (let c = 0; c < 7; c += 1) {
-      const isCorner =
-        (r < 2 && c < 2) || (r < 2 && c > 4) || (r > 4 && c < 2);
+      const isCorner = (r < 2 && c < 2) || (r < 2 && c > 4) || (r > 4 && c < 2);
       if (isCorner) {
         cells.push(true);
       } else {
@@ -37,10 +32,10 @@ function buildTicketVisualCells(seed: string): boolean[] {
 }
 
 /**
- * Thẻ Boarding Pass nhận hàng tại trạm LHU (Ngăn A–F) chuẩn Cool Blueprint × Deep Navy:
- * Nền Deep Navy #16213E, nhấn Terracotta #D85A2A, viền răng cưa + 2 khuyết bán nguyệt,
- * mã 4 ký tự JetBrains Mono siêu rõ ngoài nắng Biên Hòa.
- * Privacy-by-Design: Tuyệt đối không lộ MSSV, họ tên đầy đủ hay SĐT.
+ * Thẻ nhận hàng tại Trạm Ngăn A–F (Royal Blue Minimalist):
+ * - Nền trắng sạch, viền & điểm nhấn Royal Blue #0A4396.
+ * - Mã nhận 4 ký tự (VD: B482) + Ngăn B + QR nhận diện.
+ * - Privacy-by-Design: tuyệt đối không hiển thị MSSV, họ tên đầy đủ hay SĐT.
  */
 export function PickupTicketCard({ ticket, order, compact = false }: PickupTicketCardProps) {
   const qrPayload = `LHU:${ticket.pickup_code}:${ticket.verify_pin}`;
@@ -48,48 +43,52 @@ export function PickupTicketCard({ ticket, order, compact = false }: PickupTicke
   const isReceived = ticket.status === "RECEIVED" || order.order_status === "COMPLETED";
 
   return (
-    <div className="relative overflow-hidden rounded-3xl border border-[#2A3B63] bg-[#16213E] text-[#FAF9F5] shadow-xl">
-      {/* Dải màu Terracotta đỉnh thẻ */}
-      <div className="flex items-center justify-between gap-2 bg-[#D85A2A] px-5 py-2 text-white">
-        <span className="font-mono-code inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider">
-          <Package size={15} weight="fill" aria-hidden="true" />
-          LHU BOARDING PASS // NGĂN {ticket.compartment}
+    <div className="relative overflow-hidden rounded-2xl border-2 border-[#0A4396] bg-white text-[#111827] shadow-xs">
+      {/* Header Royal Blue */}
+      <div className="flex items-center justify-between gap-2 bg-[#0A4396] px-4 py-2.5 text-white">
+        <span className="inline-flex items-center gap-1.5 text-xs font-semibold">
+          <Package className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
+          Phiếu nhận hàng · Ngăn {ticket.compartment}
         </span>
-        <span className="font-mono-code rounded-full bg-white/20 px-2.5 py-0.5 text-[10px] font-extrabold">
+        <span className="tabular-nums rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-bold">
           #{order.short_code}
         </span>
       </div>
 
-      {/* Phần trên: Mã 4 ký tự + PIN phụ + QR nhận diện */}
-      <div className={`relative ${compact ? "px-4 py-4" : "px-5 py-5"}`}>
-        <div className="flex items-center justify-between gap-3">
+      {/* Main Code + QR */}
+      <div className={compact ? "px-4 py-4" : "px-5 py-5"}>
+        <div className="flex items-center justify-between gap-4">
           <div>
-            <p className="font-mono-code text-[10px] font-semibold uppercase tracking-widest text-[#A6B6D4]">
-              MÃ NHẬN HÀNG 4 KÝ TỰ
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
+              Mã nhận hàng 4 ký tự
             </p>
             <p
-              className={`font-mono-code mt-1 font-black tracking-[0.14em] text-white ${
+              className={`tabular-nums mt-1 font-bold tracking-[0.14em] text-[#0A4396] ${
                 compact ? "text-4xl" : "text-5xl"
               }`}
             >
               {ticket.pickup_code}
             </p>
-            <div className="mt-2 inline-flex items-center gap-2 rounded-xl border border-white/12 bg-white/8 px-3 py-1.5">
-              <Key size={14} weight="duotone" className="text-[#FBBF24]" aria-hidden="true" />
-              <span className="text-[11px] font-semibold text-[#D5DFEE]">PIN phụ:</span>
-              <span className="font-mono-code text-base font-extrabold tracking-widest text-[#FBBF24]">
-                {ticket.verify_pin}
+            <div className="mt-2.5 flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#EBF3FF] px-2.5 py-1 text-xs font-semibold text-[#0A4396]">
+                Ngăn {ticket.compartment}
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-[#F5F7FA] px-2.5 py-1 text-xs font-medium text-[#64748B]">
+                <KeyRound className="h-3.5 w-3.5 text-[#0A4396]" strokeWidth={2} aria-hidden="true" />
+                PIN:
+                <strong className="tabular-nums font-bold text-[#111827]">
+                  {ticket.verify_pin}
+                </strong>
               </span>
             </div>
           </div>
 
-          {/* Ô QR gọn sẵn sàng cho Shipper v2 quét */}
-          <div className="flex shrink-0 flex-col items-center rounded-2xl bg-[#FAF9F5] p-2.5 text-[#16213E] shadow-sm">
+          <div className="flex shrink-0 flex-col items-center rounded-xl border border-[#E5E7EB] bg-[#F5F7FA] p-2.5">
             <svg
               viewBox="0 0 70 70"
               className="h-16 w-16"
               role="img"
-              aria-label={`Mã nhận diện vé ${ticket.pickup_code}`}
+              aria-label={`Mã QR phiếu nhận hàng ${ticket.pickup_code}`}
             >
               {cells.map((filled, i) => {
                 if (!filled) return null;
@@ -103,47 +102,47 @@ export function PickupTicketCard({ ticket, order, compact = false }: PickupTicke
                     width={8}
                     height={8}
                     rx={1.5}
-                    fill="#16213E"
+                    fill="#0A4396"
                   />
                 );
               })}
             </svg>
-            <span className="font-mono-code mt-1 inline-flex items-center gap-0.5 text-[9px] font-extrabold text-[#52607A]">
-              <QrCode size={10} weight="bold" aria-hidden="true" />
+            <span className="tabular-nums mt-1 inline-flex items-center gap-0.5 text-[10px] font-bold text-[#0A4396]">
+              <QrCode className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
               {ticket.pickup_code}
             </span>
           </div>
         </div>
       </div>
 
-      {/* Đường răng cưa cắt ngang + 2 khuyết bán nguyệt 2 bên */}
+      {/* Perforated Divider */}
       <div className="relative flex items-center" aria-hidden="true">
-        <span className="-ml-3 h-6 w-6 shrink-0 rounded-full bg-[#EDF3FA]" />
-        <div className="mx-1 flex-1 border-t-2 border-dashed border-white/20" />
-        <span className="-mr-3 h-6 w-6 shrink-0 rounded-full bg-[#EDF3FA]" />
+        <span className="-ml-3 h-5 w-5 shrink-0 rounded-full border-r border-[#0A4396] bg-[#F5F7FA]" />
+        <div className="mx-1 flex-1 border-t border-dashed border-[#CBD5E1]" />
+        <span className="-mr-3 h-5 w-5 shrink-0 rounded-full border-l border-[#0A4396] bg-[#F5F7FA]" />
       </div>
 
-      {/* Phần chân vé: Hướng dẫn Privacy-by-Design */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-5 pb-4 pt-3 text-xs text-[#D5DFEE]">
-        <p className="leading-relaxed">
-          Đọc mã <strong className="font-mono-code text-[#F8B08E]">{ticket.pickup_code}</strong> +
-          PIN cho Shipper tại <strong className="text-white">Ngăn {ticket.compartment}</strong>.
+      {/* Footer Privacy-by-Design */}
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-[#F5F7FA]/60 px-4 py-3 text-xs text-[#64748B]">
+        <p>
+          Đọc mã <strong className="tabular-nums text-[#0A4396]">{ticket.pickup_code}</strong> +
+          PIN tại <strong className="text-[#111827]">Ngăn {ticket.compartment}</strong>.
         </p>
         <span
-          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
+          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
             isReceived
-              ? "bg-[#1F7A72] text-white"
-              : "border border-white/15 bg-white/8 text-[#A6B6D4]"
+              ? "bg-emerald-50 text-emerald-700"
+              : "bg-[#EBF3FF] text-[#0A4396]"
           }`}
         >
           {isReceived ? (
             <>
-              <CheckCircle size={12} weight="fill" aria-hidden="true" />
-              Đã bàn giao
+              <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
+              Đã nhận hàng
             </>
           ) : (
             <>
-              <ShieldCheck size={12} weight="duotone" aria-hidden="true" />
+              <ShieldCheck className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
               Ẩn MSSV · SĐT
             </>
           )}

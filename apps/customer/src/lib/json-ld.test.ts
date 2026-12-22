@@ -69,11 +69,11 @@ describe("JSON-LD Schema builders", () => {
   it("normalizes www cover image URLs and emits WebPage mainEntityOfPage in Article schema", () => {
     const post = {
       ...FALLBACK_BLOG_DETAILS[0],
-      cover_image_url: "https://www.lhumart.vn/images/clay/food.jpg",
+      cover_image_url: "https://www.lhumart.vn/uploads/com-tam-lhu.webp",
     };
     const article = buildArticleSchema(siteUrl, post);
     expect(article["@type"]).toBe("Article");
-    expect(article.image).toEqual(["https://lhumart.vn/images/clay/food.jpg"]);
+    expect(article.image).toEqual(["https://lhumart.vn/uploads/com-tam-lhu.webp"]);
     expect(article.inLanguage).toBe("vi-VN");
     expect(article.mainEntityOfPage).toEqual({
       "@type": "WebPage",

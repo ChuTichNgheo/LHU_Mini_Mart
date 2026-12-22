@@ -1,10 +1,9 @@
-"""Module Campuses — Phân vùng, 9 địa điểm LHU & phòng giao dự phòng."""
+"""Module Campuses — 9 địa điểm LHU (Campus-First), ghim bản đồ & phòng giao dự phòng."""
 
 from app.modules.campuses.models import (
     Campus,
     CampusShortCode,
     CampusStatus,
-    DeliveryZone,
     PickupLocation,
     PickupLocationType,
 )
@@ -14,7 +13,6 @@ __all__ = [
     "Campus",
     "CampusShortCode",
     "CampusStatus",
-    "DeliveryZone",
     "PickupLocation",
     "PickupLocationType",
     "router",

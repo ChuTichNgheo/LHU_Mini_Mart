@@ -48,10 +48,11 @@ def _validate_vn_phone(value: str | None) -> str | None:
 
 class RegisterRequest(BaseModel):
     email: str = Field(..., max_length=254)
-    password: str = Field(..., min_length=8, max_length=128)
+    password: str = Field(..., min_length=1, max_length=128)
     full_name: str = Field(..., min_length=2, max_length=120)
     member_code: str | None = Field(default=None, max_length=20)
     phone: str | None = Field(default=None, max_length=15)
+    default_campus_id: uuid.UUID | None = None
 
     @field_validator("email")
     @classmethod
@@ -147,3 +148,14 @@ class AuthTokenResponse(BaseModel):
     token_type: Literal["Bearer"] = "Bearer"
     expires_in_seconds: int
     user: UserProfileOut
+
+
+class AuthPublicConfigOut(BaseModel):
+    """Khớp AuthPublicConfigSchema trong packages/shared-types/src/auth.ts."""
+
+    google_oauth_enabled: bool
+    google_client_id: str | None = None
+    captcha_provider: str
+    captcha_required_after_failures: int
+    max_failed_login_attempts: int
+    account_lockout_minutes: int

@@ -1,6 +1,6 @@
 # Thiết kế Cơ sở Dữ liệu — LHU Mini Mart (Database ERD)
 
-Cơ sở dữ liệu PostgreSQL (quản lý schema bằng Alembic `0001` → `0007`) phục vụ mô hình **Campus Marketplace 3 Nguồn Hàng** (`LHU_RETAIL`, `PARTNER_FOOD`, `STUDENT_SHOP`), hỗ trợ giỏ đa nguồn, kiểm soát công suất 3 lớp, trạm ngăn `A–F`, tự giao sân trường `CAMPUS_MEETUP`, SEO/Reviews/CMS, cấu hình động có snapshot và sổ đối soát chống chi trả trùng.
+Cơ sở dữ liệu PostgreSQL (quản lý schema bằng Alembic `0001` → `0008`) phục vụ mô hình **Campus-First Marketplace 3 Nguồn Hàng** (`LHU_RETAIL`, `PARTNER_FOOD`, `STUDENT_SHOP`), hỗ trợ giỏ đa nguồn, kiểm soát công suất 3 lớp, trạm ngăn `A–F`, tự giao sân trường `CAMPUS_MEETUP`, gắn ghim bản đồ WGS84 (`is_pinned`), SEO/Reviews/CMS, cấu hình động có snapshot và sổ đối soát chống chi trả trùng.
 
 > **Bất biến Migration:** Mọi thay đổi bảng/cột đều phải tạo file Alembic mới trong `services/api/alembic/versions/` và cập nhật ngay tài liệu này. Không sửa đè file migration đã chạy trên Production.
 
@@ -15,10 +15,12 @@ erDiagram
     users ||--o| shippers : acts_as
     users ||--o{ product_reviews : writes
 
-    delivery_zones ||--o{ campuses : contains
-    delivery_zones ||--o{ pickup_stations : hosts
-    delivery_zones ||--o{ shippers : assigned_to
     campuses ||--o{ pickup_locations : has_rooms
+    campuses ||--o{ pickup_stations : hosts
+    vendors ||--o{ vendor_campuses : serves
+    campuses ||--o{ vendor_campuses : served_by
+    shippers ||--o{ shipper_campuses : covers
+    campuses ||--o{ shipper_campuses : covered_by
 
     delivery_slots ||--o{ allocation_snapshots : locks_config
     delivery_slots ||--o{ orders : scheduled_for
@@ -43,28 +45,29 @@ erDiagram
 
 ---
 
-## 2. Danh sách Bảng & Trường Trọng yếu (Đồng bộ tới Migration `0007`)
+## 2. Danh sách Bảng & Trường Trọng yếu (Đồng bộ tới Migration `0008`)
 
 ### Nhóm A — Người dùng & Xác thực
 | Bảng | Vai trò | Trường trọng yếu |
 | :--- | :--- | :--- |
 | `users` | Tài khoản chung | `id`, `google_sub`, `email`, `full_name`, `member_code` (MSSV/MGV), `phone`, `role` (`CUSTOMER/VENDOR/SHIPPER/ADMIN`), `lhu_verified_status`, `default_campus_id`, `default_location_id` |
 
-### Nhóm B — Địa điểm, Bản đồ & Cấu hình Phân bổ Động
+### Nhóm B — Địa điểm, Bản đồ & Cấu hình Phân bổ Động (Campus-First)
 | Bảng | Vai trò | Trường trọng yếu |
 | :--- | :--- | :--- |
-| `delivery_zones` | Vùng giao hàng | `id`, `code` (`ZONE_A`, `ZONE_B`...), `name`, `is_active` |
-| `campuses` | 9 địa điểm LHU (`1–6, D, K, T`) | `id`, `short_code` (`1..6`, `D`, `K`, `T`), `name`, `zone_id`, `status` (`ACTIVE/LOCKED/COMING_SOON`), `map_x`, `map_y` |
+| `campuses` | 9 địa điểm LHU (`1–6, D, K, T`) | `id`, `short_code` (`1..6`, `D`, `K`, `T`), `name`, `status` (`ACTIVE/LOCKED/COMING_SOON`), `map_x` *(lng WGS84, nullable)*, `map_y` *(lat WGS84, nullable)*, `is_pinned` *(0008)* |
 | `pickup_locations` | Phòng học / Thư viện / KTX / Lab | `id`, `campus_id`, `building`, `room_code`, `location_type` (`CLASSROOM/LAB/LIBRARY/DORM`), `delivery_enabled`, `drop_spot_note`, `blocked_time_windows` |
-| `pickup_stations` | Trạm nhận hàng sân trường | `id`, `zone_id`, `campus_id`, `name`, `compartments` (`['A'..'F']`), `status` (`OPEN/PAUSED/CLOSED`), `map_x`, `map_y` |
+| `pickup_stations` | Trạm nhận hàng sân trường | `id`, `campus_id`, `name`, `compartments` (`['A'..'F']`), `status` (`OPEN/PAUSED/CLOSED`), `map_x`, `map_y`, `is_pinned` *(0008)* |
 | `delivery_slots` | Khung giờ / đợt giao | `id`, `code`, `label`, `order_cutoff_at`, `collect_start_at`, `pickup_start_at`, `pickup_end_at`, `reminder_at`, `is_active` |
-| `shippers` | Nhân sự thu gom & giao hàng | `id`, `user_id`, `zone_id`, `basket_capacity_units`, `status` |
-| `allocation_snapshots` | Khóa cấu hình theo từng đợt | `id`, `slot_id`, `service_date`, `zone_config_json`, `station_config_json`, `shipper_assignment_json`, `fee_rules_json`, `locked_at` |
+| `shippers` | Nhân sự thu gom & giao hàng | `id`, `user_id`, `basket_capacity_units`, `status` |
+| `shipper_campuses` | Quan hệ N–N Shipper ↔ Cơ sở *(0008)* | `shipper_id`, `campus_id` *(PK tổ hợp, index 2 chiều)* |
+| `vendor_campuses` | Quan hệ N–N Quán/Kho/Shop SV ↔ Cơ sở *(0008)* | `vendor_id`, `campus_id` *(PK tổ hợp, index 2 chiều)* |
+| `allocation_snapshots` | Khóa cấu hình theo từng đợt | `id`, `slot_id`, `service_date`, `campus_routes_json` *(0008)*, `station_config_json`, `shipper_assignment_json`, `fee_rules_json`, `locked_at` |
 
 ### Nhóm C — Quán Đối tác, Shop Sinh viên, Sản phẩm & Tồn kho
 | Bảng | Vai trò | Trường trọng yếu |
 | :--- | :--- | :--- |
-| `vendors` | Quán đối tác, Kho LHU & Shop SV | `id`, `owner_user_id`, `slug`, `name`, `vendor_type` (`PARTNER/LHU_INTERNAL/STUDENT_SHOP`), `zone_id`, `confirmation_mode`, `vendor_status`, `total_portions_per_slot`, `current_commission_rate`, `approval_status` *(0007)*, `student_faculty`, `student_card_photo_url`, `supported_fulfillment`, `map_x`, `map_y` |
+| `vendors` | Quán đối tác, Kho LHU & Shop SV | `id`, `owner_user_id`, `slug`, `name`, `vendor_type` (`PARTNER/LHU_INTERNAL/STUDENT_SHOP`), `confirmation_mode`, `vendor_status`, `total_portions_per_slot`, `current_commission_rate`, `approval_status` *(0007)*, `student_faculty`, `student_card_photo_url`, `supported_fulfillment`, `map_x`, `map_y`, `is_pinned` *(0008)* |
 | `vendor_compliance` | Hồ sơ pháp lý (NĐ 248/2026) | `vendor_id`, `ekyc_status`, `legal_entity_info`, `food_safety_status`, `contract_signed_at`, `payout_bank_account`, `is_eligible` |
 | `vendor_commission_history` | Lịch sử hoa hồng | `id`, `vendor_id`, `rate`, `effective_from`, `effective_to` |
 | `vendor_dish_memory` | Trí nhớ tên món & giá cũ riêng từng quán | `id`, `vendor_id`, `dish_name_normalized`, `display_name`, `last_confirmed_price`, `sample_image_url`, `updated_at` |
@@ -92,6 +95,6 @@ erDiagram
 | `product_reviews` | Đánh giá O2O có ảnh *(0006)* | `id`, `product_id`, `order_id`, `user_id`, `rating`, `comment`, `photo_urls`, `status` (`PUBLISHED/HIDDEN`), `created_at` |
 | `blog_posts` | Bài viết Shoppable Blog SEO | `id`, `slug`, `category`, `title`, `content_md`, `seo_title`, `seo_description`, `is_published`, `published_at` |
 | `notifications` | Thông báo đơn & nhắc trạm | `id`, `user_id`, `channel`, `title`, `body`, `is_read`, `created_at` |
-| `site_settings` | Feature Flags & cấu hình hệ thống *(0006)* | `key`, `value_json`, `updated_by`, `updated_at` |
+| `site_settings` | Feature Flags & cấu hình hệ thống *(0006, 0008)* | `key` *(gồm `map_bounds`, `campus_presets`, hạn mức AI)*, `value_json`, `updated_by`, `updated_at` |
 | `webhook_logs` | Nhật ký Webhook SePay hỗ trợ Replay *(0006)* | `id`, `provider`, `event_key`, `payload_json`, `status`, `error_message`, `replayed_at`, `created_at` |
 | `audit_logs` | Nhật ký kiểm toán thao tác quan trọng | `id`, `actor_id`, `actor_role`, `action`, `target_table`, `target_id`, `payload_json`, `created_at` |

@@ -19,7 +19,9 @@ from app.modules.deliveries.schemas import (
     HandoverTicketRequest,
     IssuePickupTicketRequest,
     PickupTicketOut,
+    RecordShipperCheckpointRequest,
     ShipperBasketStatusOut,
+    ShipperCheckpointOut,
 )
 
 router = APIRouter(prefix="/api/v1/deliveries", tags=["Deliveries"])
@@ -116,4 +118,24 @@ async def get_basket_status(
     db: AsyncSession = Depends(get_db),
 ) -> ApiResponse[ShipperBasketStatusOut]:
     data = await service.get_shipper_basket_status(db, shipper_id, slot_id)
+    return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.get("/checkpoints", response_model=ApiResponse[list[ShipperCheckpointOut]])
+async def list_checkpoints(
+    request: Request,
+    _actor: CurrentUser = Depends(require_roles(UserRole.SHIPPER, UserRole.ADMIN)),
+) -> ApiResponse[list[ShipperCheckpointOut]]:
+    data = service.list_shipper_checkpoints()
+    return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.post("/checkpoints", response_model=ApiResponse[ShipperCheckpointOut])
+async def record_checkpoint(
+    request: Request,
+    payload: RecordShipperCheckpointRequest,
+    actor: CurrentUser = Depends(require_roles(UserRole.SHIPPER, UserRole.ADMIN)),
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[ShipperCheckpointOut]:
+    data = await service.record_shipper_checkpoint(db, payload, actor)
     return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))

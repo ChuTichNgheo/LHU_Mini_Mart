@@ -22,7 +22,7 @@ from app.modules.catalog.schemas import (
     ProductVendorSummary,
     SeedCategoriesResult,
 )
-from app.modules.vendors.models import Vendor, VendorType
+from app.modules.vendors.models import Vendor, VendorCampus, VendorType
 
 # 4 ngành cốt lõi + Tiện ích + Góc Sinh Viên LHU (Marketplace)
 _DEFAULT_CATEGORIES: tuple[tuple[str, str, str, str, int, bool], ...] = (
@@ -128,6 +128,7 @@ async def list_products(
     category_slug: str | None = None,
     source_type: ProductSourceType | None = None,
     vendor_id: uuid.UUID | None = None,
+    campus_id: uuid.UUID | None = None,
     budget_tier: BudgetFilterTier | None = None,
     q: str | None = None,
     only_active: bool = True,
@@ -146,6 +147,12 @@ async def list_products(
         stmt = stmt.where(Product.source_type == source_type.value)
     if vendor_id is not None:
         stmt = stmt.where(Product.vendor_id == vendor_id)
+    if campus_id is not None:
+        stmt = stmt.where(
+            Product.vendor_id.in_(
+                select(VendorCampus.vendor_id).where(VendorCampus.campus_id == campus_id)
+            )
+        )
     if category_slug is not None:
         stmt = stmt.join(Category, Category.id == Product.category_id).where(
             Category.slug == category_slug.strip().lower()

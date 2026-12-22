@@ -15,7 +15,6 @@ from app.core.events import OPS_LIVE_CHANNEL, event_bus
 from app.core.rbac import CurrentUser, UserRole
 from app.core.telegram import send_telegram_alert
 from app.modules.auth.models import User
-from app.modules.campuses.models import DeliveryZone
 from app.modules.catalog.models import Category, Product, ProductSourceType
 from app.modules.catalog.schemas import ProductOut
 from app.modules.catalog.service import _ensure_unique_product_slug
@@ -32,14 +31,21 @@ from app.modules.student_shops.schemas import (
 from app.modules.vendors.models import (
     ApprovalStatus,
     Vendor,
+    VendorCampus,
     VendorCommissionHistory,
     VendorCompliance,
     VendorConfirmationMode,
     VendorStatus,
     VendorType,
 )
-from app.modules.vendors.schemas import VendorOut
-from app.modules.vendors.service import _ensure_unique_vendor_slug
+from app.modules.vendors.schemas import VendorCampusesUpdate, VendorOut
+from app.modules.vendors.service import (
+    _ensure_unique_vendor_slug,
+    hydrate_vendor_out,
+    hydrate_vendors_out,
+    replace_vendor_campuses,
+    validate_campus_ids,
+)
 
 DEFAULT_STUDENT_COMMISSION_RATE = 0.03
 
@@ -62,8 +68,7 @@ async def apply_student_shop(
             code="STUDENT_SHOP_ALREADY_EXISTS",
         )
 
-    if await db.get(DeliveryZone, payload.zone_id) is None:
-        raise NotFoundError(message="Không tìm thấy vùng giao hàng", code="ZONE_NOT_FOUND")
+    valid_campus_ids = await validate_campus_ids(db, payload.campus_ids)
 
     slug = await _ensure_unique_vendor_slug(db, payload.name)
     shop = Vendor(
@@ -74,13 +79,13 @@ async def apply_student_shop(
         cover_image_url=payload.cover_image_url,
         story=payload.story.strip(),
         vendor_type=VendorType.STUDENT_SHOP.value,
-        zone_id=payload.zone_id,
         confirmation_mode=VendorConfirmationMode.SELF_MANAGED.value,
         vendor_status=VendorStatus.PAUSED.value,
         total_portions_per_slot=50,
         current_commission_rate=DEFAULT_STUDENT_COMMISSION_RATE,
         map_x=payload.map_x,
         map_y=payload.map_y,
+        is_pinned=payload.is_pinned,
         student_faculty=payload.student_faculty.strip(),
         student_card_photo_url=payload.student_card_photo_url,
         approval_status=ApprovalStatus.PENDING_REVIEW.value,
@@ -88,6 +93,9 @@ async def apply_student_shop(
     )
     db.add(shop)
     await db.flush()
+
+    for cid in valid_campus_ids:
+        db.add(VendorCampus(vendor_id=shop.id, campus_id=cid))
 
     db.add(VendorCompliance(vendor_id=shop.id))
     db.add(
@@ -122,7 +130,39 @@ async def apply_student_shop(
             severity="INFO",
             settings=cfg,
         )
-    return VendorOut.model_validate(shop)
+    return await hydrate_vendor_out(db, shop)
+
+
+async def update_my_student_shop_campuses(
+    db: AsyncSession, payload: VendorCampusesUpdate, actor: CurrentUser
+) -> VendorOut:
+    """Chủ Shop Sinh viên cập nhật danh sách cơ sở LHU phục vụ."""
+    shop = (
+        await db.execute(
+            select(Vendor).where(
+                Vendor.owner_user_id == actor.id,
+                Vendor.vendor_type == VendorType.STUDENT_SHOP.value,
+            )
+        )
+    ).scalar_one_or_none()
+    if shop is None:
+        raise NotFoundError(
+            message="Bạn chưa đăng ký Shop Sinh viên LHU",
+            code="STUDENT_SHOP_NOT_FOUND",
+        )
+    valid_ids = await replace_vendor_campuses(db, shop.id, payload.campus_ids)
+    await record_audit_log(
+        db,
+        actor_id=actor.id,
+        actor_role=actor.role.value,
+        action="STUDENT_SHOP_CAMPUSES_UPDATED",
+        target_table="vendor_campuses",
+        target_id=shop.id,
+        payload_json={"campus_ids": [str(c) for c in valid_ids]},
+    )
+    await db.commit()
+    await db.refresh(shop)
+    return await hydrate_vendor_out(db, shop)
 
 
 async def get_my_student_shop(db: AsyncSession, actor: CurrentUser) -> MyStudentShopOut:
@@ -157,7 +197,7 @@ async def get_my_student_shop(db: AsyncSession, actor: CurrentUser) -> MyStudent
         1 for p in products if p.moderation_status == ApprovalStatus.APPROVED.value
     )
     return MyStudentShopOut(
-        shop=VendorOut.model_validate(shop),
+        shop=await hydrate_vendor_out(db, shop),
         products=[ProductOut.model_validate(p) for p in products],
         pending_product_count=pending_count,
         approved_product_count=approved_count,
@@ -296,7 +336,7 @@ async def list_pending_student_shops(db: AsyncSession) -> list[VendorOut]:
         .scalars()
         .all()
     )
-    return [VendorOut.model_validate(r) for r in rows]
+    return await hydrate_vendors_out(db, list(rows))
 
 
 async def review_student_shop(
@@ -337,7 +377,7 @@ async def review_student_shop(
     )
     await db.commit()
     await db.refresh(shop)
-    return VendorOut.model_validate(shop)
+    return await hydrate_vendor_out(db, shop)
 
 
 async def list_pending_student_products(db: AsyncSession) -> list[ProductOut]:

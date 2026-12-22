@@ -25,9 +25,9 @@ Tài liệu quy định toàn bộ luật nghiệp vụ chính thức của hệ
 
 ## 2. Xác thực, Phân quyền & Bảo vệ Dữ liệu Cá nhân
 
-1. **Đăng nhập & Chốt đơn:**
-   - Duyệt web & thêm giỏ tự do; chốt đơn qua **Google OAuth 1 chạm** (`@lhu.edu.vn` tự `VERIFIED`, Gmail thường mua bình thường kèm bổ sung SĐT/Cơ sở nhanh) hoặc tài khoản email/mật khẩu mạnh cho các vai trò quản trị/quán.
-   - Bảo mật đăng nhập: yêu cầu mật khẩu mạnh, **Rate Limit / khóa tạm khi đăng nhập sai nhiều lần** kết hợp Captcha.
+1. **Đăng ký, Đăng nhập & Chốt đơn:**
+   - Duyệt web & thêm giỏ tự do; đăng ký & đăng nhập thật bằng **Gmail / email `@lhu.edu.vn` + mật khẩu mạnh** (`POST /api/v1/auth/register` tạo role `CUSTOMER` kèm `default_campus_id` & trả JWT ngay; `POST /api/v1/auth/login` băm Argon2id) hoặc **Google OAuth 1 chạm** (tự ẩn nút Google nếu server chưa cấu hình `GOOGLE_CLIENT_ID`, kiểm tra qua `GET /api/v1/auth/config`).
+   - Bảo mật đăng nhập: bắt buộc mật khẩu mạnh (≥ 8 ký tự, chữ hoa, chữ thường, chữ số, ký tự đặc biệt), **Rate Limit + khóa tạm 15 phút sau 5 lần nhập sai liên tiếp** kết hợp Captcha tự lưu trữ, trả thông báo tiếng Việt rõ số lần sai & thời gian khóa còn lại.
 2. **Phân quyền 4 vai trò (RBAC — bắt buộc kiểm tra ở Backend):**
    - `CUSTOMER`: Khách mua hàng & người đăng ký Shop Sinh viên (`/ban-hang`).
    - `VENDOR`: Chủ quán đối tác — **do Admin tạo quán & cấp tài khoản 1 bước** (tự sinh/đặt mật khẩu mạnh, trả 1 lần để bàn giao), Admin toàn quyền **đặt lại mật khẩu** và **khóa/mở tài khoản** (khi khóa tự tạm ngưng nhận đơn và chặn ngay cả phiên JWT đang hoạt động, có `audit_logs`); chủ quán chỉ truy cập đơn, thực đơn và đối soát của chính quán mình.
@@ -47,6 +47,9 @@ Tài liệu quy định toàn bộ luật nghiệp vụ chính thức của hệ
 3. **Phòng Dự phòng (`pickup_locations`):**
    - Mỗi phòng có `delivery_enabled` độc lập và `blocked_time_windows` (khóa khi đang thi).
    - Phòng Lab thiết bị hoặc phòng khóa cửa mặc định `delivery_enabled = false`.
+4. **Chọn Cơ sở Hàng loạt & Phạm vi Quán theo Cơ sở (Campus-First):**
+   - Không chia vùng cứng A/B; Admin chọn nhiều cơ sở trực tiếp (hoặc theo nhóm lưu nhanh `site_settings.campus_presets`) để bật/tạm khóa hàng loạt (`PATCH /api/v1/campuses/bulk-status`) và gán Shipper phụ trách nhiều cơ sở (`shipper_campuses`).
+   - Mỗi Quán đối tác, Kho LHU hoặc Shop Sinh viên gắn danh sách cơ sở phục vụ riêng (`vendor_campuses`); Storefront lọc Quán & Sản phẩm theo đúng `campus_id` khách chọn.
 
 ---
 
@@ -58,7 +61,7 @@ Tài liệu quy định toàn bộ luật nghiệp vụ chính thức của hệ
    - **Quán đối tác:** Hạn mức tổng/đợt và theo từng món (`slot_item_caps`). **Khi quán mở thêm suất, chỉ cộng thêm `max_portions`, TUYỆT ĐỐI không reset `sold_portions` về 0.**
    - **Sức chứa Giỏ xe Shipper:** Quy đổi đơn vị (Cơm = `2đv`, Nước/Snack/VPP gọn = `1đv`). Chạm ngưỡng sức chứa HOẶC đến giờ khóa đợt là dừng nhận đơn mới cho đợt đó.
 3. **Giữ chỗ thanh toán (Payment Hold):** Đơn VietQR tự giữ suất/tồn kho tối đa **10 phút** (`payment_expires_at`); quá hạn chưa thanh toán worker nền tự động hủy & nhả suất/tồn kho.
-4. **Mã giảm giá (`promotions`):** Giảm cố định (VNĐ) hoặc phần trăm (%), kiểm tra đơn tối thiểu, thời hạn, giới hạn lượt dùng/user và phạm vi áp dụng.
+4. **Mã giảm giá (`promotions`):** Giảm cố định (VNĐ) hoặc phần trăm (%), kiểm tra đơn tối thiểu, thời hạn, giới hạn lượt dùng/user và phạm vi áp dụng. Seed mặc định idempotent (`POST /api/v1/promotions/seed-default` & `scripts/seed_presentation_ready.py`) ít nhất 2 mã hoạt động thật: `LHU10K` (giảm `10.000đ`, đơn từ `30.000đ`) và `SINHVIEN` (giảm `15%`, tối đa `15.000đ`, đơn từ `20.000đ`).
 5. **Xử lý thiếu món sau xác nhận:** Cho khách chủ động chọn bồi hoàn (**Hoàn tiền món thiếu / Voucher / Đổi món**), không tự ý đổi món.
 
 ---
@@ -99,7 +102,21 @@ Tài liệu quy định toàn bộ luật nghiệp vụ chính thức của hệ
 
 ## 8. Cấu hình Động, Đánh giá O2O & Tuân thủ Pháp lý
 
-- **Cấu hình phân bổ động (`allocation`):** Số trạm, phân vùng, phân công shipper, sức chứa giỏ xe, khung giờ và biểu phí đều chỉnh được bởi Admin và đóng băng bằng `allocation_snapshots` cho từng đợt đang chạy.
+- **Cấu hình phân bổ động Campus-First (`allocation`):** Không chia vùng cứng A/B; mọi Quán/Kho/Shop SV gắn trực tiếp danh sách cơ sở phục vụ (`vendor_campuses`), Shipper gắn linh hoạt nhiều cơ sở (`shipper_campuses`), hỗ trợ nhóm cơ sở lưu nhanh (`campus_presets`) và cấu hình khung/đa giác bản đồ (`map_bounds`) trong `site_settings`. Chỉ những cơ sở/trạm/quán Admin gắn ghim (`is_pinned = true`, tọa độ WGS84 `map_x`/`map_y`) mới hiện lên bản đồ điều phối. Toàn bộ tuyến `Shipper ↔ Cơ sở ↔ Trạm` và biểu phí được đóng băng bằng `allocation_snapshots.campus_routes_json` cho từng đợt đang chạy.
+- **Theo dõi Shipper theo Mốc Trạng thái (Checkpoint Tracking qua SSE):** Không chạy GPS nền liên tục gây hao pin và lộ riêng tư. Khi Shipper thao tác các mốc thực địa (`COLLECTING_AT_VENDOR` *Đang gom tại Quán X* → `COLLECTED_VENDOR` *Đã lấy xong* → `HEADING_TO_STATION` *Đang về Trạm CS Y* → `AT_STATION` *Đang đứng Trạm phát hàng*) qua `POST /api/v1/deliveries/checkpoints`, hệ thống kiểm tra quyền sở hữu tài khoản Shipper, tính sức chứa giỏ xe quy đổi và phát sự kiện SSE `SHIPPER_CHECKPOINT` lên kênh `ops:live` để `LhuCampusMap` tự di chuyển huy hiệu Shipper tới đúng ghim Quán/Trạm kèm giờ cập nhật.
 - **Đánh giá O2O (`reviews`):** Chỉ đơn đã hoàn tất mới được chấm sao + upload tối đa 4 ảnh WebP; Admin duyệt hiển thị (`PUBLISHED/HIDDEN`).
 - **Trợ lý AI toàn web & Hạn mức động (`ai_assistant`):** Chỉ dùng Google AI Studio Auth Key tiền tố `AQ.` (qua `generativelanguage.googleapis.com`, model mặc định `gemini-3.5-flash-lite`); tự nạp tri thức sống toàn website từ DB và lọc chống bịa `product_id`. Áp dụng hạn mức lượt gọi theo **1 phút & 1 ngày (giờ VN)** cho từng khách và toàn sàn, Admin điều chỉnh trực tiếp theo thời điểm tại **Admin → Dev Console** (lưu trong `site_settings`, hiệu lực ngay).
+- **Cơ chế Khóa mềm bằng Feature Flags (`site_settings.feature_flags`):**
+  - Toàn bộ cấu trúc DB và mã nguồn các tính năng nâng cao vẫn được bảo toàn (không xóa bảng, không sửa migration cũ), nhưng có thể bật/tắt linh hoạt theo giai đoạn qua khóa `feature_flags` trong `site_settings` (`GET /api/v1/config/flags` có cache Redis 60s; Admin cập nhật qua `PUT/PATCH /api/v1/ops/feature-flags` có ghi `audit_logs` và bắn SSE `FEATURE_FLAGS_UPDATED`).
+  - **Cấu hình mặc định hiện hành (5 cờ mở — chỉ khóa mềm 2 luồng thừa):**
+    - **Khóa mềm mặc định (`false`):**
+      - `enable_student_shop: false` — Ẩn `STUDENT_SHOP`, tuyến `/ban-hang`, `CAMPUS_MEETUP` và chặn API tạo shop/đơn meetup (`403 FEATURE_DISABLED`).
+      - `enable_express_delivery: false` — Ẩn giao liền `EXPRESS`, chỉ giữ giao theo đợt về Trạm Ngăn `A–F` (`STATION_BATCH`, ship `3.000đ`).
+    - **Mở mặc định (`true`, Admin vẫn bật/tắt tức thì được tại Cấu hình):**
+      - `enable_promotions: true` — Mã giảm giá (`LHU10K`, `SINHVIEN`) hoạt động thật trong Giỏ hàng & Checkout.
+      - `enable_blog_cms: true` — Blog/Cẩm nang (chuyên mục, tìm kiếm, bài viết liên quan tự bù đủ 4 bài) & CMS Admin.
+      - `enable_ai_assistant: true` — Trợ lý AI phía khách (dock nổi không che giỏ hàng) và chụp ảnh menu AI phía quán.
+      - `enable_reviews: true` — Đánh giá sản phẩm O2O & duyệt đánh giá Admin.
+      - `enable_admin_map_home: true` — Hiện mục Bản đồ MapLibre trong sidebar Admin (trang chủ Admin vẫn giữ là **Bảng Điều phối Đơn Live**).
+  - **Luồng lõi luôn mở:** `LHU_RETAIL` + `PARTNER_FOOD` (0% đội giá, 5% hoa hồng), `STATION_BATCH` (Trạm `A–F`, mã `B482`, phòng dự phòng), VietQR Napas/SePay SSE & COD, Form Liên hệ (`/lien-he` + Zalo/Facebook), Admin điều phối Hybrid (>5p SLA) + đối soát 95/5 xuất CSV, Vendor KDS 2 nút + tem 4 ô, Shipper 2 bước.
 - **Tuân thủ Pháp lý Việt Nam:** Đáp ứng yêu cầu thương mại điện tử theo Luật TMĐT `122/2025/QH15`, NĐ `248/2026/NĐ-CP` (Vendor Compliance / eKYC & ATTP), Luật DLCN `91/2025/QH15` và quy định an toàn trong khuôn viên ĐH Lạc Hồng.

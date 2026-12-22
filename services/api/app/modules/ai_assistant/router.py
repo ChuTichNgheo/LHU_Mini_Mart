@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.errors import ApiResponse
+from app.core.feature_flags import require_feature_flag
 from app.core.rate_limit import get_client_ip, rate_limit_dependency
 from app.core.rbac import CurrentUser, UserRole, require_roles
 from app.core.security import decode_access_token
@@ -32,6 +33,7 @@ router = APIRouter(prefix="/api/v1/ai", tags=["AI Assistant & FastMCP"])
 
 # Guardrail Lớp 4 cho luồng chụp menu quán đối tác
 _vendor_ai_rate_limit = rate_limit_dependency(limit=20, window_seconds=60, scope="ai_vendor")
+_require_ai_assistant = require_feature_flag("enable_ai_assistant")
 
 
 def _resolve_ai_client_key(request: Request) -> str:
@@ -52,7 +54,11 @@ def _resolve_ai_client_key(request: Request) -> str:
     return f"ip:{ip}"
 
 
-@router.get("/mcp/tools", response_model=ApiResponse[list[McpToolDescriptor]])
+@router.get(
+    "/mcp/tools",
+    response_model=ApiResponse[list[McpToolDescriptor]],
+    dependencies=[Depends(_require_ai_assistant)],
+)
 async def list_mcp_tools(request: Request) -> ApiResponse[list[McpToolDescriptor]]:
     return ApiResponse(
         data=MCP_TOOL_DESCRIPTORS,
@@ -63,6 +69,7 @@ async def list_mcp_tools(request: Request) -> ApiResponse[list[McpToolDescriptor
 @router.post(
     "/chat",
     response_model=ApiResponse[AiChatResponse],
+    dependencies=[Depends(_require_ai_assistant)],
 )
 async def ai_chat(
     request: Request,
@@ -107,7 +114,7 @@ async def test_ai_admin_connection(
 @router.post(
     "/vendor-menu-draft",
     response_model=ApiResponse[list[AiMenuDraftItemOut]],
-    dependencies=[Depends(_vendor_ai_rate_limit)],
+    dependencies=[Depends(_require_ai_assistant), Depends(_vendor_ai_rate_limit)],
 )
 async def generate_menu_draft(
     request: Request,
@@ -122,6 +129,7 @@ async def generate_menu_draft(
 @router.put(
     "/vendors/{vendor_id}/dish-memory",
     response_model=ApiResponse[VendorDishMemoryOut],
+    dependencies=[Depends(_require_ai_assistant)],
 )
 async def save_dish_memory(
     request: Request,

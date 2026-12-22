@@ -1,7 +1,7 @@
 "use client";
 
 import type { Campus } from "@lhu-mini-mart/shared-types";
-import { CheckCircle, LockKey, X } from "@phosphor-icons/react";
+import { CheckCircle2, Lock, X } from "lucide-react";
 import {
   createContext,
   useCallback,
@@ -18,10 +18,11 @@ import { FALLBACK_CAMPUSES } from "@/features/products/fallback-catalog-data";
 import { triggerHaptic } from "@/lib/haptics";
 
 export function formatCampusShortLabel(campus: Campus | null | undefined): string {
-  if (!campus) return "Chọn cơ sở nhận hàng";
+  if (!campus) return "Cơ sở 3 · Bửu Long";
   const cleaned = campus.name
     .replace(/^Cơ sở\s+\w+\s*/i, "")
     .replace(/^\((.+)\)$/, "$1")
+    .replace(/^Khu\s+/i, "")
     .trim();
   if (!cleaned || cleaned.toLowerCase() === campus.name.toLowerCase()) {
     return campus.name;
@@ -123,31 +124,31 @@ export function CampusPickerProvider({ children }: { children: ReactNode }) {
     <CampusPickerContext.Provider value={value}>
       {children}
 
-      {/* Vaul Bottom Sheet chọn 9 cơ sở Đại học Lạc Hồng dùng chung toàn app */}
+      {/* Vaul Bottom Sheet chọn 9 cơ sở Đại học Lạc Hồng */}
       <Drawer.Root open={pickerOpen} onOpenChange={setPickerOpen}>
         <Drawer.Portal>
-          <Drawer.Overlay className="fixed inset-0 z-50 bg-[#16213E]/50 backdrop-blur-xs" />
+          <Drawer.Overlay className="fixed inset-0 z-50 bg-[#111827]/45 backdrop-blur-xs" />
           <Drawer.Content
             aria-describedby="campus-picker-desc"
-            className="fixed inset-x-0 bottom-0 z-50 mx-auto max-w-lg rounded-t-[28px] border-t border-[#E6DFD3] bg-[#FAF9F5] px-5 pb-7 pt-3 shadow-2xl focus:outline-none"
+            className="fixed inset-x-0 bottom-0 z-50 mx-auto max-w-lg rounded-t-3xl border-t border-[#E5E7EB] bg-white px-5 pb-7 pt-3 shadow-2xl focus:outline-none"
           >
-            <div className="mx-auto mb-4 h-1.5 w-12 rounded-full bg-[#CFC9BC]" />
+            <div className="mx-auto mb-4 h-1.5 w-12 rounded-full bg-[#E2E8F0]" />
             <div className="flex items-center justify-between gap-3">
               <div>
-                <Drawer.Title className="font-display text-base font-extrabold text-[#16213E]">
-                  Chọn trạm nhận hàng LHU
+                <Drawer.Title className="text-base font-bold text-[#111827]">
+                  Chọn cơ sở nhận hàng LHU
                 </Drawer.Title>
-                <p id="campus-picker-desc" className="mt-0.5 text-xs text-[#52607A]">
-                  Nhận gọn tại trạm cổng chính (Ngăn A–F) theo khung giờ đợt giao.
+                <p id="campus-picker-desc" className="mt-0.5 text-xs text-[#64748B]">
+                  Nhận hàng tại Trạm Ngăn A–F theo khung giờ đợt giao.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setPickerOpen(false)}
                 aria-label="Đóng chọn cơ sở"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#EFEAE0] text-[#52607A] transition hover:text-[#16213E]"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F5F7FA] text-[#64748B] transition hover:text-[#111827]"
               >
-                <X size={16} weight="bold" />
+                <X className="h-4 w-4" strokeWidth={2} />
               </button>
             </div>
 
@@ -167,25 +168,26 @@ export function CampusPickerProvider({ children }: { children: ReactNode }) {
                     }}
                     className={`flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-3 text-left transition ${
                       isLocked
-                        ? "cursor-not-allowed border-[#EFEAE0] bg-[#EFEAE0]/60 text-[#8492A6]"
+                        ? "cursor-not-allowed border-[#E5E7EB] bg-[#F5F7FA] text-[#94A3B8]"
                         : isSelected
-                          ? "border-[#D85A2A] bg-[#FFF1EB] text-[#16213E] shadow-2xs"
-                          : "border-[#E6DFD3] bg-white text-[#16213E] hover:border-[#16213E]"
+                          ? "border-[#0A4396] bg-[#EBF3FF] text-[#111827]"
+                          : "border-[#E5E7EB] bg-white text-[#111827] hover:border-[#0A4396]"
                     }`}
                   >
                     <div className="min-w-0">
-                      <p className="font-display text-sm font-extrabold">
-                        Cơ sở {campus.short_code}
-                      </p>
-                      <p className="truncate text-[11px] text-[#52607A]">{campus.name}</p>
+                      <p className="text-sm font-bold">Cơ sở {campus.short_code}</p>
+                      <p className="truncate text-xs text-[#64748B]">{campus.name}</p>
                     </div>
                     {isLocked ? (
-                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#E6DFD3]/80 px-2 py-0.5 text-[10px] font-bold text-[#52607A]">
-                        <LockKey size={11} weight="fill" />
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#E5E7EB] px-2 py-0.5 text-[10px] font-semibold text-[#64748B]">
+                        <Lock className="h-3 w-3" strokeWidth={2} />
                         Sắp mở
                       </span>
                     ) : isSelected ? (
-                      <CheckCircle size={20} weight="fill" className="shrink-0 text-[#D85A2A]" />
+                      <CheckCircle2
+                        className="h-5 w-5 shrink-0 text-[#0A4396]"
+                        strokeWidth={2}
+                      />
                     ) : null}
                   </button>
                 );

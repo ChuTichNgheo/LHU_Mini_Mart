@@ -12,6 +12,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.errors import ApiResponse
 from app.core.events import OPS_LIVE_CHANNEL, event_bus
+from app.core.feature_flags import (
+    FeatureFlagsConfig,
+    FeatureFlagsUpdate,
+    get_feature_flags,
+    update_feature_flags,
+)
 from app.core.rbac import CurrentUser, UserRole, require_roles
 from app.modules.ops import service
 from app.modules.ops.models import WebhookProcessStatus
@@ -27,6 +33,39 @@ from app.modules.ops.schemas import (
 from app.modules.payments.schemas import SepayWebhookResult
 
 router = APIRouter(prefix="/api/v1/ops", tags=["Admin Ops & Dev Console"])
+config_router = APIRouter(prefix="/api/v1/config", tags=["Public Config"])
+
+
+@config_router.get("/flags", response_model=ApiResponse[FeatureFlagsConfig])
+async def get_public_feature_flags(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[FeatureFlagsConfig]:
+    """Đọc 7 Feature Flags công khai toàn sàn (Redis cache 60s, không cần đăng nhập)."""
+    data = await get_feature_flags(db)
+    return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.put("/feature-flags", response_model=ApiResponse[FeatureFlagsConfig])
+async def put_feature_flags(
+    request: Request,
+    payload: FeatureFlagsUpdate,
+    admin: CurrentUser = Depends(require_roles(UserRole.ADMIN)),
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[FeatureFlagsConfig]:
+    data = await update_feature_flags(db, payload, admin)
+    return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.patch("/feature-flags", response_model=ApiResponse[FeatureFlagsConfig])
+async def patch_feature_flags(
+    request: Request,
+    payload: FeatureFlagsUpdate,
+    admin: CurrentUser = Depends(require_roles(UserRole.ADMIN)),
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[FeatureFlagsConfig]:
+    data = await update_feature_flags(db, payload, admin)
+    return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
 
 
 @router.get("/public-flags", response_model=ApiResponse[dict[str, Any]])

@@ -2,12 +2,13 @@
 
 import { ApiClientError, type AiChatReply } from "@lhu-mini-mart/api-client";
 import type { Product, ProductSourceType } from "@lhu-mini-mart/shared-types";
-import { Plus, Send, Sparkles, X } from "lucide-react";
+import { MessageCircle, Plus, Send, Sparkles, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { useApiClient } from "@/components/api-provider";
 import { useCart } from "@/features/cart/cart-context";
 import { formatVnd } from "@/features/cart/cart-logic";
+import { useFeatureFlags } from "@/features/config/feature-flags-context";
 import { FALLBACK_PRODUCTS } from "@/features/products/fallback-catalog-data";
 
 interface ChatMessage {
@@ -29,20 +30,10 @@ const QUICK_PROMPTS = [
     need: "EXAM_ROOM" as const,
   },
   {
-    label: "Mở Shop SV",
-    text: "Làm sao để đăng ký mở Shop Sinh viên bán hàng trên LHU Mini Mart?",
-  },
-  {
     label: "Phí ship & Trạm",
     text: "Phí giao hàng theo đợt về Trạm Ngăn A–F tính như thế nào và nhận hàng ra sao?",
   },
 ];
-
-function buildOfflineReply(): { text: string; items?: AiChatReply["suggested_items"] } {
-  return {
-    text: "Kết nối tới Trợ lý AI tạm gián đoạn do mạng. Bạn kiểm tra lại kết nối và gửi lại câu hỏi sau vài giây nhé!",
-  };
-}
 
 function toCartProduct(
   item: AiChatReply["suggested_items"][number],
@@ -77,7 +68,8 @@ function toCartProduct(
 
 export function AiChatWidget() {
   const api = useApiClient();
-  const { addItem } = useCart();
+  const { flags } = useFeatureFlags();
+  const { addItem, totals } = useCart();
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
@@ -87,31 +79,33 @@ export function AiChatWidget() {
     {
       id: "welcome",
       role: "assistant",
-      text: "Chào bạn! Mình là Trợ lý AI LHU Mini Mart. Bạn có thể hỏi mình mọi thứ trên web: gợi ý món ăn giá gốc, đồ phòng thi, phí ship Trạm Ngăn A–F, cách mở Shop Sinh viên hay Cẩm nang LHU nhé!",
+      text: "Chào bạn! Mình là Trợ lý AI LHU Mini Mart. Bạn cần gợi ý món ăn giá gốc, đồ phòng thi hay thông tin Trạm Ngăn A–F cứ hỏi nhé!",
     },
   ]);
 
   useEffect(() => {
+    if (!flags.enable_ai_assistant) {
+      setOpen(false);
+      return;
+    }
     const onOpenAi = () => setOpen(true);
     window.addEventListener("lhu:open-ai", onOpenAi);
     return () => window.removeEventListener("lhu:open-ai", onOpenAi);
-  }, []);
+  }, [flags.enable_ai_assistant]);
 
   useEffect(() => {
-    if (!open || liveProducts.length > 0) return;
+    if (!open || !flags.enable_ai_assistant || liveProducts.length > 0) return;
     let active = true;
     void api
       .listProducts()
       .then((list) => {
         if (active && list.length > 0) setLiveProducts(list);
       })
-      .catch(() => {
-        // Bỏ qua nếu offline
-      });
+      .catch(() => {});
     return () => {
       active = false;
     };
-  }, [api, open, liveProducts.length]);
+  }, [api, open, flags.enable_ai_assistant, liveProducts.length]);
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -126,7 +120,6 @@ export function AiChatWidget() {
     const trimmed = text.trim();
     if (!trimmed || sending) return;
 
-    // Gửi tối đa 8 lượt hội thoại gần nhất (bỏ lời chào welcome) để Gemini nối mạch ngữ cảnh
     const history = messages
       .filter((m) => m.id !== "welcome")
       .slice(-8)
@@ -153,22 +146,18 @@ export function AiChatWidget() {
       ]);
     } catch (err) {
       if (err instanceof ApiClientError) {
-        if (err.status === 429) {
-          toast.warning(err.message);
-        }
+        if (err.status === 429) toast.warning(err.message);
         setMessages((prev) => [
           ...prev,
           { id: `e-${Date.now()}`, role: "assistant", text: err.message },
         ]);
       } else {
-        const offline = buildOfflineReply();
         setMessages((prev) => [
           ...prev,
           {
-            id: `sb-${Date.now()}`,
+            id: `off-${Date.now()}`,
             role: "assistant",
-            text: offline.text,
-            items: offline.items,
+            text: "Kết nối tới Trợ lý AI tạm gián đoạn. Vui lòng thử lại sau vài giây.",
           },
         ]);
       }
@@ -182,126 +171,174 @@ export function AiChatWidget() {
     void sendQuery(input);
   }
 
-  return (
-    <>
-      {/* Hộp chat mở duy nhất qua nút "Hỏi AI" trên thanh Search hoặc Ctrl+K (không che giỏ hàng) */}
-      {open && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#16213E]/40 p-3 backdrop-blur-[1px] md:inset-auto md:bottom-6 md:right-5 md:bg-transparent md:p-0 md:backdrop-blur-none">
-          <div
-            role="dialog"
-            aria-label="Trợ lý AI LHU Mini Mart"
-            className="flex h-[72dvh] max-h-[520px] w-full max-w-[360px] flex-col overflow-hidden rounded-3xl border border-[#E6DFD3] bg-[#FAF8F4] shadow-2xl"
+  if (!open || !flags.enable_ai_assistant) {
+    return (
+      <div
+        aria-label="Hỗ trợ nhanh LHU Mini Mart"
+        className={`fixed right-3.5 z-30 flex flex-col items-end gap-2 lg:bottom-6 lg:right-5 ${
+          totals.itemsCount > 0 ? "bottom-[136px]" : "bottom-[76px]"
+        }`}
+      >
+        <a
+          href="https://zalo.me/0901234567"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Chat Zalo LHU Mini Mart"
+          title="Chat Zalo LHU Mini Mart"
+          className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-[#0068FF] px-3 text-xs font-bold text-white shadow-md transition hover:bg-[#0055D4] active:scale-95"
+        >
+          <MessageCircle className="h-4 w-4 shrink-0" strokeWidth={2.1} aria-hidden="true" />
+          <span>Zalo</span>
+        </a>
+
+        <a
+          href="https://www.facebook.com/lhuminimart"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Fanpage Facebook LHU Mini Mart"
+          title="Fanpage Facebook LHU Mini Mart"
+          className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-[#1877F2] px-3 text-xs font-bold text-white shadow-md transition hover:bg-[#1464CC] active:scale-95"
+        >
+          <span
+            aria-hidden="true"
+            className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-white text-[11px] font-black leading-none text-[#1877F2]"
           >
-            <div className="flex items-center justify-between bg-[#16213E] px-4 py-3 text-[#FAF9F5]">
-              <div className="flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-[#F8B08E]" aria-hidden="true" />
-                <span className="font-display text-sm font-extrabold">Trợ lý AI LHU Mart</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                aria-label="Đóng hộp chat AI"
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-[#C2D1E3] hover:bg-white/10 hover:text-white"
+            f
+          </span>
+          <span className="hidden sm:inline">Facebook</span>
+        </a>
+
+        {flags.enable_ai_assistant && (
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            aria-label="Mở Trợ lý AI LHU Mini Mart"
+            title="Trợ lý AI LHU Mini Mart"
+            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-[#0A4396] px-3.5 text-xs font-semibold text-white shadow-lg transition hover:bg-[#08357A] active:scale-95"
+          >
+            <Sparkles className="h-4 w-4 shrink-0 text-[#FFD600]" strokeWidth={2} aria-hidden="true" />
+            <span>Trợ lý AI</span>
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#111827]/40 p-3 backdrop-blur-[1px] md:inset-auto md:bottom-6 md:right-5 md:bg-transparent md:p-0 md:backdrop-blur-none">
+      <div
+        role="dialog"
+        aria-label="Trợ lý AI LHU Mini Mart"
+        className="flex h-[72dvh] max-h-[520px] w-full max-w-[360px] flex-col overflow-hidden rounded-3xl border border-[#E5E7EB] bg-white shadow-2xl"
+      >
+        <div className="flex items-center justify-between bg-[#0A4396] px-4 py-3 text-white">
+          <div className="flex items-center gap-2">
+            <Sparkles className="h-4 w-4 text-[#FFD600]" aria-hidden="true" />
+            <span className="text-sm font-bold">Trợ lý AI LHU Mini Mart</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            aria-label="Đóng hộp chat AI"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-white/80 hover:bg-white/10 hover:text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto bg-[#F5F7FA] p-3">
+          {messages.map((m) => (
+            <div
+              key={m.id}
+              className={`flex flex-col ${m.role === "user" ? "items-end" : "items-start"}`}
+            >
+              <div
+                className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-line ${
+                  m.role === "user"
+                    ? "bg-[#0A4396] text-white"
+                    : "border border-[#E5E7EB] bg-white text-[#111827]"
+                }`}
               >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto bg-[#F5F1E9] p-3">
-              {messages.map((m) => (
-                <div
-                  key={m.id}
-                  className={`flex flex-col ${m.role === "user" ? "items-end" : "items-start"}`}
-                >
-                  <div
-                    className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-line ${
-                      m.role === "user"
-                        ? "bg-[#16213E] text-white"
-                        : "border border-[#E6DFD3] bg-white text-[#16213E]"
-                    }`}
-                  >
-                    {m.text}
-                  </div>
-                  {m.items && m.items.length > 0 && (
-                    <div className="mt-1.5 w-[92%] space-y-1.5">
-                      {m.items.map((item) => (
-                        <div
-                          key={item.product_id}
-                          className="flex items-center justify-between gap-2 rounded-xl border border-[#E6DFD3] bg-white px-2.5 py-2 text-[11px]"
-                        >
-                          <div className="min-w-0">
-                            <span className="block truncate font-bold text-[#16213E]">
-                              {item.name}
-                            </span>
-                            <span className="font-mono-code font-extrabold text-[#D85A2A]">
-                              {formatVnd(item.base_price)}
-                            </span>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const product = toCartProduct(item, liveProducts);
-                              addItem(product, 1);
-                              toast.success(`Đã thêm ${item.name} vào giỏ`);
-                            }}
-                            aria-label={`Thêm ${item.name} vào giỏ`}
-                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#D85A2A] text-white transition hover:bg-[#BF481C] active:scale-90"
-                          >
-                            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                          </button>
-                        </div>
-                      ))}
+                {m.text}
+              </div>
+              {m.items && m.items.length > 0 && (
+                <div className="mt-1.5 w-[92%] space-y-1.5">
+                  {m.items.map((item) => (
+                    <div
+                      key={item.product_id}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-[#E5E7EB] bg-white px-2.5 py-2 text-[11px]"
+                    >
+                      <div className="min-w-0">
+                        <span className="block truncate font-semibold text-[#111827]">
+                          {item.name}
+                        </span>
+                        <span className="tabular-nums font-bold text-[#0A4396]">
+                          {formatVnd(item.base_price)}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const product = toCartProduct(item, liveProducts);
+                          addItem(product, 1);
+                          toast.success(`Đã thêm ${item.name} vào giỏ`);
+                        }}
+                        aria-label={`Thêm ${item.name} vào giỏ`}
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#FFD600] text-[#111827] transition hover:bg-[#F2C900] active:scale-90"
+                      >
+                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
                     </div>
-                  )}
-                </div>
-              ))}
-
-              {sending && (
-                <div className="flex items-start">
-                  <div className="rounded-2xl border border-[#E6DFD3] bg-white px-3.5 py-2 text-xs text-[#52607A]">
-                    Trợ lý AI đang trả lời...
-                  </div>
+                  ))}
                 </div>
               )}
             </div>
+          ))}
 
-            <div className="no-scrollbar flex gap-1.5 overflow-x-auto border-t border-[#E6DFD3] bg-white px-3 py-2">
-              {QUICK_PROMPTS.map((qp) => (
-                <button
-                  key={qp.label}
-                  type="button"
-                  disabled={sending}
-                  onClick={() => void sendQuery(qp.text, qp.need)}
-                  className="shrink-0 rounded-full border border-[#E6DFD3] bg-[#FAF8F4] px-2.5 py-1 text-[11px] font-bold text-[#16213E] transition hover:border-[#D85A2A] hover:text-[#B84217] disabled:opacity-50"
-                >
-                  {qp.label}
-                </button>
-              ))}
+          {sending && (
+            <div className="flex items-start">
+              <div className="rounded-2xl border border-[#E5E7EB] bg-white px-3.5 py-2 text-xs text-[#64748B]">
+                Trợ lý AI đang trả lời...
+              </div>
             </div>
-
-            <form
-              onSubmit={handleSubmit}
-              className="flex items-center gap-2 border-t border-[#E6DFD3] bg-white p-2.5"
-            >
-              <input
-                type="text"
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                placeholder="Hỏi món ăn, đồ dùng..."
-                className="flex-1 rounded-full border border-[#E6DFD3] bg-[#FAF8F4] px-3.5 py-2 text-xs text-[#16213E] focus:border-[#D85A2A] focus:bg-white focus:outline-none"
-              />
-              <button
-                type="submit"
-                disabled={sending || !input.trim()}
-                aria-label="Gửi tin nhắn AI"
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-[#D85A2A] text-white transition hover:bg-[#BF481C] disabled:opacity-60"
-              >
-                <Send className="h-4 w-4" />
-              </button>
-            </form>
-          </div>
+          )}
         </div>
-      )}
-    </>
+
+        <div className="no-scrollbar flex gap-1.5 overflow-x-auto border-t border-[#E5E7EB] bg-white px-3 py-2">
+          {QUICK_PROMPTS.map((qp) => (
+            <button
+              key={qp.label}
+              type="button"
+              disabled={sending}
+              onClick={() => void sendQuery(qp.text, qp.need)}
+              className="shrink-0 rounded-full border border-[#E5E7EB] bg-[#F5F7FA] px-2.5 py-1 text-[11px] font-medium text-[#111827] transition hover:border-[#0A4396] hover:text-[#0A4396] disabled:opacity-50"
+            >
+              {qp.label}
+            </button>
+          ))}
+        </div>
+
+        <form
+          onSubmit={handleSubmit}
+          className="flex items-center gap-2 border-t border-[#E5E7EB] bg-white p-2.5"
+        >
+          <input
+            type="text"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder="Hỏi món ăn, đồ dùng..."
+            className="flex-1 rounded-full border border-[#E5E7EB] bg-[#F5F7FA] px-3.5 py-2 text-xs text-[#111827] focus:border-[#0A4396] focus:bg-white focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={sending || !input.trim()}
+            aria-label="Gửi tin nhắn AI"
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-[#0A4396] text-white transition hover:bg-[#08357A] disabled:opacity-60"
+          >
+            <Send className="h-4 w-4" />
+          </button>
+        </form>
+      </div>
+    </div>
   );
 }

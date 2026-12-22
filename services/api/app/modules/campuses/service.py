@@ -1,4 +1,4 @@
-"""Nghiệp vụ quản lý 9 địa điểm LHU, phân vùng A/B & kiểm tra phòng giao dự phòng."""
+"""Nghiệp vụ quản lý 9 địa điểm LHU (Campus-First), ghim bản đồ & phòng giao dự phòng."""
 
 from __future__ import annotations
 
@@ -9,21 +9,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_audit_log
 from app.core.errors import BadRequestError, ConflictError, NotFoundError
+from app.core.geo import MapPinUpdate, validate_wgs84_pair
 from app.core.rbac import CurrentUser
 from app.modules.campuses.models import (
     Campus,
     CampusShortCode,
     CampusStatus,
-    DeliveryZone,
     PickupLocation,
     PickupLocationType,
 )
 from app.modules.campuses.schemas import (
+    CampusBulkStatusUpdate,
     CampusCreate,
     CampusOut,
     CampusUpdate,
-    DeliveryZoneCreate,
-    DeliveryZoneOut,
     LocationEligibilityOut,
     PickupLocationCreate,
     PickupLocationOut,
@@ -31,65 +30,31 @@ from app.modules.campuses.schemas import (
     SeedCampusesResult,
 )
 
-# 9 địa điểm chuẩn hóa của Đại học Lạc Hồng (tọa độ Biên Hòa, Đồng Nai cho MapLibre GL JS)
-_DEFAULT_LHU_ZONES: tuple[tuple[str, str], ...] = (
-    ("ZONE_A", "Vùng A (Cơ sở 3 · Ký túc xá · Cơ sở Dược)"),
-    ("ZONE_B", "Vùng B (Cơ sở 1 · Cơ sở 2)"),
+# 9 địa điểm chuẩn hóa của Đại học Lạc Hồng (mặc định chưa gắn ghim: is_pinned=False, tọa độ NULL)
+_DEFAULT_LHU_CAMPUSES: tuple[tuple[str, str, str], ...] = (
+    ("1", "Cơ sở 1 — Trụ sở chính (Huỳnh Văn Nghệ)", "ACTIVE"),
+    ("2", "Cơ sở 2 — Khoa Công nghệ Thông tin", "ACTIVE"),
+    ("3", "Cơ sở 3 — Bửu Long", "ACTIVE"),
+    ("4", "Cơ sở 4 — Đại học Lạc Hồng", "LOCKED"),
+    ("5", "Cơ sở 5 — Đại học Lạc Hồng", "LOCKED"),
+    ("6", "Cơ sở 6 — Đại học Lạc Hồng", "LOCKED"),
+    ("D", "Cơ sở Dược (Khoa Dược LHU)", "ACTIVE"),
+    ("K", "Ký túc xá Sinh viên LHU (KTX)", "ACTIVE"),
+    ("T", "Trung tâm Giáo dục Thể chất (GDTC)", "COMING_SOON"),
 )
-
-_DEFAULT_LHU_CAMPUSES: tuple[tuple[str, str, str | None, str, float, float], ...] = (
-    ("1", "Cơ sở 1 — Trụ sở chính (Huỳnh Văn Nghệ)", "ZONE_B", "ACTIVE", 106.8031, 10.9535),
-    ("2", "Cơ sở 2 — Khoa Công nghệ Thông tin", "ZONE_B", "ACTIVE", 106.8042, 10.9548),
-    ("3", "Cơ sở 3 — Bửu Long", "ZONE_A", "ACTIVE", 106.7988, 10.9612),
-    ("4", "Cơ sở 4 — Đại học Lạc Hồng", None, "LOCKED", 106.8065, 10.9562),
-    ("5", "Cơ sở 5 — Đại học Lạc Hồng", None, "LOCKED", 106.8078, 10.9574),
-    ("6", "Cơ sở 6 — Đại học Lạc Hồng", None, "LOCKED", 106.8091, 10.9585),
-    ("D", "Cơ sở Dược (Khoa Dược LHU)", "ZONE_A", "ACTIVE", 106.7975, 10.9624),
-    ("K", "Ký túc xá Sinh viên LHU (KTX)", "ZONE_A", "ACTIVE", 106.7996, 10.9631),
-    ("T", "Trung tâm Giáo dục Thể chất (GDTC)", None, "COMING_SOON", 106.8015, 10.9648),
-)
-
-
-async def list_zones(db: AsyncSession) -> list[DeliveryZoneOut]:
-    rows = (await db.execute(select(DeliveryZone).order_by(DeliveryZone.code))).scalars().all()
-    return [DeliveryZoneOut.model_validate(row) for row in rows]
-
-
-async def create_zone(
-    db: AsyncSession, payload: DeliveryZoneCreate, admin: CurrentUser
-) -> DeliveryZoneOut:
-    existing = await db.execute(select(DeliveryZone).where(DeliveryZone.code == payload.code))
-    if existing.scalar_one_or_none() is not None:
-        raise ConflictError(message=f"Mã vùng {payload.code} đã tồn tại", code="ZONE_EXISTS")
-
-    zone = DeliveryZone(code=payload.code, name=payload.name, is_active=payload.is_active)
-    db.add(zone)
-    await db.flush()
-    await record_audit_log(
-        db,
-        actor_id=admin.id,
-        actor_role=admin.role.value,
-        action="DELIVERY_ZONE_CREATED",
-        target_table="delivery_zones",
-        target_id=zone.id,
-        payload_json={"code": zone.code, "name": zone.name},
-    )
-    await db.commit()
-    await db.refresh(zone)
-    return DeliveryZoneOut.model_validate(zone)
 
 
 async def list_campuses(
     db: AsyncSession,
     *,
     status: CampusStatus | None = None,
-    zone_id: uuid.UUID | None = None,
+    is_pinned: bool | None = None,
 ) -> list[CampusOut]:
     stmt = select(Campus).order_by(Campus.short_code)
     if status is not None:
         stmt = stmt.where(Campus.status == status.value)
-    if zone_id is not None:
-        stmt = stmt.where(Campus.zone_id == zone_id)
+    if is_pinned is not None:
+        stmt = stmt.where(Campus.is_pinned.is_(is_pinned))
     rows = (await db.execute(stmt)).scalars().all()
     return [CampusOut.model_validate(row) for row in rows]
 
@@ -102,16 +67,13 @@ async def create_campus(db: AsyncSession, payload: CampusCreate, admin: CurrentU
             code="CAMPUS_EXISTS",
         )
 
-    if payload.zone_id is not None and await db.get(DeliveryZone, payload.zone_id) is None:
-        raise NotFoundError(message="Không tìm thấy vùng giao hàng", code="ZONE_NOT_FOUND")
-
     campus = Campus(
         short_code=payload.short_code.value,
-        name=payload.name,
-        zone_id=payload.zone_id,
+        name=payload.name.strip(),
         status=payload.status.value,
         map_x=payload.map_x,
         map_y=payload.map_y,
+        is_pinned=payload.is_pinned,
     )
     db.add(campus)
     await db.flush()
@@ -122,7 +84,11 @@ async def create_campus(db: AsyncSession, payload: CampusCreate, admin: CurrentU
         action="CAMPUS_CREATED",
         target_table="campuses",
         target_id=campus.id,
-        payload_json={"short_code": campus.short_code, "status": campus.status},
+        payload_json={
+            "short_code": campus.short_code,
+            "status": campus.status,
+            "is_pinned": campus.is_pinned,
+        },
     )
     await db.commit()
     await db.refresh(campus)
@@ -137,16 +103,19 @@ async def update_campus(
         raise NotFoundError(message="Không tìm thấy cơ sở", code="CAMPUS_NOT_FOUND")
 
     updates = payload.model_dump(exclude_unset=True)
-    if (
-        "zone_id" in updates
-        and updates["zone_id"] is not None
-        and await db.get(DeliveryZone, updates["zone_id"]) is None
-    ):
-        raise NotFoundError(message="Không tìm thấy vùng giao hàng", code="ZONE_NOT_FOUND")
+    effective_x = updates.get("map_x", campus.map_x)
+    effective_y = updates.get("map_y", campus.map_y)
+    effective_pinned = updates.get("is_pinned", campus.is_pinned)
+    try:
+        validate_wgs84_pair(effective_x, effective_y, is_pinned=bool(effective_pinned))
+    except ValueError as exc:
+        raise BadRequestError(message=str(exc), code="INVALID_COORDINATES") from exc
 
     for field, value in updates.items():
         if field == "status" and isinstance(value, CampusStatus):
             setattr(campus, field, value.value)
+        elif field == "name" and isinstance(value, str):
+            setattr(campus, field, value.strip())
         else:
             setattr(campus, field, value)
 
@@ -164,26 +133,91 @@ async def update_campus(
     return CampusOut.model_validate(campus)
 
 
+async def bulk_update_campus_status(
+    db: AsyncSession, payload: CampusBulkStatusUpdate, admin: CurrentUser
+) -> list[CampusOut]:
+    """Cập nhật hàng loạt trạng thái (ACTIVE / LOCKED / COMING_SOON) cho nhiều cơ sở."""
+    unique_ids = list(dict.fromkeys(payload.campus_ids))
+    rows = (
+        (
+            await db.execute(
+                select(Campus).where(Campus.id.in_(unique_ids)).order_by(Campus.short_code)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    found_ids = {row.id for row in rows}
+    missing = [str(cid) for cid in unique_ids if cid not in found_ids]
+    if missing:
+        raise NotFoundError(
+            message=f"Không tìm thấy cơ sở: {', '.join(missing)}",
+            code="CAMPUS_NOT_FOUND",
+        )
+
+    changes: list[dict[str, str]] = []
+    for campus in rows:
+        prev = campus.status
+        campus.status = payload.status.value
+        changes.append(
+            {
+                "campus_id": str(campus.id),
+                "short_code": campus.short_code,
+                "from": prev,
+                "to": campus.status,
+            }
+        )
+
+    await record_audit_log(
+        db,
+        actor_id=admin.id,
+        actor_role=admin.role.value,
+        action="CAMPUS_BULK_STATUS_UPDATED",
+        target_table="campuses",
+        target_id="bulk",
+        payload_json={"status": payload.status.value, "changes": changes},
+    )
+    await db.commit()
+    for campus in rows:
+        await db.refresh(campus)
+    return [CampusOut.model_validate(row) for row in rows]
+
+
+async def update_campus_pin(
+    db: AsyncSession, campus_id: uuid.UUID, payload: MapPinUpdate, admin: CurrentUser
+) -> CampusOut:
+    """Cập nhật tọa độ ghim WGS84 (map_x = lng, map_y = lat) và cờ is_pinned cho cơ sở."""
+    campus = await db.get(Campus, campus_id)
+    if campus is None:
+        raise NotFoundError(message="Không tìm thấy cơ sở", code="CAMPUS_NOT_FOUND")
+
+    campus.map_x = payload.map_x
+    campus.map_y = payload.map_y
+    campus.is_pinned = payload.is_pinned
+
+    await record_audit_log(
+        db,
+        actor_id=admin.id,
+        actor_role=admin.role.value,
+        action="CAMPUS_PIN_UPDATED",
+        target_table="campuses",
+        target_id=campus.id,
+        payload_json={
+            "short_code": campus.short_code,
+            "map_x": campus.map_x,
+            "map_y": campus.map_y,
+            "is_pinned": campus.is_pinned,
+        },
+    )
+    await db.commit()
+    await db.refresh(campus)
+    return CampusOut.model_validate(campus)
+
+
 async def seed_default_lhu_campuses(db: AsyncSession, admin: CurrentUser) -> SeedCampusesResult:
-    """Seed idempotent 2 vùng thử nghiệm (A, B) và đủ 9 điểm LHU (1-6, D, K, T)."""
-    zones_created = 0
-    zone_map: dict[str, uuid.UUID] = {}
-
-    for code, name in _DEFAULT_LHU_ZONES:
-        existing = (
-            await db.execute(select(DeliveryZone).where(DeliveryZone.code == code))
-        ).scalar_one_or_none()
-        if existing is None:
-            zone = DeliveryZone(code=code, name=name, is_active=True)
-            db.add(zone)
-            await db.flush()
-            zone_map[code] = zone.id
-            zones_created += 1
-        else:
-            zone_map[code] = existing.id
-
+    """Seed idempotent đủ 9 điểm LHU (1-6, D, K, T) theo kiến trúc Campus-First (không còn Zone)."""
     campuses_created = 0
-    for short_code, name, zone_code, status_val, map_x, map_y in _DEFAULT_LHU_CAMPUSES:
+    for short_code, name, status_val in _DEFAULT_LHU_CAMPUSES:
         existing_campus = (
             await db.execute(select(Campus).where(Campus.short_code == short_code))
         ).scalar_one_or_none()
@@ -191,10 +225,10 @@ async def seed_default_lhu_campuses(db: AsyncSession, admin: CurrentUser) -> See
             campus = Campus(
                 short_code=short_code,
                 name=name,
-                zone_id=zone_map.get(zone_code) if zone_code else None,
                 status=status_val,
-                map_x=map_x,
-                map_y=map_y,
+                map_x=None,
+                map_y=None,
+                is_pinned=False,
             )
             db.add(campus)
             campuses_created += 1
@@ -206,13 +240,12 @@ async def seed_default_lhu_campuses(db: AsyncSession, admin: CurrentUser) -> See
         action="LHU_CAMPUSES_SEEDED",
         target_table="campuses",
         target_id="seed_default",
-        payload_json={"zones_created": zones_created, "campuses_created": campuses_created},
+        payload_json={"campuses_created": campuses_created},
     )
     await db.commit()
 
     total = len((await db.execute(select(Campus.id))).all())
     return SeedCampusesResult(
-        zones_created=zones_created,
         campuses_created=campuses_created,
         total_campuses=total,
     )

@@ -14,21 +14,21 @@ Tài liệu này lưu **bối cảnh đời sống thật tại Đại học L�
 
 ---
 
-## 2. Địa bàn 9 Cơ sở LHU & Phân vùng Giao nhận
+## 2. Địa bàn 9 Cơ sở LHU & Điều phối Campus-First
 
-| Mã ngắn | Tên địa điểm | Phân vùng mặc định | Ghi chú thực địa |
-| :---: | :--- | :---: | :--- |
-| `1` | Cơ sở 1 | Vùng B | Khu vực trung tâm, đông sinh viên giờ hành chính |
-| `2` | Cơ sở 2 | Vùng B | Gần Cơ sở 1, gom chung tuyến Shipper Vùng B |
-| `3` | Cơ sở 3 | Vùng A | Cơ sở lớn, mật độ đơn cao, gom cùng KTX & Dược |
-| `4` | Cơ sở 4 | Mở rộng | Hiện trên bản đồ nội bộ, mở theo cấu hình `campus_status` |
-| `5` | Cơ sở 5 | Mở rộng | Hiện trên bản đồ nội bộ, mở theo cấu hình `campus_status` |
-| `6` | Cơ sở 6 | Mở rộng | Hiện trên bản đồ nội bộ, mở theo cấu hình `campus_status` |
-| `D` | Cơ sở Dược | Vùng A | Tuyến Vùng A cùng Cơ sở 3 và KTX |
-| `K` | Ký túc xá (KTX) | Vùng A | Có nhu cầu ăn tối/ăn vặt/đồ thiết yếu cao *(cập nhật quy ước khu/phòng ở mục 3)* |
-| `T` | Trung tâm GDTC | Mở rộng | Mở theo đợt sự kiện hoặc cấu hình Admin |
+| Mã ngắn | Tên địa điểm | Ghi chú thực địa |
+| :---: | :--- | :--- |
+| `1` | Cơ sở 1 | Khu vực trung tâm đường Huỳnh Văn Nghệ, đông sinh viên giờ hành chính |
+| `2` | Cơ sở 2 | Gần Cơ sở 1 (khu hội trường), thường gom chung tuyến với Cơ sở 1 |
+| `3` | Cơ sở 3 | Cơ sở lớn (thư viện, CNTT & Kinh tế), mật độ đơn cao nhất khu Bửu Long |
+| `4` | Cơ sở 4 | Mở/khóa linh hoạt theo lịch học và cấu hình `campus_status` |
+| `5` | Cơ sở 5 | Mở/khóa linh hoạt theo lịch học và cấu hình `campus_status` |
+| `6` | Cơ sở 6 | Mở/khóa linh hoạt theo lịch học và cấu hình `campus_status` |
+| `D` | Cơ sở Dược | Khu thực hành Khoa Dược, gần cụm Cơ sở 3 và KTX |
+| `K` | Ký túc xá (KTX) | Nhu cầu ăn trưa/tối, ăn vặt và đồ thiết yếu cao *(quy ước khu/phòng ở mục 3)* |
+| `T` | Trung tâm GDTC | Khu thể thao, mở theo đợt học thực hành/sự kiện hoặc cấu hình Admin |
 
-*(Vùng, trạm nhận hàng và trạng thái `ACTIVE / LOCKED / COMING_SOON` của từng cơ sở được Admin chỉnh động trong bảng `campuses` & `allocation`, không hardcode.)*
+*(Không dùng phân vùng cứng A/B: trạng thái `ACTIVE / LOCKED / COMING_SOON`, phạm vi phục vụ của Quán `vendor_campuses`, tuyến của Shipper `shipper_campuses` và các nhóm lưu nhanh `campus_presets` đều được Admin cấu hình động theo mô hình Campus-First.)*
 
 ---
 

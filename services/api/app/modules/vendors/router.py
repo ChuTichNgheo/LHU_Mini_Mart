@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.errors import ApiResponse
+from app.core.geo import MapPinUpdate
 from app.core.rbac import CurrentUser, UserRole, require_roles
 from app.modules.vendors import service
 from app.modules.vendors.models import VendorStatus, VendorType
@@ -17,6 +18,7 @@ from app.modules.vendors.schemas import (
     VendorAccountProvisionOut,
     VendorAccountProvisionRequest,
     VendorAccountStatusUpdate,
+    VendorCampusesUpdate,
     VendorCommissionHistoryOut,
     VendorCommissionUpdate,
     VendorComplianceOut,
@@ -36,13 +38,18 @@ router = APIRouter(prefix="/api/v1/vendors", tags=["Vendors"])
 @router.get("", response_model=ApiResponse[list[VendorOut]])
 async def get_vendors(
     request: Request,
-    zone_id: uuid.UUID | None = Query(default=None),
+    campus_id: uuid.UUID | None = Query(default=None),
     vendor_status: VendorStatus | None = Query(default=None),
     vendor_type: VendorType | None = Query(default=None),
+    is_pinned: bool | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
 ) -> ApiResponse[list[VendorOut]]:
     data = await service.list_vendors(
-        db, zone_id=zone_id, vendor_status=vendor_status, vendor_type=vendor_type
+        db,
+        campus_id=campus_id,
+        vendor_status=vendor_status,
+        vendor_type=vendor_type,
+        is_pinned=is_pinned,
     )
     return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
 
@@ -115,6 +122,30 @@ async def get_vendor(
     db: AsyncSession = Depends(get_db),
 ) -> ApiResponse[VendorOut]:
     data = await service.get_vendor(db, vendor_id)
+    return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.put("/{vendor_id}/campuses", response_model=ApiResponse[VendorOut])
+async def update_vendor_campuses(
+    request: Request,
+    vendor_id: uuid.UUID,
+    payload: VendorCampusesUpdate,
+    actor: CurrentUser = Depends(require_roles(UserRole.VENDOR, UserRole.ADMIN)),
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[VendorOut]:
+    data = await service.update_vendor_campuses(db, vendor_id, payload, actor)
+    return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.patch("/{vendor_id}/pin", response_model=ApiResponse[VendorOut])
+async def pin_vendor(
+    request: Request,
+    vendor_id: uuid.UUID,
+    payload: MapPinUpdate,
+    admin: CurrentUser = Depends(require_roles(UserRole.ADMIN)),
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[VendorOut]:
+    data = await service.update_vendor_pin(db, vendor_id, payload, admin)
     return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
 
 

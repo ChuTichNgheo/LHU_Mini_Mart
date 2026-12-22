@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import secrets
 import uuid
 from datetime import UTC, datetime
@@ -11,8 +12,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_audit_log
 from app.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
+from app.core.events import OPS_LIVE_CHANNEL, event_bus
 from app.core.rbac import CurrentUser, UserRole
-from app.modules.allocation.models import PickupStation, Shipper
+from app.modules.allocation.models import PickupStation, Shipper, ShipperStatus
+from app.modules.campuses.models import Campus
 from app.modules.deliveries.models import (
     DeliveryTask,
     PickupTicket,
@@ -26,7 +29,10 @@ from app.modules.deliveries.schemas import (
     HandoverTicketRequest,
     IssuePickupTicketRequest,
     PickupTicketOut,
+    RecordShipperCheckpointRequest,
     ShipperBasketStatusOut,
+    ShipperCheckpointOut,
+    ShipperCheckpointType,
 )
 from app.modules.orders.models import (
     DeliveryMode,
@@ -37,6 +43,161 @@ from app.modules.orders.models import (
     PaymentStatus,
     VendorOrder,
 )
+from app.modules.vendors.models import Vendor
+
+# Bộ nhớ đệm nhẹ cho mốc trạng thái Shipper mới nhất (không lưu GPS nền liên tục)
+_LATEST_SHIPPER_CHECKPOINTS: dict[str, ShipperCheckpointOut] = {}
+
+
+def clear_shipper_checkpoints_cache() -> None:
+    """Xóa cache checkpoint Shipper trong bộ nhớ (dùng cho test)."""
+    _LATEST_SHIPPER_CHECKPOINTS.clear()
+
+
+def list_shipper_checkpoints() -> list[ShipperCheckpointOut]:
+    """Trả về danh sách mốc trạng thái mới nhất của các Shipper đang hoạt động."""
+    return sorted(
+        _LATEST_SHIPPER_CHECKPOINTS.values(),
+        key=lambda item: item.updated_at,
+        reverse=True,
+    )
+
+
+async def _compute_shipper_used_units(
+    db: AsyncSession, shipper_id: uuid.UUID, slot_id: uuid.UUID | None = None
+) -> int:
+    stmt = select(DeliveryTask.vendor_order_id).where(DeliveryTask.shipper_id == shipper_id)
+    if slot_id is not None:
+        stmt = stmt.where(DeliveryTask.slot_id == slot_id)
+    vo_ids = (await db.execute(stmt.distinct())).scalars().all()
+    if not vo_ids:
+        return 0
+    total = (
+        await db.execute(
+            select(func.coalesce(func.sum(OrderItem.capacity_units_total), 0)).where(
+                OrderItem.vendor_order_id.in_(vo_ids)
+            )
+        )
+    ).scalar_one()
+    return int(total)
+
+
+async def _resolve_checkpoint_target(
+    db: AsyncSession,
+    checkpoint_type: ShipperCheckpointType,
+    target_id: uuid.UUID,
+) -> tuple[str, str, str, float | None, float | None]:
+    """Trả về (target_kind, target_name, label, lat, lng) từ Quán hoặc Trạm thật trong DB."""
+    if checkpoint_type in (
+        ShipperCheckpointType.COLLECTING_AT_VENDOR,
+        ShipperCheckpointType.COLLECTED_VENDOR,
+    ):
+        vendor = await db.get(Vendor, target_id)
+        if vendor is None:
+            raise NotFoundError(message="Không tìm thấy quán đối tác", code="VENDOR_NOT_FOUND")
+        target_name = vendor.short_name or vendor.name
+        label = (
+            f"Đang gom tại {target_name}"
+            if checkpoint_type == ShipperCheckpointType.COLLECTING_AT_VENDOR
+            else f"Đã lấy xong tại {target_name}"
+        )
+        return ("VENDOR", target_name, label, vendor.map_y, vendor.map_x)
+
+    station = await db.get(PickupStation, target_id)
+    if station is None:
+        raise NotFoundError(message="Không tìm thấy trạm nhận hàng", code="STATION_NOT_FOUND")
+    campus = await db.get(Campus, station.campus_id)
+    cs_label = f"CS {campus.short_code}" if campus is not None else station.name
+    lat = station.map_y if station.map_y is not None else (campus.map_y if campus else None)
+    lng = station.map_x if station.map_x is not None else (campus.map_x if campus else None)
+    label = (
+        f"Đang về Trạm {cs_label}"
+        if checkpoint_type == ShipperCheckpointType.HEADING_TO_STATION
+        else f"Đang đứng Trạm {cs_label} phát hàng"
+    )
+    return ("STATION", station.name, label, lat, lng)
+
+
+async def record_shipper_checkpoint(
+    db: AsyncSession,
+    payload: RecordShipperCheckpointRequest,
+    actor: CurrentUser,
+) -> ShipperCheckpointOut:
+    """Ghi nhận mốc thao tác thực tế của Shipper và bắn SSE lên bản đồ điều phối (không GPS nền)."""
+    shipper: Shipper | None = None
+    if payload.shipper_id is not None:
+        shipper = await db.get(Shipper, payload.shipper_id)
+        if shipper is None:
+            raise NotFoundError(message="Không tìm thấy Shipper", code="SHIPPER_NOT_FOUND")
+        if actor.role == UserRole.SHIPPER and shipper.user_id != actor.id:
+            raise ForbiddenError(
+                message=(
+                    "Bạn chỉ có thể cập nhật mốc trạng thái cho chính tài khoản Shipper của mình"
+                ),
+                code="SHIPPER_FORBIDDEN",
+            )
+    else:
+        shipper = (
+            await db.execute(select(Shipper).where(Shipper.user_id == actor.id))
+        ).scalar_one_or_none()
+        if shipper is None:
+            raise NotFoundError(
+                message="Không tìm thấy hồ sơ Shipper gắn với tài khoản hiện tại",
+                code="SHIPPER_NOT_FOUND",
+            )
+
+    target_kind, target_name, default_label, lat, lng = await _resolve_checkpoint_target(
+        db, payload.checkpoint_type, payload.target_id
+    )
+    label = payload.note.strip() if payload.note and payload.note.strip() else default_label
+
+    if shipper.status == ShipperStatus.AVAILABLE.value:
+        shipper.status = ShipperStatus.ON_DUTY.value
+
+    used_units = (
+        payload.basket_used_units
+        if payload.basket_used_units is not None
+        else await _compute_shipper_used_units(db, shipper.id, payload.slot_id)
+    )
+    now = datetime.now(UTC)
+
+    checkpoint = ShipperCheckpointOut(
+        shipper_id=shipper.id,
+        checkpoint_type=payload.checkpoint_type,
+        target_id=payload.target_id,
+        target_kind="VENDOR" if target_kind == "VENDOR" else "STATION",
+        target_name=target_name,
+        label=label,
+        lat=lat,
+        lng=lng,
+        basket_used_units=used_units,
+        basket_capacity_units=max(1, shipper.basket_capacity_units),
+        updated_at=now,
+    )
+
+    await record_audit_log(
+        db,
+        actor_id=actor.id,
+        actor_role=actor.role.value,
+        action="SHIPPER_CHECKPOINT_UPDATED",
+        target_table="shippers",
+        target_id=shipper.id,
+        payload_json={
+            "checkpoint_type": checkpoint.checkpoint_type.value,
+            "target_id": str(checkpoint.target_id),
+            "target_kind": checkpoint.target_kind,
+            "basket_used_units": checkpoint.basket_used_units,
+        },
+    )
+    await db.commit()
+
+    _LATEST_SHIPPER_CHECKPOINTS[str(shipper.id)] = checkpoint
+    await event_bus.publish(
+        OPS_LIVE_CHANNEL,
+        "SHIPPER_CHECKPOINT",
+        checkpoint.model_dump(mode="json"),
+    )
+    return checkpoint
 
 
 async def issue_pickup_ticket(
@@ -253,7 +414,26 @@ async def handover_pickup_ticket(
     )
     await db.commit()
     await db.refresh(ticket)
-    return PickupTicketOut.model_validate(ticket)
+    result = PickupTicketOut.model_validate(ticket)
+
+    # Nếu thao tác bởi Shipper có hồ sơ, tự bắn mốc AT_STATION lên bản đồ điều phối
+    shipper = (
+        await db.execute(select(Shipper).where(Shipper.user_id == actor.id))
+    ).scalar_one_or_none()
+    if shipper is not None:
+        with contextlib.suppress(NotFoundError):
+            await record_shipper_checkpoint(
+                db,
+                RecordShipperCheckpointRequest(
+                    shipper_id=shipper.id,
+                    checkpoint_type=ShipperCheckpointType.AT_STATION,
+                    target_id=result.station_id,
+                    slot_id=result.slot_id,
+                ),
+                actor,
+            )
+
+    return result
 
 
 async def fallback_drop_ticket(
@@ -310,7 +490,25 @@ async def create_delivery_task(
     db.add(task)
     await db.commit()
     await db.refresh(task)
-    return DeliveryTaskOut.model_validate(task)
+    result = DeliveryTaskOut.model_validate(task)
+
+    # Tự động bắn SSE checkpoint Đang gom tại quán khi bắt đầu nhiệm vụ COLLECT
+    if payload.task_type.value == "COLLECT":
+        vo = await db.get(VendorOrder, result.vendor_order_id)
+        if vo is not None:
+            with contextlib.suppress(NotFoundError):
+                await record_shipper_checkpoint(
+                    db,
+                    RecordShipperCheckpointRequest(
+                        shipper_id=result.shipper_id,
+                        checkpoint_type=ShipperCheckpointType.COLLECTING_AT_VENDOR,
+                        target_id=vo.vendor_id,
+                        slot_id=result.slot_id,
+                    ),
+                    actor,
+                )
+
+    return result
 
 
 async def complete_delivery_task(
@@ -336,7 +534,24 @@ async def complete_delivery_task(
     )
     await db.commit()
     await db.refresh(task)
-    return DeliveryTaskOut.model_validate(task)
+    result = DeliveryTaskOut.model_validate(task)
+
+    # Tự động bắn SSE checkpoint Đã lấy xong tại quán tương ứng
+    vo = await db.get(VendorOrder, result.vendor_order_id)
+    if vo is not None:
+        with contextlib.suppress(NotFoundError):
+            await record_shipper_checkpoint(
+                db,
+                RecordShipperCheckpointRequest(
+                    shipper_id=result.shipper_id,
+                    checkpoint_type=ShipperCheckpointType.COLLECTED_VENDOR,
+                    target_id=vo.vendor_id,
+                    slot_id=result.slot_id,
+                ),
+                actor,
+            )
+
+    return result
 
 
 async def get_shipper_basket_status(

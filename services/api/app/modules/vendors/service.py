@@ -1,26 +1,29 @@
-"""Nghiệp vụ Quán đối tác: CRUD, Hybrid confirmation, hoa hồng & tuân thủ pháp lý."""
+"""Nghiệp vụ Quán đối tác: CRUD, gán cơ sở phục vụ, ghim bản đồ, Hybrid confirm & hoa hồng."""
 
 from __future__ import annotations
 
 import secrets
 import uuid
+from collections import defaultdict
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_audit_log
 from app.core.errors import ConflictError, ForbiddenError, NotFoundError, UnauthorizedError
+from app.core.geo import MapPinUpdate
 from app.core.rbac import CurrentUser, UserRole
 from app.core.security import hash_password
 from app.core.slug import slugify_vi
 from app.modules.auth.models import LhuVerifiedStatus, User
-from app.modules.campuses.models import DeliveryZone
+from app.modules.campuses.models import Campus
 from app.modules.catalog.models import Product
 from app.modules.catalog.schemas import ProductOut
 from app.modules.vendors.models import (
     ComplianceStatus,
     Vendor,
+    VendorCampus,
     VendorCommissionHistory,
     VendorCompliance,
     VendorStatus,
@@ -31,6 +34,7 @@ from app.modules.vendors.schemas import (
     VendorAccountProvisionOut,
     VendorAccountProvisionRequest,
     VendorAccountStatusUpdate,
+    VendorCampusesUpdate,
     VendorCommissionHistoryOut,
     VendorCommissionUpdate,
     VendorComplianceOut,
@@ -101,6 +105,62 @@ def _to_owner_account_out(user: User) -> VendorOwnerAccountOut:
     )
 
 
+async def validate_campus_ids(db: AsyncSession, campus_ids: list[uuid.UUID]) -> list[uuid.UUID]:
+    """Loại trùng và kiểm tra toàn bộ campus_ids đều tồn tại trong bảng campuses."""
+    unique_ids = list(dict.fromkeys(campus_ids))
+    if not unique_ids:
+        return []
+    found = set(
+        (await db.execute(select(Campus.id).where(Campus.id.in_(unique_ids)))).scalars().all()
+    )
+    missing = [str(cid) for cid in unique_ids if cid not in found]
+    if missing:
+        raise NotFoundError(
+            message=f"Không tìm thấy cơ sở: {', '.join(missing)}",
+            code="CAMPUS_NOT_FOUND",
+        )
+    return unique_ids
+
+
+async def replace_vendor_campuses(
+    db: AsyncSession, vendor_id: uuid.UUID, campus_ids: list[uuid.UUID]
+) -> list[uuid.UUID]:
+    """Ghi đè danh sách cơ sở phục vụ cho một nhà bán trong bảng vendor_campuses."""
+    unique_ids = await validate_campus_ids(db, campus_ids)
+    await db.execute(delete(VendorCampus).where(VendorCampus.vendor_id == vendor_id))
+    for cid in unique_ids:
+        db.add(VendorCampus(vendor_id=vendor_id, campus_id=cid))
+    return unique_ids
+
+
+async def hydrate_vendors_out(db: AsyncSession, vendors: list[Vendor]) -> list[VendorOut]:
+    """Gắn danh sách campus_ids cho nhiều Vendor trong 1 truy vấn (không N+1)."""
+    if not vendors:
+        return []
+    vendor_ids = [v.id for v in vendors]
+    rows = (
+        await db.execute(
+            select(VendorCampus.vendor_id, VendorCampus.campus_id).where(
+                VendorCampus.vendor_id.in_(vendor_ids)
+            )
+        )
+    ).all()
+    campuses_by_vendor: dict[uuid.UUID, list[uuid.UUID]] = defaultdict(list)
+    for vid, cid in rows:
+        campuses_by_vendor[vid].append(cid)
+
+    result: list[VendorOut] = []
+    for vendor in vendors:
+        dto = VendorOut.model_validate(vendor)
+        dto.campus_ids = campuses_by_vendor.get(vendor.id, [])
+        result.append(dto)
+    return result
+
+
+async def hydrate_vendor_out(db: AsyncSession, vendor: Vendor) -> VendorOut:
+    return (await hydrate_vendors_out(db, [vendor]))[0]
+
+
 async def ensure_vendor_account_active(db: AsyncSession, actor: CurrentUser) -> None:
     """Chặn ngay các thao tác của chủ quán nếu Admin đã khóa tài khoản (kể cả khi còn JWT)."""
     if actor.role != UserRole.VENDOR:
@@ -126,7 +186,7 @@ async def get_my_vendor(db: AsyncSession, actor: CurrentUser) -> VendorOut:
             message="Tài khoản này chưa được gắn với quán đối tác nào",
             code="VENDOR_NOT_FOUND",
         )
-    return VendorOut.model_validate(vendor)
+    return await hydrate_vendor_out(db, vendor)
 
 
 async def list_admin_vendor_accounts(
@@ -137,7 +197,7 @@ async def list_admin_vendor_accounts(
     stmt = select(Vendor).order_by(Vendor.created_at.desc())
     if vendor_type is not None:
         stmt = stmt.where(Vendor.vendor_type == vendor_type.value)
-    vendors = (await db.execute(stmt)).scalars().all()
+    vendors = list((await db.execute(stmt)).scalars().all())
     if not vendors:
         return []
 
@@ -160,15 +220,16 @@ async def list_admin_vendor_accounts(
     )
     comp_by_vendor = {c.vendor_id: c for c in comp_rows}
 
+    hydrated = await hydrate_vendors_out(db, vendors)
     results: list[AdminVendorAccountOut] = []
-    for vendor in vendors:
-        owner = users_by_id.get(vendor.owner_user_id)
+    for vendor_dto in hydrated:
+        owner = users_by_id.get(vendor_dto.owner_user_id)
         if owner is None:
             continue
-        comp = comp_by_vendor.get(vendor.id)
+        comp = comp_by_vendor.get(vendor_dto.id)
         results.append(
             AdminVendorAccountOut(
-                vendor=VendorOut.model_validate(vendor),
+                vendor=vendor_dto,
                 account=_to_owner_account_out(owner),
                 compliance=_to_compliance_out(comp) if comp is not None else None,
             )
@@ -191,8 +252,7 @@ async def provision_vendor_account(
             code="EMAIL_ALREADY_EXISTS",
         )
 
-    if await db.get(DeliveryZone, payload.zone_id) is None:
-        raise NotFoundError(message="Không tìm thấy vùng giao hàng", code="ZONE_NOT_FOUND")
+    valid_campus_ids = await validate_campus_ids(db, payload.campus_ids)
 
     issued_password = (
         payload.initial_password.strip()
@@ -219,16 +279,19 @@ async def provision_vendor_account(
         short_name=payload.short_name.strip(),
         slug=resolved_slug,
         vendor_type=payload.vendor_type.value,
-        zone_id=payload.zone_id,
         confirmation_mode=payload.confirmation_mode.value,
         vendor_status=VendorStatus.OPEN.value,
         total_portions_per_slot=payload.total_portions_per_slot,
         current_commission_rate=payload.current_commission_rate,
         map_x=payload.map_x,
         map_y=payload.map_y,
+        is_pinned=payload.is_pinned,
     )
     db.add(vendor)
     await db.flush()
+
+    for cid in valid_campus_ids:
+        db.add(VendorCampus(vendor_id=vendor.id, campus_id=cid))
 
     db.add(VendorCompliance(vendor_id=vendor.id))
     db.add(
@@ -250,6 +313,7 @@ async def provision_vendor_account(
             "vendor_name": vendor.name,
             "owner_email": owner.email,
             "vendor_type": vendor.vendor_type,
+            "campus_ids": [str(c) for c in valid_campus_ids],
             "commission_rate": vendor.current_commission_rate,
         },
     )
@@ -258,7 +322,7 @@ async def provision_vendor_account(
     await db.refresh(vendor)
 
     return VendorAccountProvisionOut(
-        vendor=VendorOut.model_validate(vendor),
+        vendor=await hydrate_vendor_out(db, vendor),
         account=_to_owner_account_out(owner),
         issued_password=issued_password,
     )
@@ -307,7 +371,7 @@ async def update_vendor_account_status(
 
     comp = await db.get(VendorCompliance, vendor.id)
     return AdminVendorAccountOut(
-        vendor=VendorOut.model_validate(vendor),
+        vendor=await hydrate_vendor_out(db, vendor),
         account=_to_owner_account_out(owner),
         compliance=_to_compliance_out(comp) if comp is not None else None,
     )
@@ -363,19 +427,26 @@ async def reset_vendor_account_password(
 async def list_vendors(
     db: AsyncSession,
     *,
-    zone_id: uuid.UUID | None = None,
+    campus_id: uuid.UUID | None = None,
     vendor_status: VendorStatus | None = None,
     vendor_type: VendorType | None = None,
+    is_pinned: bool | None = None,
 ) -> list[VendorOut]:
     stmt = select(Vendor).where(Vendor.approval_status == "APPROVED").order_by(Vendor.name)
-    if zone_id is not None:
-        stmt = stmt.where(Vendor.zone_id == zone_id)
+    if campus_id is not None:
+        stmt = stmt.where(
+            Vendor.id.in_(
+                select(VendorCampus.vendor_id).where(VendorCampus.campus_id == campus_id)
+            )
+        )
     if vendor_status is not None:
         stmt = stmt.where(Vendor.vendor_status == vendor_status.value)
     if vendor_type is not None:
         stmt = stmt.where(Vendor.vendor_type == vendor_type.value)
-    rows = (await db.execute(stmt)).scalars().all()
-    return [VendorOut.model_validate(row) for row in rows]
+    if is_pinned is not None:
+        stmt = stmt.where(Vendor.is_pinned.is_(is_pinned))
+    rows = list((await db.execute(stmt)).scalars().all())
+    return await hydrate_vendors_out(db, rows)
 
 
 async def _ensure_unique_vendor_slug(db: AsyncSession, raw_base: str) -> str:
@@ -396,7 +467,7 @@ async def get_vendor(db: AsyncSession, vendor_id: uuid.UUID) -> VendorOut:
     vendor = await db.get(Vendor, vendor_id)
     if vendor is None:
         raise NotFoundError(message="Không tìm thấy quán đối tác", code="VENDOR_NOT_FOUND")
-    return VendorOut.model_validate(vendor)
+    return await hydrate_vendor_out(db, vendor)
 
 
 async def get_vendor_by_slug(db: AsyncSession, slug: str) -> VendorPublicDetailOut:
@@ -419,7 +490,7 @@ async def get_vendor_by_slug(db: AsyncSession, slug: str) -> VendorPublicDetailO
     )
 
     return VendorPublicDetailOut(
-        vendor=VendorOut.model_validate(vendor),
+        vendor=await hydrate_vendor_out(db, vendor),
         food_safety_status=ComplianceStatus(
             compliance.food_safety_status if compliance else ComplianceStatus.PENDING.value
         ),
@@ -433,9 +504,7 @@ async def create_vendor(db: AsyncSession, payload: VendorCreate, admin: CurrentU
     if owner is None:
         raise NotFoundError(message="Không tìm thấy tài khoản chủ quán", code="OWNER_NOT_FOUND")
 
-    if await db.get(DeliveryZone, payload.zone_id) is None:
-        raise NotFoundError(message="Không tìm thấy vùng giao hàng", code="ZONE_NOT_FOUND")
-
+    valid_campus_ids = await validate_campus_ids(db, payload.campus_ids)
     resolved_slug = await _ensure_unique_vendor_slug(db, payload.slug or payload.name)
 
     vendor = Vendor(
@@ -446,16 +515,19 @@ async def create_vendor(db: AsyncSession, payload: VendorCreate, admin: CurrentU
         cover_image_url=payload.cover_image_url,
         story=payload.story,
         vendor_type=payload.vendor_type.value,
-        zone_id=payload.zone_id,
         confirmation_mode=payload.confirmation_mode.value,
         vendor_status=payload.vendor_status.value,
         total_portions_per_slot=payload.total_portions_per_slot,
         current_commission_rate=payload.current_commission_rate,
         map_x=payload.map_x,
         map_y=payload.map_y,
+        is_pinned=payload.is_pinned,
     )
     db.add(vendor)
     await db.flush()
+
+    for cid in valid_campus_ids:
+        db.add(VendorCampus(vendor_id=vendor.id, campus_id=cid))
 
     # Khởi tạo hồ sơ compliance và bản ghi lịch sử hoa hồng ban đầu trong cùng transaction
     db.add(VendorCompliance(vendor_id=vendor.id))
@@ -481,12 +553,75 @@ async def create_vendor(db: AsyncSession, payload: VendorCreate, admin: CurrentU
         payload_json={
             "name": vendor.name,
             "vendor_type": vendor.vendor_type,
+            "campus_ids": [str(c) for c in valid_campus_ids],
             "commission_rate": vendor.current_commission_rate,
         },
     )
     await db.commit()
     await db.refresh(vendor)
-    return VendorOut.model_validate(vendor)
+    return await hydrate_vendor_out(db, vendor)
+
+
+async def update_vendor_campuses(
+    db: AsyncSession,
+    vendor_id: uuid.UUID,
+    payload: VendorCampusesUpdate,
+    actor: CurrentUser,
+) -> VendorOut:
+    """Cập nhật danh sách cơ sở phục vụ cho Quán/Kho/Shop SV."""
+    await ensure_vendor_account_active(db, actor)
+    vendor = await db.get(Vendor, vendor_id)
+    if vendor is None:
+        raise NotFoundError(message="Không tìm thấy quán đối tác", code="VENDOR_NOT_FOUND")
+    _ensure_owner_or_admin(vendor, actor)
+
+    valid_ids = await replace_vendor_campuses(db, vendor.id, payload.campus_ids)
+    await record_audit_log(
+        db,
+        actor_id=actor.id,
+        actor_role=actor.role.value,
+        action="VENDOR_CAMPUSES_UPDATED",
+        target_table="vendor_campuses",
+        target_id=vendor.id,
+        payload_json={"campus_ids": [str(c) for c in valid_ids]},
+    )
+    await db.commit()
+    await db.refresh(vendor)
+    return await hydrate_vendor_out(db, vendor)
+
+
+async def update_vendor_pin(
+    db: AsyncSession,
+    vendor_id: uuid.UUID,
+    payload: MapPinUpdate,
+    admin: CurrentUser,
+) -> VendorOut:
+    """Admin gắn hoặc gỡ ghim tọa độ WGS84 cho Quán/Kho/Shop SV trên bản đồ."""
+    vendor = await db.get(Vendor, vendor_id)
+    if vendor is None:
+        raise NotFoundError(message="Không tìm thấy quán đối tác", code="VENDOR_NOT_FOUND")
+
+    vendor.map_x = payload.map_x
+    vendor.map_y = payload.map_y
+    vendor.is_pinned = payload.is_pinned
+
+    await record_audit_log(
+        db,
+        actor_id=admin.id,
+        actor_role=admin.role.value,
+        action="VENDOR_PIN_UPDATED",
+        target_table="vendors",
+        target_id=vendor.id,
+        payload_json={
+            "name": vendor.name,
+            "map_x": vendor.map_x,
+            "map_y": vendor.map_y,
+            "is_pinned": vendor.is_pinned,
+        },
+    )
+    await db.commit()
+    await db.refresh(vendor)
+    return await hydrate_vendor_out(db, vendor)
 
 
 async def update_vendor_status(
@@ -520,7 +655,7 @@ async def update_vendor_status(
     )
     await db.commit()
     await db.refresh(vendor)
-    return VendorOut.model_validate(vendor)
+    return await hydrate_vendor_out(db, vendor)
 
 
 async def update_hybrid_confirmation_mode(
@@ -552,7 +687,7 @@ async def update_hybrid_confirmation_mode(
     )
     await db.commit()
     await db.refresh(vendor)
-    return VendorOut.model_validate(vendor)
+    return await hydrate_vendor_out(db, vendor)
 
 
 async def update_commission_rate(
@@ -602,7 +737,7 @@ async def update_commission_rate(
     )
     await db.commit()
     await db.refresh(vendor)
-    return VendorOut.model_validate(vendor)
+    return await hydrate_vendor_out(db, vendor)
 
 
 async def list_commission_history(
