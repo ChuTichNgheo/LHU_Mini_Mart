@@ -97,54 +97,76 @@ export function summarizeVendorEarnings(
 export interface EditableMenuDraft extends AiMenuDraftItem {
   readonly confirmed_price_vnd: number | null;
   readonly max_portions: number;
+  readonly category_id?: string;
+  readonly ai_note?: string | null;
 }
 
 /**
- * Guardrail 4 lớp (Phiên 1 & Phiên 3):
- * - Mọi bản ghi AI trả về bắt buộc mang trạng thái `DRAFT` (validate bằng `AiMenuDraftItemSchema`).
- * - Chỉ cho phép bấm `MỞ BÁN TẤT CẢ` khi tất cả món trong bản nháp đã được chủ quán chốt giá (> 0đ)
- *   và chốt số suất hợp lệ (>= 1).
+ * Guardrail 4 lớp cho bản nháp AI Chụp ảnh Menu:
+ * - Luôn giữ trạng thái `DRAFT` trước khi chủ quán bấm `MỞ BÁN TẤT CẢ`.
+ * - Kiểm tra thân thiện tên món, giá bán, số suất (không chặn chết bằng lỗi cấu trúc khó hiểu).
  */
 export function validateDraftsReadyToPublish(
-  drafts: readonly EditableMenuDraft[]
+  drafts: readonly EditableMenuDraft[],
+  options?: { readonly requireCategory?: boolean }
 ): { readonly ok: true } | { readonly ok: false; readonly reason: string } {
   if (drafts.length === 0) {
     return { ok: false, reason: "Chưa có món nào trong bản nháp để mở bán." };
   }
 
-  for (const item of drafts) {
-    const schemaCheck = AiMenuDraftItemSchema.safeParse({
-      draft_id: item.draft_id,
-      vendor_id: item.vendor_id,
-      status: item.status,
-      detected_name: item.detected_name,
-      matched_memory_id: item.matched_memory_id,
-      confidence: item.confidence,
-      suggested_price_vnd: item.suggested_price_vnd,
-      quick_price_options_vnd: item.quick_price_options_vnd,
-      suggested_max_portions: item.suggested_max_portions,
-      cropped_image_url: item.cropped_image_url,
-      bounding_box: item.bounding_box,
-    });
-    if (!schemaCheck.success) {
+  for (const [idx, item] of drafts.entries()) {
+    const label = item.detected_name.trim() || `món #${idx + 1}`;
+
+    if (item.status !== "DRAFT") {
       return {
         ok: false,
-        reason: `Món "${item.detected_name}" vi phạm cấu trúc DRAFT an toàn của hệ thống.`,
+        reason: `Món "${label}" phải ở trạng thái Bản nháp (DRAFT) trước khi mở bán.`,
       };
     }
 
-    if (!item.confirmed_price_vnd || item.confirmed_price_vnd < 5_000) {
+    if (item.detected_name.trim().length < 2) {
       return {
         ok: false,
-        reason: `Vui lòng chọn giá bán cho món "${item.detected_name}" trước khi mở bán.`,
+        reason: `Vui lòng nhập tên cho món #${idx + 1} (tối thiểu 2 ký tự).`,
+      };
+    }
+
+    if (!item.confirmed_price_vnd || item.confirmed_price_vnd < 1_000) {
+      return {
+        ok: false,
+        reason: `Vui lòng nhập hoặc chọn giá bán cho món "${label}" (tối thiểu 1.000đ).`,
       };
     }
 
     if (!Number.isInteger(item.max_portions) || item.max_portions < 1) {
       return {
         ok: false,
-        reason: `Giới hạn suất của món "${item.detected_name}" phải từ 1 suất trở lên.`,
+        reason: `Giới hạn suất của món "${label}" phải từ 1 suất trở lên.`,
       };
+    }
+
+    if (options?.requireCategory && !item.category_id?.trim()) {
+      return {
+        ok: false,
+        reason: `Vui lòng chọn danh mục cho món "${label}".`,
+      };
+    }
+
+    // Nếu có URL khác blob/http/https/media thì kiểm tra nhẹ qua schema (giữ an toàn XSS)
+    const rawUrl = item.cropped_image_url.trim();
+    const isSafeUrl =
+      rawUrl.startsWith("https://") ||
+      rawUrl.startsWith("http://") ||
+      rawUrl.startsWith("/media/") ||
+      rawUrl.startsWith("blob:");
+    if (!isSafeUrl) {
+      const schemaCheck = AiMenuDraftItemSchema.shape.cropped_image_url.safeParse(rawUrl);
+      if (!schemaCheck.success) {
+        return {
+          ok: false,
+          reason: `Ảnh của món "${label}" chưa hợp lệ. Vui lòng tải lại ảnh.`,
+        };
+      }
     }
   }
 

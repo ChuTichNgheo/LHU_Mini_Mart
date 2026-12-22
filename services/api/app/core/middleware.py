@@ -49,6 +49,10 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+        if request.url.path.startswith("/media/"):
+            response.headers["Cross-Origin-Resource-Policy"] = "cross-origin"
+            if response.status_code == 200 and "Cache-Control" not in response.headers:
+                response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
         if self._settings.is_production:
             response.headers["Strict-Transport-Security"] = (
                 "max-age=31536000; includeSubDomains; preload"

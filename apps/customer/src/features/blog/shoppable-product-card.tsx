@@ -4,9 +4,12 @@ import type { Product } from "@lhu-mini-mart/shared-types";
 import { Plus, ShoppingBag } from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { resolveCategoryVisual } from "@/components/category-tokens";
 import { useCart } from "@/features/cart/cart-context";
 import { formatVnd } from "@/features/cart/cart-logic";
+import {
+  resolvePrimaryProductImage,
+  SafeProductImage,
+} from "@/features/products/product-image";
 import { trackAddToCart } from "@/lib/analytics";
 import { triggerHaptic } from "@/lib/haptics";
 
@@ -16,23 +19,20 @@ interface ShoppableProductCardProps {
 
 export function ShoppableProductCard({ product }: ShoppableProductCardProps) {
   const { addItem } = useCart();
-  const visual = resolveCategoryVisual(product.name);
-  const PlaceholderIcon = visual.icon;
   const slug = product.slug ?? product.id;
+  const primaryImage = resolvePrimaryProductImage(product);
 
   return (
     <div className="my-4 flex flex-col items-start justify-between gap-3 rounded-2xl border border-[#E5E7EB] bg-[#F5F7FA] p-3.5 sm:flex-row sm:items-center">
       <div className="flex min-w-0 items-center gap-3">
         <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[#E5E7EB] bg-white">
-          {product.image_url ? (
-            <img
-              src={product.image_url}
-              alt={product.name}
-              className="h-full w-full object-cover"
-            />
-          ) : (
-            <PlaceholderIcon className="h-6 w-6 text-[#94A3B8]" strokeWidth={1.6} />
-          )}
+          <SafeProductImage
+            src={primaryImage}
+            alt={product.name}
+            categoryKey={product.name}
+            imgClassName="h-full w-full object-cover"
+            iconClassName="h-6 w-6 text-[#94A3B8]"
+          />
         </div>
         <div className="min-w-0">
           <span className="inline-block rounded-full bg-[#EBF3FF] px-2 py-0.5 text-[10px] font-semibold text-[#0A4396]">

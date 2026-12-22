@@ -1,5 +1,9 @@
 import { useEffect, useState } from "react";
-import type { AiQuotaConfig, UpdateAiQuotaConfigRequest } from "@lhu-mini-mart/shared-types";
+import type {
+  AiConnectionTestResult,
+  AiQuotaConfig,
+  UpdateAiQuotaConfigRequest,
+} from "@lhu-mini-mart/shared-types";
 import {
   AlertTriangle,
   Bot,
@@ -16,6 +20,7 @@ import { toast } from "sonner";
 interface AiQuotaControlPanelProps {
   readonly config: AiQuotaConfig;
   readonly isLocalPreview: boolean;
+  readonly lastTestResult?: AiConnectionTestResult | null;
   readonly onSave: (payload: UpdateAiQuotaConfigRequest) => Promise<void>;
   readonly onTestConnection: () => Promise<void>;
 }
@@ -70,6 +75,7 @@ function clampInt(raw: string, fallback: number, min: number, max: number): numb
 export function AiQuotaControlPanel({
   config,
   isLocalPreview,
+  lastTestResult,
   onSave,
   onTestConnection,
 }: AiQuotaControlPanelProps) {
@@ -149,18 +155,18 @@ export function AiQuotaControlPanel({
       ? {
           style: "border-[#BBF7D0] bg-[#DCFCE7] text-[#15803D]",
           icon: CheckCircle2,
-          label: `Khóa Google AQ hợp lệ (${config.key_preview ?? "AQ.****"})`,
+          label: `Khóa Google Gemini hợp lệ (${config.key_preview ?? "AIza/AQ.****"})`,
         }
       : config.key_status === "INVALID_PREFIX"
         ? {
             style: "border-[#FCA5A5] bg-[#FEF2F2] text-[#DC2626]",
             icon: AlertTriangle,
-            label: "Khóa sai chuẩn (bắt buộc tiền tố AQ.)",
+            label: "Khóa sai chuẩn (chấp nhận AIza... hoặc AQ.)",
           }
         : {
             style: "border-[#FDE68A] bg-[#FEF3C7] text-[#B45309]",
             icon: AlertTriangle,
-            label: "Chưa cấu hình GEMINI_API_KEY (tiền tố AQ.)",
+            label: "Chưa cấu hình GEMINI_API_KEY (AIza... hoặc AQ.)",
           };
   const KeyIcon = keyBadge.icon;
 
@@ -203,7 +209,7 @@ export function AiQuotaControlPanel({
         </div>
       </div>
 
-      {/* Trạng thái khóa AQ & Model */}
+      {/* Trạng thái khóa Gemini & Model */}
       <div className="mt-3.5 flex flex-wrap items-center gap-2 text-xs">
         <span
           className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-semibold ${keyBadge.style}`}
@@ -222,6 +228,44 @@ export function AiQuotaControlPanel({
           </span>
         )}
       </div>
+
+      {/* Kết quả Test kết nối AI thật */}
+      {lastTestResult && (
+        <div
+          role="status"
+          className={`mt-3 flex flex-wrap items-start justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${
+            lastTestResult.ok
+              ? "border-[#BBF7D0] bg-[#F0FDF4] text-[#15803D]"
+              : "border-[#FCA5A5] bg-[#FEF2F2] text-[#DC2626]"
+          }`}
+        >
+          <div className="flex items-start gap-2">
+            {lastTestResult.ok ? (
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+            ) : (
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            )}
+            <div>
+              <div className="font-semibold">
+                {lastTestResult.ok ? "Kết nối AI thành công" : "Kết nối AI thất bại"}
+              </div>
+              <div className="mt-0.5 font-normal">{lastTestResult.detail}</div>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
+            {lastTestResult.model_used && (
+              <span className="rounded-md bg-white/80 px-2 py-0.5 font-semibold ring-1 ring-current/20">
+                {lastTestResult.model_used}
+              </span>
+            )}
+            {lastTestResult.latency_ms != null && (
+              <span className="rounded-md bg-white/80 px-2 py-0.5 font-semibold tabular-nums ring-1 ring-current/20">
+                {lastTestResult.latency_ms}ms
+              </span>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Thanh sử dụng thời gian thực */}
       <div className="mt-4 grid gap-3 sm:grid-cols-2">

@@ -20,53 +20,64 @@ import { useApiClient } from "@/components/api-provider";
 interface FeatureFlagsContextValue {
   flags: FeatureFlags;
   loaded: boolean;
+  loadError: boolean;
   refresh: () => Promise<void>;
 }
 
 const FeatureFlagsContext = createContext<FeatureFlagsContextValue | null>(null);
 
-export function FeatureFlagsProvider({ children }: { children: ReactNode }) {
+interface FeatureFlagsProviderProps {
+  children: ReactNode;
+  initialFlags?: FeatureFlags | null;
+}
+
+export function FeatureFlagsProvider({ children, initialFlags }: FeatureFlagsProviderProps) {
   const api = useApiClient();
-  const [flags, setFlags] = useState<FeatureFlags>({ ...DEFAULT_FEATURE_FLAGS });
-  const [loaded, setLoaded] = useState(false);
+  const [flags, setFlags] = useState<FeatureFlags>(() =>
+    initialFlags ? { ...DEFAULT_FEATURE_FLAGS, ...initialFlags } : { ...DEFAULT_FEATURE_FLAGS }
+  );
+  const [loaded, setLoaded] = useState(Boolean(initialFlags));
+  const [loadError, setLoadError] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
       const remote = await api.getFeatureFlags();
       setFlags({ ...DEFAULT_FEATURE_FLAGS, ...remote });
+      setLoadError(false);
     } catch {
-      // Giữ cấu hình mặc định DEFAULT_FEATURE_FLAGS khi API chưa sẵn sàng
+      setLoadError(true);
     } finally {
       setLoaded(true);
     }
   }, [api]);
 
   useEffect(() => {
-    let active = true;
-    async function init() {
-      try {
-        const remote = await api.getFeatureFlags();
-        if (!active) return;
-        setFlags({ ...DEFAULT_FEATURE_FLAGS, ...remote });
-      } catch {
-        // Giữ cấu hình mặc định an toàn
-      } finally {
-        if (active) setLoaded(true);
+    void refresh();
+  }, [refresh]);
+
+  useEffect(() => {
+    const onFocus = () => void refresh();
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void refresh();
       }
-    }
-    void init();
-    return () => {
-      active = false;
     };
-  }, [api]);
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [refresh]);
 
   const value = useMemo<FeatureFlagsContextValue>(
     () => ({
       flags,
       loaded,
+      loadError,
       refresh,
     }),
-    [flags, loaded, refresh]
+    [flags, loaded, loadError, refresh]
   );
 
   return <FeatureFlagsContext.Provider value={value}>{children}</FeatureFlagsContext.Provider>;
@@ -78,6 +89,7 @@ export function useFeatureFlags(): FeatureFlagsContextValue {
     return {
       flags: { ...DEFAULT_FEATURE_FLAGS },
       loaded: false,
+      loadError: false,
       refresh: async () => {},
     };
   }

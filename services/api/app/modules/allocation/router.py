@@ -5,9 +5,10 @@ from __future__ import annotations
 import uuid
 from datetime import date
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.cache_sync import apply_no_store_headers
 from app.core.database import get_db
 from app.core.errors import ApiResponse
 from app.core.geo import MapPinUpdate
@@ -34,10 +35,12 @@ router = APIRouter(prefix="/api/v1/allocation", tags=["Allocation"])
 @router.get("/stations", response_model=ApiResponse[list[PickupStationOut]])
 async def get_stations(
     request: Request,
+    response: Response,
     campus_id: uuid.UUID | None = Query(default=None),
     is_pinned: bool | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
 ) -> ApiResponse[list[PickupStationOut]]:
+    apply_no_store_headers(response)
     return ApiResponse(
         data=await service.list_stations(db, campus_id=campus_id, is_pinned=is_pinned),
         request_id=getattr(request.state, "request_id", None),
@@ -77,8 +80,9 @@ async def pin_station(
 
 @router.get("/slots", response_model=ApiResponse[list[DeliverySlotOut]])
 async def get_slots(
-    request: Request, db: AsyncSession = Depends(get_db)
+    request: Request, response: Response, db: AsyncSession = Depends(get_db)
 ) -> ApiResponse[list[DeliverySlotOut]]:
+    apply_no_store_headers(response)
     return ApiResponse(
         data=await service.list_slots(db),
         request_id=getattr(request.state, "request_id", None),
@@ -105,10 +109,12 @@ async def create_slot(
 @router.get("/shippers", response_model=ApiResponse[list[ShipperOut]])
 async def get_shippers(
     request: Request,
+    response: Response,
     campus_id: uuid.UUID | None = Query(default=None),
     _admin: CurrentUser = Depends(require_roles(UserRole.ADMIN, UserRole.SHIPPER)),
     db: AsyncSession = Depends(get_db),
 ) -> ApiResponse[list[ShipperOut]]:
+    apply_no_store_headers(response)
     return ApiResponse(
         data=await service.list_shippers(db, campus_id=campus_id),
         request_id=getattr(request.state, "request_id", None),

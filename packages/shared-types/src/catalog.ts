@@ -101,7 +101,9 @@ export const ProductSchema = z.object({
   moderation_note: z.string().max(300).nullable().optional(),
   origin_type: ProductOriginTypeSchema.optional(),
   stock_qty_simple: z.number().int().min(0).nullable().optional(),
+  max_portions: z.number().int().min(0).max(5000).nullable().optional(),
   is_active: z.boolean(),
+  deleted_at: z.string().nullable().optional(),
 });
 export type Product = z.infer<typeof ProductSchema>;
 

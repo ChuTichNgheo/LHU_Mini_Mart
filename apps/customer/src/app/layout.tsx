@@ -10,6 +10,7 @@ import { AuthProvider } from "@/features/auth/auth-context";
 import { CampusPickerProvider } from "@/features/campus-map/campus-picker-context";
 import { CartProvider } from "@/features/cart/cart-context";
 import { FeatureFlagsProvider } from "@/features/config/feature-flags-context";
+import { fetchFeatureFlagsServer } from "@/lib/seo-server";
 import "./globals.css";
 
 const beVietnamPro = Be_Vietnam_Pro({
@@ -96,12 +97,14 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  const initialFlags = await fetchFeatureFlagsServer();
+
   return (
     <html lang="vi" className={beVietnamPro.variable}>
       <body>
         <ApiClientProvider>
-          <FeatureFlagsProvider>
+          <FeatureFlagsProvider initialFlags={initialFlags}>
             <AuthProvider>
               <CartProvider>
                 <CampusPickerProvider>

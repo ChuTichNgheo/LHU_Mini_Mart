@@ -413,17 +413,26 @@ async def tool_parse_daily_menu_photo(
     """
     drafts: list[AiMenuDraftItemOut] = []
     for dish in detected_dishes:
+        clean_name = dish.detected_name.strip() or "Món mới cần đặt tên"
         mem = await tool_lookup_vendor_dish_memory(
-            db, vendor_id=vendor_id, dish_name=dish.detected_name
+            db, vendor_id=vendor_id, dish_name=clean_name
         )
         if mem is not None and dish.confidence == "HIGH":
             suggested_price: int | None = mem.last_confirmed_price
             matched_memory_id: uuid.UUID | None = mem.id
-            display_name = mem.display_name
+            display_name = mem.display_name.strip() or clean_name
         else:
             suggested_price = None
             matched_memory_id = mem.id if mem is not None else None
-            display_name = dish.detected_name.strip()
+            display_name = clean_name
+
+        safe_url = dish.cropped_image_url.strip()
+        if not (
+            safe_url.startswith("https://")
+            or safe_url.startswith("http://")
+            or safe_url.startswith("/media/")
+        ):
+            safe_url = "https://placehold.co/400x400/EBF3FF/0A4396?text=Mon+Moi"
 
         drafts.append(
             AiMenuDraftItemOut(
@@ -434,7 +443,7 @@ async def tool_parse_daily_menu_photo(
                 matched_memory_id=matched_memory_id,
                 confidence=dish.confidence,
                 suggested_price_vnd=suggested_price,
-                cropped_image_url=dish.cropped_image_url,
+                cropped_image_url=safe_url,
                 bounding_box=dish.bounding_box,
             )
         )

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type {
+  AiConnectionTestResult,
   AiQuotaConfig,
   FeatureFlagKey,
   OpsTelemetry,
@@ -102,14 +103,14 @@ const DEFAULT_AI_CONFIG: AiQuotaConfig = {
   per_day_per_user: 30,
   per_minute_global: 30,
   per_day_global: 500,
-  key_status: "CONFIGURED_AQ",
-  key_preview: "AQ.****",
-  active_model: "gemini-3.5-flash-lite",
-  fallback_models: ["gemini-flash-lite-latest", "gemini-3.1-flash-lite"],
-  used_this_minute_global: 2,
-  used_today_global: 38,
-  minute_reset_after_seconds: 42,
-  day_reset_after_seconds: 28800,
+  key_status: "MISSING",
+  key_preview: null,
+  active_model: "gemini-2.5-flash",
+  fallback_models: ["gemini-2.0-flash", "gemini-2.5-flash-lite"],
+  used_this_minute_global: 0,
+  used_today_global: 0,
+  minute_reset_after_seconds: 60,
+  day_reset_after_seconds: 86400,
   updated_at: null,
 };
 
@@ -120,9 +121,14 @@ export function DevConsolePage() {
 
   const [loading, setLoading] = useState(false);
   const [updatingFlagKey, setUpdatingFlagKey] = useState<FeatureFlagKey | null>(null);
-  const [telemetry, setTelemetry] = useState<OpsTelemetry>(DEFAULT_TELEMETRY);
-  const [settings, setSettings] = useState<SiteSetting[]>(DEFAULT_SETTINGS);
+  const [telemetry, setTelemetry] = useState<OpsTelemetry | null>(() =>
+    isLive ? null : DEFAULT_TELEMETRY
+  );
+  const [settings, setSettings] = useState<SiteSetting[]>(() =>
+    isLive ? [] : DEFAULT_SETTINGS
+  );
   const [aiConfig, setAiConfig] = useState<AiQuotaConfig>(DEFAULT_AI_CONFIG);
+  const [lastAiTestResult, setLastAiTestResult] = useState<AiConnectionTestResult | null>(null);
   const [webhooks, setWebhooks] = useState<WebhookLog[]>([]);
   const [auditLogs, setAuditLogs] = useState<
     Array<{
@@ -195,17 +201,36 @@ export function DevConsolePage() {
   }
 
   async function handleTestAiConnection() {
+    setLastAiTestResult(null);
+    if (!isLive) {
+      const msg = "Cần đăng nhập tài khoản Admin kết nối API thật để kiểm tra Google Gemini.";
+      setLastAiTestResult({
+        ok: false,
+        key_status: aiConfig.key_status,
+        model_used: aiConfig.active_model,
+        latency_ms: null,
+        detail: msg,
+      });
+      toast.error(msg);
+      return;
+    }
+
     try {
-      if (isLive) {
-        const res = await api.core.testAiConnection();
-        if (res.ok) toast.success(res.detail);
-        else toast.error(res.detail);
-        await loadConsole();
-      } else {
-        toast.success("Kiểm tra kết nối AI: Khóa hợp lệ, sẵn sàng phản hồi.");
-      }
+      const res = await api.core.testAiConnection();
+      setLastAiTestResult(res);
+      if (res.ok) toast.success(res.detail);
+      else toast.error(res.detail);
+      await loadConsole();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Kiểm tra kết nối AI thất bại.");
+      const msg = err instanceof Error ? err.message : "Kiểm tra kết nối AI thất bại.";
+      setLastAiTestResult({
+        ok: false,
+        key_status: aiConfig.key_status,
+        model_used: aiConfig.active_model,
+        latency_ms: null,
+        detail: msg,
+      });
+      toast.error(msg);
     }
   }
 
@@ -410,14 +435,46 @@ export function DevConsolePage() {
       {/* Telemetry Grid */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
-          { label: "PostgreSQL", val: telemetry.database_status.toUpperCase(), ok: telemetry.database_status === "ok" },
-          { label: "Redis", val: telemetry.redis_status.toUpperCase(), ok: telemetry.redis_status === "ok" },
-          { label: "Lưu trữ ảnh", val: telemetry.media_storage_backend, ok: true },
-          { label: "Kết nối SSE", val: String(telemetry.active_sse_subscribers), ok: true },
-          { label: "Đơn hôm nay", val: String(telemetry.total_orders_today), ok: true },
-          { label: "VietQR đang chờ", val: String(telemetry.pending_vietqr_orders), ok: telemetry.pending_vietqr_orders < 10 },
-          { label: "Webhook lỗi", val: String(telemetry.failed_webhooks_count), ok: telemetry.failed_webhooks_count === 0 },
-          { label: "Đánh giá công khai", val: String(telemetry.published_reviews), ok: true },
+          {
+            label: "PostgreSQL",
+            val: telemetry ? telemetry.database_status.toUpperCase() : "—",
+            ok: telemetry ? telemetry.database_status === "ok" : true,
+          },
+          {
+            label: "Redis",
+            val: telemetry ? telemetry.redis_status.toUpperCase() : "—",
+            ok: telemetry ? telemetry.redis_status === "ok" : true,
+          },
+          {
+            label: "Lưu trữ ảnh",
+            val: telemetry ? telemetry.media_storage_backend : "—",
+            ok: true,
+          },
+          {
+            label: "Kết nối SSE",
+            val: telemetry ? String(telemetry.active_sse_subscribers) : "—",
+            ok: true,
+          },
+          {
+            label: "Đơn hôm nay",
+            val: telemetry ? String(telemetry.total_orders_today) : "—",
+            ok: true,
+          },
+          {
+            label: "VietQR đang chờ",
+            val: telemetry ? String(telemetry.pending_vietqr_orders) : "—",
+            ok: telemetry ? telemetry.pending_vietqr_orders < 10 : true,
+          },
+          {
+            label: "Webhook lỗi",
+            val: telemetry ? String(telemetry.failed_webhooks_count) : "—",
+            ok: telemetry ? telemetry.failed_webhooks_count === 0 : true,
+          },
+          {
+            label: "Đánh giá công khai",
+            val: telemetry ? String(telemetry.published_reviews) : "—",
+            ok: true,
+          },
         ].map((item) => (
           <div key={item.label} className="rounded-xl border border-[#E2E8F0] bg-white p-3.5">
             <div className="flex items-center justify-between text-[11px] font-semibold text-[#64748B]">
@@ -439,6 +496,7 @@ export function DevConsolePage() {
       <AiQuotaControlPanel
         config={aiConfig}
         isLocalPreview={!isLive}
+        lastTestResult={lastAiTestResult}
         onSave={handleSaveAiConfig}
         onTestConnection={handleTestAiConnection}
       />

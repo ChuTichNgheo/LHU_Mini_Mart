@@ -5,6 +5,8 @@ import { resolveCategoryVisual } from "@/components/category-tokens";
 import { JsonLd } from "@/components/json-ld";
 import { StudentShopFlagGate } from "@/features/blog/blog-flag-gate";
 import { formatVnd } from "@/features/cart/cart-logic";
+import { SafeProductImage } from "@/features/products/product-image";
+import { resolvePrimaryProductImage } from "@/features/products/product-image-utils";
 import { InteractiveProductGrid } from "@/features/seo/interactive-product-grid";
 import { ProductDetailPurchase } from "@/features/seo/product-detail-purchase";
 import {
@@ -66,7 +68,7 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
   const { detail, reviews } = data;
   const { product, category, vendor, related_products } = detail;
   const visual = resolveCategoryVisual(category.slug);
-  const PlaceholderIcon = visual.icon;
+  const primaryImage = resolvePrimaryProductImage(product);
   const siteUrl = getSiteUrl();
   const isPartnerFood = product.source_type === "PARTNER_FOOD";
   const isStudentShop = vendor.vendor_type === "STUDENT_SHOP";
@@ -105,17 +107,15 @@ export default async function ProductDetailPage({ params }: ProductPageProps) {
         <section className="grid gap-6 rounded-2xl border border-[#E5E7EB] bg-white p-4 sm:p-6 lg:grid-cols-12">
           <div className="lg:col-span-6">
             <div className="overflow-hidden rounded-2xl bg-[#F5F7FA]">
-              {product.image_url ? (
-                <img
-                  src={product.image_url}
-                  alt={product.name}
-                  className="aspect-square w-full object-cover"
-                />
-              ) : (
-                <div className="flex aspect-square w-full items-center justify-center">
-                  <PlaceholderIcon className="h-16 w-16 text-[#94A3B8]" strokeWidth={1.5} />
-                </div>
-              )}
+              <SafeProductImage
+                src={primaryImage}
+                alt={product.name}
+                categoryKey={category.slug}
+                loading="eager"
+                imgClassName="aspect-square w-full object-cover"
+                placeholderClassName="flex aspect-square w-full items-center justify-center"
+                iconClassName="h-16 w-16 text-[#94A3B8]"
+              />
             </div>
           </div>
 

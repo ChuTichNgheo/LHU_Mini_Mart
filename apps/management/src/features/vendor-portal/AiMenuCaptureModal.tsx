@@ -1,199 +1,308 @@
-import { useState, type ChangeEvent } from "react";
+import { useEffect, useState, type ChangeEvent } from "react";
+import type { AiMenuDraftItem, Category } from "@lhu-mini-mart/shared-types";
 import {
   Camera,
   CheckCircle2,
   Images,
-  LayoutGrid,
+  Loader2,
   Minus,
   Plus,
   ShieldAlert,
   Sparkles,
-  Upload,
+  Trash2,
+  UtensilsCrossed,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
-import { formatVnd } from "../../lib/format";
 import { useAuth } from "../../lib/auth-context";
+import { formatVnd } from "../../lib/format";
+import { DEFAULT_API_BASE_URL } from "../../lib/management-api";
 import { validateDraftsReadyToPublish, type EditableMenuDraft } from "./vendor-logic";
-
-type CaptureMode = "SINGLE" | "TRAY" | "GALLERY";
 
 interface AiMenuCaptureModalProps {
   readonly vendorId: string;
+  readonly categories?: readonly Category[];
+  readonly isLive?: boolean;
   readonly onClose: () => void;
   readonly onPublished: (publishedCount: number, dishNames: string[]) => void;
 }
 
 const PORTION_PRESETS = [10, 20, 30] as const;
+const QUICK_PRICE_PRESETS = [20_000, 25_000, 30_000, 35_000] as const;
+const PLACEHOLDER_FALLBACK_IMG = "https://placehold.co/400x400/EBF3FF/0A4396?text=Mon+Moi";
+const VISION_TIMEOUT_MS = 18_000;
 
-export function AiMenuCaptureModal({ vendorId, onClose, onPublished }: AiMenuCaptureModalProps) {
+function makeDraftUuid(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+function normalizeImageUrl(rawUrl: string): string {
+  const cleaned = rawUrl.trim();
+  if (
+    cleaned.startsWith("https://") ||
+    cleaned.startsWith("http://") ||
+    cleaned.startsWith("/media/") ||
+    cleaned.startsWith("blob:")
+  ) {
+    return cleaned;
+  }
+  return PLACEHOLDER_FALLBACK_IMG;
+}
+
+function toDisplayImageUrl(rawUrl: string): string {
+  if (rawUrl.startsWith("/media/")) {
+    return `${DEFAULT_API_BASE_URL.replace(/\/+$/, "")}${rawUrl}`;
+  }
+  return rawUrl;
+}
+
+function DraftThumbnail({ src, alt }: { readonly src: string; readonly alt: string }) {
+  const [failed, setFailed] = useState(false);
+  const resolved = toDisplayImageUrl(src);
+  if (!src || failed) {
+    return (
+      <div className="flex h-24 w-24 shrink-0 items-center justify-center rounded-xl border border-[#E2E8F0] bg-[#F5F7FA] text-[#94A3B8]">
+        <UtensilsCrossed className="h-7 w-7" aria-hidden="true" />
+      </div>
+    );
+  }
+  return (
+    <img
+      src={resolved}
+      alt={alt}
+      onError={() => setFailed(true)}
+      className="h-24 w-24 shrink-0 rounded-xl border border-[#E2E8F0] bg-[#F5F7FA] object-cover"
+    />
+  );
+}
+
+export function AiMenuCaptureModal({
+  vendorId,
+  categories: initialCategories = [],
+  isLive: isLiveProp,
+  onClose,
+  onPublished,
+}: AiMenuCaptureModalProps) {
   const { api, session } = useAuth();
-  const [captureMode, setCaptureMode] = useState<CaptureMode>("TRAY");
+  const isLive = isLiveProp ?? Boolean(session && !session.isSandboxMode);
+
+  const [categories, setCategories] = useState<Category[]>(() => [...initialCategories]);
   const [analyzing, setAnalyzing] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<EditableMenuDraft[]>([]);
-  const [uploadingWebp, setUploadingWebp] = useState(false);
+
+  useEffect(() => {
+    if (initialCategories.length > 0) {
+      setCategories([...initialCategories]);
+      return;
+    }
+    if (!isLive) return;
+    let active = true;
+    void api
+      .listCategories()
+      .then((list) => {
+        if (active && list.length > 0) setCategories(list);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [api, initialCategories, isLive]);
+
+  const defaultCategoryId = categories[0]?.id ?? "";
+
+  async function requestVisionDrafts(file: File, imageUrl: string): Promise<{
+    items: AiMenuDraftItem[];
+    fallbackNote: string | null;
+  }> {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), VISION_TIMEOUT_MS);
+    try {
+      const form = new FormData();
+      form.append("vendor_id", vendorId);
+      form.append("image_url", imageUrl);
+      form.append("file", file, file.name);
+
+      const headers = new Headers({ Accept: "application/json" });
+      const token = api.core.getAccessTokenValue();
+      if (token) headers.set("Authorization", `Bearer ${token}`);
+
+      const res = await fetch(
+        `${DEFAULT_API_BASE_URL.replace(/\/+$/, "")}/api/v1/ai/vendor-menu-draft/vision`,
+        {
+          method: "POST",
+          headers,
+          body: form,
+          signal: controller.signal,
+        }
+      );
+
+      if (!res.ok) {
+        return {
+          items: [],
+          fallbackNote:
+            "AI tạm thời chưa đọc được tên món từ ảnh — bạn có thể nhập trực tiếp tên và giá bên dưới.",
+        };
+      }
+      const json = (await res.json()) as { data?: AiMenuDraftItem[] };
+      const items = Array.isArray(json.data) ? json.data : [];
+      if (items.length === 0) {
+        return {
+          items: [],
+          fallbackNote:
+            "AI chưa nhận diện rõ món ăn — ảnh đã lưu sẵn, bạn hãy đặt tên và chọn giá bán.",
+        };
+      }
+      const isFallbackPlaceholder =
+        items.length === 1 && items[0]?.detected_name === "Món mới cần đặt tên";
+      return {
+        items,
+        fallbackNote: isFallbackPlaceholder
+          ? "Chưa đọc rõ chữ/món từ ảnh — bạn sửa trực tiếp Tên món, Giá bán, Danh mục và Số suất bên dưới nhé."
+          : null,
+      };
+    } catch {
+      return {
+        items: [],
+        fallbackNote:
+          "AI phản hồi chậm hoặc đang bận — ảnh đã tải xong, bạn hãy nhập trực tiếp thông tin món.",
+      };
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
 
   async function handleRealPhotoUpload(e: ChangeEvent<HTMLInputElement>) {
-    const files = Array.from(e.target.files ?? []);
+    const files = Array.from(e.target.files ?? []).slice(0, 6);
+    e.target.value = "";
     if (files.length === 0) return;
 
     setError(null);
-    setUploadingWebp(true);
     setAnalyzing(true);
-    try {
-      const detectedDishes: Array<{
-        detected_name: string;
-        confidence: "HIGH" | "MEDIUM" | "LOW";
-        cropped_image_url: string;
-      }> = [];
+    setStatusMessage("Đang tải ảnh lên máy chủ & nén WebP...");
 
-      for (let i = 0; i < Math.min(files.length, 6); i += 1) {
+    const nextDrafts: EditableMenuDraft[] = [];
+
+    try {
+      for (let i = 0; i < files.length; i += 1) {
         const file = files[i]!;
-        let imageUrl = URL.createObjectURL(file);
-        if (session && !session.isSandboxMode) {
-          const uploaded = await api.core.uploadMedia(file, file.name, "products");
-          imageUrl = uploaded.url;
+        let imageUrl = PLACEHOLDER_FALLBACK_IMG;
+        let uploadFailedNote: string | null = null;
+
+        // 1. Upload ảnh thật qua Media adapter trước để lấy image_url & preview ngay
+        if (isLive) {
+          try {
+            const uploaded = await api.uploadMedia(file, file.name, "products");
+            imageUrl = normalizeImageUrl(uploaded.url);
+          } catch (uploadErr) {
+            uploadFailedNote =
+              uploadErr instanceof Error
+                ? `Chưa tải được ảnh lên máy chủ (${uploadErr.message}). Hãy thử chọn lại ảnh JPG/PNG/WebP.`
+                : "Chưa tải được ảnh lên máy chủ.";
+            imageUrl = URL.createObjectURL(file);
+          }
+        } else {
+          imageUrl = URL.createObjectURL(file);
         }
-        const cleanName = file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim();
-        detectedDishes.push({
-          detected_name: cleanName.length >= 3 ? cleanName : `Món mới hôm nay #${i + 1}`,
-          confidence: "MEDIUM",
-          cropped_image_url: imageUrl,
-        });
-      }
 
-      if (session && !session.isSandboxMode) {
-        const apiDrafts = await api.generateVendorMenuDraft({
-          vendor_id: vendorId,
-          detected_dishes: detectedDishes,
-        });
-        setDrafts(
-          apiDrafts.map((item) => ({
-            ...item,
-            confirmed_price_vnd: item.confidence === "LOW" ? null : item.suggested_price_vnd,
-            max_portions: item.suggested_max_portions,
-          }))
-        );
-      } else {
-        setDrafts(
-          detectedDishes.map((d, idx) => ({
-            draft_id: `webp-draft-${Date.now()}-${idx}`,
+        // 2. Gọi Gemini Vision tách tên món & tra trí nhớ giá riêng của quán
+        if (isLive && !uploadFailedNote) {
+          setStatusMessage(`Đang nhờ AI nhận diện ảnh ${i + 1}/${files.length}...`);
+          const vision = await requestVisionDrafts(file, imageUrl);
+          if (vision.items.length > 0) {
+            for (const item of vision.items) {
+              const isPlaceholder = item.detected_name === "Món mới cần đặt tên";
+              nextDrafts.push({
+                ...item,
+                draft_id: item.draft_id || makeDraftUuid(),
+                status: "DRAFT",
+                detected_name: isPlaceholder ? "" : item.detected_name,
+                cropped_image_url: normalizeImageUrl(item.cropped_image_url || imageUrl),
+                confirmed_price_vnd: item.confidence === "HIGH" ? item.suggested_price_vnd : null,
+                max_portions: item.suggested_max_portions || 20,
+                category_id: defaultCategoryId,
+                ai_note: vision.fallbackNote,
+              });
+            }
+            continue;
+          }
+          nextDrafts.push({
+            draft_id: makeDraftUuid(),
             vendor_id: vendorId,
             status: "DRAFT",
-            detected_name: d.detected_name,
+            detected_name: "",
             matched_memory_id: null,
-            confidence: d.confidence,
-            suggested_price_vnd: 25_000,
-            quick_price_options_vnd: [20_000, 25_000, 30_000, 35_000],
+            confidence: "LOW",
+            suggested_price_vnd: null,
+            quick_price_options_vnd: [...QUICK_PRICE_PRESETS],
             suggested_max_portions: 20,
-            cropped_image_url: d.cropped_image_url,
-            bounding_box: [0, 0, 1000, 1000] as [number, number, number, number],
-            confirmed_price_vnd: 25_000,
+            cropped_image_url: imageUrl,
+            bounding_box: null,
+            confirmed_price_vnd: null,
             max_portions: 20,
-          }))
-        );
-      }
-      toast.success(`Đã nén WebP & tạo ${detectedDishes.length} bản nháp món (DRAFT)!`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Không thể tải ảnh món lên hệ thống.");
-    } finally {
-      setUploadingWebp(false);
-      setAnalyzing(false);
-      e.target.value = "";
-    }
-  }
-
-  async function handleSimulateAiScan(mode: CaptureMode) {
-    setCaptureMode(mode);
-    setError(null);
-    setAnalyzing(true);
-
-    const detectedDishes =
-      mode === "SINGLE"
-        ? [
-            {
-              detected_name: "Cơm tấm sườn bì chả",
-              confidence: "HIGH" as const,
-              cropped_image_url: "https://placehold.co/320x240/0f766e/ffffff?text=Com+Tam",
-              bounding_box: [80, 100, 900, 880] as [number, number, number, number],
-            },
-          ]
-        : [
-            {
-              detected_name: "Cơm tấm sườn bì chả",
-              confidence: "HIGH" as const,
-              cropped_image_url: "https://placehold.co/320x240/0f766e/ffffff?text=Com+Tam",
-              bounding_box: [50, 40, 480, 480] as [number, number, number, number],
-            },
-            {
-              detected_name: "Thịt kho trứng cút (Món mới)",
-              confidence: "LOW" as const,
-              cropped_image_url: "https://placehold.co/320x240/d97706/ffffff?text=Thit+Kho",
-              bounding_box: [50, 510, 480, 960] as [number, number, number, number],
-            },
-            {
-              detected_name: "Canh khổ qua dồn thịt",
-              confidence: "MEDIUM" as const,
-              cropped_image_url: "https://placehold.co/320x240/15803d/ffffff?text=Canh+Kho+Qua",
-              bounding_box: [520, 40, 950, 480] as [number, number, number, number],
-            },
-          ];
-
-    try {
-      if (session && !session.isSandboxMode) {
-        const apiDrafts = await api.generateVendorMenuDraft({
-          vendor_id: vendorId,
-          detected_dishes: detectedDishes,
-        });
-        setDrafts(
-          apiDrafts.map((item) => ({
-            ...item,
-            confirmed_price_vnd: item.confidence === "LOW" ? null : item.suggested_price_vnd,
-            max_portions: item.suggested_max_portions,
-          }))
-        );
-      } else {
-        // Bản nháp DRAFT chuẩn Guardrail 4 lớp ở chế độ Sandbox
-        const sandboxDrafts: EditableMenuDraft[] = detectedDishes.map((dish, idx) => {
-          const isKnown = dish.confidence === "HIGH";
-          return {
-            draft_id: `77771111-0000-4000-8000-00000000000${idx + 1}`,
+            category_id: defaultCategoryId,
+            ai_note:
+              vision.fallbackNote ??
+              "Bạn hãy nhập tên món, chọn giá bán, danh mục và số suất rồi bấm Mở bán.",
+          });
+        } else {
+          // 3. Fallback bản nháp DRAFT sửa được hoàn toàn (không giữ tên file rác)
+          nextDrafts.push({
+            draft_id: makeDraftUuid(),
             vendor_id: vendorId,
             status: "DRAFT",
-            detected_name: dish.detected_name,
-            matched_memory_id: isKnown ? "77772222-0000-4000-8000-000000000001" : null,
-            confidence: dish.confidence,
-            suggested_price_vnd: isKnown ? 30_000 : dish.confidence === "MEDIUM" ? 25_000 : null,
-            quick_price_options_vnd: [20_000, 25_000, 30_000, 35_000],
+            detected_name: "",
+            matched_memory_id: null,
+            confidence: "LOW",
+            suggested_price_vnd: null,
+            quick_price_options_vnd: [...QUICK_PRICE_PRESETS],
             suggested_max_portions: 20,
-            cropped_image_url: dish.cropped_image_url,
-            bounding_box: dish.bounding_box,
-            confirmed_price_vnd: isKnown ? 30_000 : dish.confidence === "MEDIUM" ? 25_000 : null,
+            cropped_image_url: imageUrl,
+            bounding_box: null,
+            confirmed_price_vnd: null,
             max_portions: 20,
-          };
-        });
-        setDrafts(sandboxDrafts);
+            category_id: defaultCategoryId,
+            ai_note:
+              uploadFailedNote ??
+              "Đã thêm ảnh vào bản nháp — nhập tên món, giá bán và danh mục để mở bán.",
+          });
+        }
       }
+
+      setDrafts((prev) => [...nextDrafts, ...prev]);
+      toast.success(`Đã tạo ${nextDrafts.length} bản nháp (DRAFT) kèm ảnh xem trước!`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Không thể phân tích ảnh khay món.");
+      setError(err instanceof Error ? err.message : "Không thể xử lý ảnh món ăn.");
     } finally {
+      setStatusMessage(null);
       setAnalyzing(false);
     }
   }
 
-  function updateDraftPrice(draftId: string, nextPrice: number) {
-    const safePrice = Math.max(5_000, Math.min(200_000, nextPrice));
-    setDrafts((prev) =>
-      prev.map((d) => (d.draft_id === draftId ? { ...d, confirmed_price_vnd: safePrice } : d))
-    );
+  function updateDraftField<K extends keyof EditableMenuDraft>(
+    draftId: string,
+    field: K,
+    value: EditableMenuDraft[K]
+  ) {
+    setDrafts((prev) => prev.map((d) => (d.draft_id === draftId ? { ...d, [field]: value } : d)));
   }
 
-  function updateDraftPortions(draftId: string, portions: number) {
-    setDrafts((prev) =>
-      prev.map((d) => (d.draft_id === draftId ? { ...d, max_portions: portions } : d))
-    );
+  function updateDraftPrice(draftId: string, nextPrice: number | null) {
+    if (nextPrice === null) {
+      updateDraftField(draftId, "confirmed_price_vnd", null);
+      return;
+    }
+    const safePrice = Math.max(0, Math.min(500_000, Math.round(nextPrice)));
+    updateDraftField(draftId, "confirmed_price_vnd", safePrice);
   }
 
   function removeDraft(draftId: string) {
@@ -202,32 +311,75 @@ export function AiMenuCaptureModal({ vendorId, onClose, onPublished }: AiMenuCap
 
   async function handlePublishAll() {
     setError(null);
-    const check = validateDraftsReadyToPublish(drafts);
+    const normalizedDrafts = drafts.map((d) => ({
+      ...d,
+      category_id: d.category_id || defaultCategoryId,
+    }));
+
+    const check = validateDraftsReadyToPublish(normalizedDrafts, {
+      requireCategory: isLive && categories.length > 0,
+    });
     if (!check.ok) {
       setError(check.reason);
       return;
     }
 
     setPublishing(true);
+    const publishedLabels: string[] = [];
+    const savedIds = new Set<string>();
+    const failedMessages: string[] = [];
+
     try {
-      if (session && !session.isSandboxMode) {
-        await Promise.all(
-          drafts.map((d) =>
-            api.saveDishMemory(vendorId, {
-              display_name: d.detected_name,
-              last_confirmed_price: d.confirmed_price_vnd!,
-              sample_image_url: d.cropped_image_url,
-            })
-          )
-        );
+      for (const d of normalizedDrafts) {
+        const cleanName = d.detected_name.trim();
+        const price = d.confirmed_price_vnd!;
+        const safeImage =
+          d.cropped_image_url && !d.cropped_image_url.startsWith("blob:")
+            ? d.cropped_image_url
+            : null;
+
+        try {
+          if (isLive) {
+            // Lưu thật vào bảng `products` để hiện ngay trong Thực đơn & đồng bộ apps/customer
+            await api.createVendorProduct({
+              vendor_id: vendorId,
+              category_id: d.category_id,
+              name: cleanName,
+              base_price: price,
+              max_portions: d.max_portions,
+              image_url: safeImage,
+              gallery_urls: safeImage ? [safeImage] : [],
+              is_active: true,
+            });
+            // Lưu thêm vào trí nhớ riêng của quán (không chặn nếu lỗi phụ)
+            void api
+              .saveDishMemory(vendorId, {
+                display_name: cleanName,
+                last_confirmed_price: price,
+                sample_image_url: safeImage ?? undefined,
+              })
+              .catch(() => {});
+          }
+          savedIds.add(d.draft_id);
+          publishedLabels.push(`${cleanName} (${formatVnd(price)} · ${d.max_portions} suất)`);
+        } catch (itemErr) {
+          failedMessages.push(
+            `${cleanName}: ${itemErr instanceof Error ? itemErr.message : "lưu thất bại"}`
+          );
+        }
       }
-      onPublished(
-        drafts.length,
-        drafts.map((d) => `${d.detected_name} (${formatVnd(d.confirmed_price_vnd!)} · ${d.max_portions} suất)`)
-      );
+
+      if (failedMessages.length > 0) {
+        setDrafts((prev) => prev.filter((item) => !savedIds.has(item.draft_id)));
+        setError(`Chưa lưu được ${failedMessages.length} món: ${failedMessages.join("; ")}`);
+        if (publishedLabels.length > 0) {
+          onPublished(publishedLabels.length, publishedLabels);
+        }
+        return;
+      }
+
+      onPublished(publishedLabels.length, publishedLabels);
       onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Lỗi khi lưu và mở bán món hôm nay.");
     } finally {
       setPublishing(false);
     }
@@ -237,88 +389,85 @@ export function AiMenuCaptureModal({ vendorId, onClose, onPublished }: AiMenuCap
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="AI Chụp ảnh cập nhật món hôm nay"
-      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 p-0 sm:items-center sm:p-4"
+      aria-label="Chụp ảnh món ăn AI"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[#111827]/60 p-0 backdrop-blur-[1px] sm:items-center sm:p-4"
     >
-      <div className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl bg-white shadow-xl sm:rounded-2xl">
-        <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3.5">
+      <div className="flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border border-[#E2E8F0] bg-white shadow-xl sm:rounded-2xl">
+        <div className="flex items-center justify-between border-b border-[#E2E8F0] px-5 py-3.5">
           <div>
-            <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-teal-800">
-              <Sparkles className="h-4 w-4" aria-hidden="true" />
-              AI Chụp Menu · Guardrail 4 lớp (Luôn ra Bản Nháp)
+            <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[#0A4396]">
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              AI Chụp món · Luôn tạo Bản nháp (DRAFT)
             </div>
-            <h2 className="text-lg font-extrabold text-slate-950">Cập nhật món hôm nay</h2>
+            <h2 className="text-base font-bold text-[#111827]">Cập nhật món từ ảnh chụp</h2>
           </div>
           <button
             type="button"
+            disabled={publishing}
             onClick={onClose}
             aria-label="Đóng cửa sổ chụp món"
-            className="touch-ops inline-flex items-center justify-center rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-100"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#E2E8F0] text-[#64748B] hover:bg-[#F5F7FA] disabled:opacity-50"
           >
-            <X className="h-5 w-5" />
+            <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="flex-1 space-y-4 overflow-y-auto p-4">
-          {/* Nút chụp / chọn ảnh thật nén WebP (Pillow) */}
-          <label className="touch-vendor flex cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-[#0A4396] bg-[#EBF3FF] px-4 py-3.5 text-sm font-bold text-[#0A4396] transition hover:bg-[#0A4396] hover:text-white">
-            <Upload className="h-5 w-5 shrink-0" aria-hidden="true" />
-            <span>
-              {uploadingWebp
-                ? "Đang nén ảnh WebP & tạo bản nháp..."
-                : "Chụp ảnh thật / Chọn nhiều ảnh từ máy (Tự nén WebP)"}
-            </span>
-            <input
-              type="file"
-              accept="image/*"
-              capture="environment"
-              multiple
-              disabled={uploadingWebp || analyzing}
-              onChange={(e) => void handleRealPhotoUpload(e)}
-              className="hidden"
-            />
-          </label>
+        <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
+          {/* 2 nút gọn: Camera trực tiếp & Thư viện nhiều ảnh */}
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <label
+              className={`flex h-12 cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#0A4396] px-4 text-sm font-semibold text-white transition hover:bg-[#08357A] ${
+                analyzing ? "pointer-events-none opacity-60" : ""
+              }`}
+            >
+              <Camera className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Chụp ảnh bằng camera</span>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                capture="environment"
+                disabled={analyzing || publishing}
+                onChange={(e) => void handleRealPhotoUpload(e)}
+                className="hidden"
+              />
+            </label>
 
-          {/* 3 chế độ chụp ảnh cho cô chú chủ quán */}
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-            {[
-              { id: "SINGLE" as const, label: "Chụp 1 món", icon: Camera },
-              { id: "TRAY" as const, label: "Chụp cả khay 4–6 món", icon: LayoutGrid },
-              { id: "GALLERY" as const, label: "Chọn ảnh thư viện", icon: Images },
-            ].map((mode) => {
-              const Icon = mode.icon;
-              const active = captureMode === mode.id && drafts.length > 0;
-              return (
-                <button
-                  key={mode.id}
-                  type="button"
-                  disabled={analyzing}
-                  onClick={() => void handleSimulateAiScan(mode.id)}
-                  className={`touch-vendor flex items-center justify-center gap-2 rounded-xl border-2 px-3 py-3 text-sm font-extrabold transition ${
-                    active
-                      ? "border-teal-700 bg-teal-50 text-teal-950"
-                      : "border-slate-300 bg-white text-slate-900 hover:border-teal-600 hover:bg-teal-50/50"
-                  }`}
-                >
-                  <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
-                  <span>{mode.label}</span>
-                </button>
-              );
-            })}
+            <label
+              className={`flex h-12 cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#0A4396] bg-[#EBF3FF] px-4 text-sm font-semibold text-[#0A4396] transition hover:bg-[#DBEAFE] ${
+                analyzing ? "pointer-events-none opacity-60" : ""
+              }`}
+            >
+              <Images className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Chọn ảnh từ máy (tối đa 6)</span>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                multiple
+                disabled={analyzing || publishing}
+                onChange={(e) => void handleRealPhotoUpload(e)}
+                className="hidden"
+              />
+            </label>
           </div>
 
+          <p className="text-xs text-[#64748B]">
+            Ảnh được nén WebP &amp; lưu trước để xem trước ngay. Nếu AI không đọc rõ chữ, bạn vẫn
+            sửa trực tiếp tên món, giá bán, danh mục và số suất trên thẻ bản nháp.
+          </p>
+
           {analyzing && (
-            <div className="rounded-xl border border-teal-200 bg-teal-50 p-4 text-center text-sm font-bold text-teal-950">
-              AI đang cắt ảnh từng món (Pillow) & tra trí nhớ giá cũ của quán...
+            <div className="flex items-center justify-center gap-2 rounded-xl border border-[#BFDBFE] bg-[#EBF3FF] p-3.5 text-sm font-semibold text-[#0A4396]">
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              <span>{statusMessage ?? "Đang xử lý ảnh món ăn..."}</span>
             </div>
           )}
 
           {error && (
             <div
               role="alert"
-              className="flex items-start gap-2 rounded-xl border-2 border-red-300 bg-red-50 p-3 text-sm font-bold text-red-900"
+              className="flex items-start gap-2 rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] p-3 text-xs font-semibold text-[#DC2626]"
             >
-              <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{error}</span>
             </div>
           )}
@@ -326,119 +475,219 @@ export function AiMenuCaptureModal({ vendorId, onClose, onPublished }: AiMenuCap
           {drafts.length > 0 && (
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-xs font-extrabold text-amber-950">
-                  BẢN NHÁP HÔM NAY (DRAFT) · Chưa mở bán cho khách
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FEF3C7] px-3 py-1 text-[11px] font-bold text-[#92400E]">
+                  BẢN NHÁP (DRAFT) · Chưa mở bán cho khách
                 </span>
-                <span className="text-xs font-semibold text-slate-600">{drafts.length} món</span>
+                <span className="font-mono text-xs font-semibold text-[#64748B]">
+                  {drafts.length} món
+                </span>
               </div>
 
-              {drafts.map((item) => {
-                const needsPricePick = item.confirmed_price_vnd === null;
+              {drafts.map((item, idx) => {
+                const needsPrice = !item.confirmed_price_vnd || item.confirmed_price_vnd < 1_000;
+                const priceOptions =
+                  item.quick_price_options_vnd.length > 0
+                    ? item.quick_price_options_vnd
+                    : QUICK_PRICE_PRESETS;
                 return (
                   <div
                     key={item.draft_id}
-                    className={`rounded-2xl border-2 p-3.5 ${
-                      needsPricePick
-                        ? "border-amber-500 bg-amber-50/70"
-                        : "border-slate-200 bg-slate-50"
+                    className={`space-y-3 rounded-2xl border p-3.5 ${
+                      needsPrice
+                        ? "border-[#FCD34D] bg-[#FFFBEB]"
+                        : "border-[#E2E8F0] bg-[#F8FAFC]"
                     }`}
                   >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="text-base font-extrabold text-slate-950">
-                            {item.detected_name}
-                          </h3>
+                    <div className="flex items-start gap-3">
+                      <DraftThumbnail
+                        src={item.cropped_image_url}
+                        alt={item.detected_name || `Ảnh món nháp #${idx + 1}`}
+                      />
+
+                      <div className="min-w-0 flex-1 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
                           <span
-                            className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
                               item.confidence === "HIGH"
-                                ? "bg-emerald-100 text-emerald-900"
-                                : "bg-amber-200 text-amber-950"
+                                ? "bg-[#DCFCE7] text-[#15803D]"
+                                : "bg-[#FEF3C7] text-[#92400E]"
                             }`}
                           >
                             {item.confidence === "HIGH"
-                              ? "Món quen (nhớ giá cũ)"
-                              : "Món mới — Cô/Chú chọn giá"}
+                              ? "AI khớp trí nhớ quán"
+                              : item.confidence === "MEDIUM"
+                                ? "AI gợi ý — kiểm tra lại"
+                                : "Nhập / sửa thông tin món"}
                           </span>
+
+                          <button
+                            type="button"
+                            onClick={() => removeDraft(item.draft_id)}
+                            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-[#DC2626] hover:bg-[#FEE2E2]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            Bỏ món
+                          </button>
                         </div>
+
+                        <div>
+                          <label className="mb-1 block text-[11px] font-semibold text-[#475569]">
+                            Tên món <span className="text-[#DC2626]">*</span>
+                          </label>
+                          <input
+                            type="text"
+                            value={item.detected_name}
+                            onChange={(e) =>
+                              updateDraftField(item.draft_id, "detected_name", e.target.value)
+                            }
+                            maxLength={120}
+                            placeholder="VD: Cơm tấm sườn bì chả"
+                            className="h-10 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 text-sm font-semibold text-[#111827] placeholder:font-normal placeholder:text-[#94A3B8] focus:border-[#0A4396] focus:outline-none"
+                          />
+                        </div>
+
+                        {item.ai_note && (
+                          <p className="text-[11px] leading-snug text-[#92400E]">{item.ai_note}</p>
+                        )}
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => removeDraft(item.draft_id)}
-                        className="rounded-lg px-2 py-1 text-xs font-bold text-red-700 hover:bg-red-100"
-                      >
-                        Bỏ món
-                      </button>
                     </div>
 
-                    {/* Chỉnh giá nhanh: -5k / +5k cho món quen, hoặc 4 nút cam cho món mới */}
-                    <div className="mt-3">
-                      <div className="text-xs font-bold uppercase text-slate-600">
-                        Giá bán gốc tại quán (0% đội giá)
+                    {/* Giá bán gốc + chọn nhanh */}
+                    <div className="space-y-2">
+                      <label className="block text-[11px] font-semibold text-[#475569]">
+                        Giá bán gốc tại quán (VNĐ) <span className="text-[#DC2626]">*</span>
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateDraftPrice(
+                              item.draft_id,
+                              Math.max(5_000, (item.confirmed_price_vnd ?? 25_000) - 5_000)
+                            )
+                          }
+                          className="inline-flex h-10 shrink-0 items-center gap-0.5 rounded-xl border border-[#CBD5E1] bg-white px-3 text-xs font-bold text-[#111827] hover:bg-[#F1F5F9]"
+                        >
+                          <Minus className="h-3.5 w-3.5" />
+                          5k
+                        </button>
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          min={1000}
+                          step={1000}
+                          value={item.confirmed_price_vnd ?? ""}
+                          onChange={(e) => {
+                            const raw = e.target.value.trim();
+                            if (!raw) {
+                              updateDraftPrice(item.draft_id, null);
+                              return;
+                            }
+                            const num = Number.parseInt(raw, 10);
+                            if (Number.isFinite(num)) updateDraftPrice(item.draft_id, num);
+                          }}
+                          placeholder="Nhập giá (VD: 28000)"
+                          className="h-10 min-w-0 flex-1 rounded-xl border border-[#CBD5E1] bg-white px-3 text-center font-mono text-sm font-bold text-[#0A4396] tabular-nums focus:border-[#0A4396] focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateDraftPrice(
+                              item.draft_id,
+                              (item.confirmed_price_vnd ?? 20_000) + 5_000
+                            )
+                          }
+                          className="inline-flex h-10 shrink-0 items-center gap-0.5 rounded-xl border border-[#CBD5E1] bg-white px-3 text-xs font-bold text-[#111827] hover:bg-[#F1F5F9]"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          5k
+                        </button>
                       </div>
 
-                      {item.confirmed_price_vnd !== null ? (
-                        <div className="mt-1.5 flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              updateDraftPrice(item.draft_id, item.confirmed_price_vnd! - 5_000)
-                            }
-                            className="touch-vendor inline-flex items-center gap-1 rounded-xl border-2 border-slate-300 bg-white px-4 font-extrabold text-slate-900 hover:bg-slate-100"
-                          >
-                            <Minus className="h-4 w-4" />
-                            5k
-                          </button>
-                          <div className="tabular-nums flex-1 rounded-xl border border-slate-300 bg-white py-3 text-center text-xl font-black text-teal-900">
-                            {formatVnd(item.confirmed_price_vnd)}
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              updateDraftPrice(item.draft_id, item.confirmed_price_vnd! + 5_000)
-                            }
-                            className="touch-vendor inline-flex items-center gap-1 rounded-xl border-2 border-slate-300 bg-white px-4 font-extrabold text-slate-900 hover:bg-slate-100"
-                          >
-                            <Plus className="h-4 w-4" />
-                            5k
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="mt-1.5 grid grid-cols-4 gap-2">
-                          {item.quick_price_options_vnd.map((price) => (
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {priceOptions.map((price) => {
+                          const selected = item.confirmed_price_vnd === price;
+                          return (
                             <button
                               key={price}
                               type="button"
                               onClick={() => updateDraftPrice(item.draft_id, price)}
-                              className="touch-vendor tabular-nums rounded-xl border-2 border-amber-600 bg-amber-100 text-base font-black text-amber-950 hover:bg-amber-200"
+                              className={`h-8 rounded-lg border font-mono text-xs font-bold tabular-nums transition ${
+                                selected
+                                  ? "border-[#0A4396] bg-[#0A4396] text-white"
+                                  : "border-[#CBD5E1] bg-white text-[#111827] hover:border-[#0A4396] hover:text-[#0A4396]"
+                              }`}
                             >
                               {price / 1000}k
                             </button>
-                          ))}
-                        </div>
-                      )}
+                          );
+                        })}
+                      </div>
                     </div>
 
-                    {/* Chọn giới hạn suất đợt này */}
-                    <div className="mt-3">
-                      <div className="text-xs font-bold uppercase text-slate-600">
-                        Giới hạn suất đợt này
+                    {/* Danh mục & Số suất */}
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-[#475569]">
+                          Danh mục <span className="text-[#DC2626]">*</span>
+                        </label>
+                        <select
+                          value={item.category_id || defaultCategoryId}
+                          onChange={(e) =>
+                            updateDraftField(item.draft_id, "category_id", e.target.value)
+                          }
+                          className="h-10 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 text-xs font-semibold text-[#111827] focus:border-[#0A4396] focus:outline-none"
+                        >
+                          {categories.length === 0 ? (
+                            <option value="">Đang tải danh mục...</option>
+                          ) : (
+                            categories.map((cat) => (
+                              <option key={cat.id} value={cat.id}>
+                                {cat.name}
+                              </option>
+                            ))
+                          )}
+                        </select>
                       </div>
-                      <div className="mt-1.5 grid grid-cols-3 gap-2">
-                        {PORTION_PRESETS.map((qty) => (
-                          <button
-                            key={qty}
-                            type="button"
-                            onClick={() => updateDraftPortions(item.draft_id, qty)}
-                            className={`touch-ops tabular-nums rounded-xl border-2 text-sm font-extrabold ${
-                              item.max_portions === qty
-                                ? "border-teal-800 bg-teal-800 text-white"
-                                : "border-slate-300 bg-white text-slate-800 hover:bg-slate-100"
-                            }`}
-                          >
-                            {qty} suất
-                          </button>
-                        ))}
+
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-[#475569]">
+                          Số suất mở bán đợt này
+                        </label>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="number"
+                            inputMode="numeric"
+                            min={1}
+                            max={5000}
+                            value={item.max_portions}
+                            onChange={(e) => {
+                              const parsed = Number.parseInt(e.target.value, 10);
+                              updateDraftField(
+                                item.draft_id,
+                                "max_portions",
+                                Number.isFinite(parsed) && parsed > 0 ? Math.min(5000, parsed) : 1
+                              );
+                            }}
+                            className="h-10 w-20 rounded-xl border border-[#CBD5E1] bg-white px-2.5 text-center font-mono text-xs font-bold text-[#111827] tabular-nums focus:border-[#0A4396] focus:outline-none"
+                          />
+                          <div className="flex flex-1 gap-1">
+                            {PORTION_PRESETS.map((qty) => (
+                              <button
+                                key={qty}
+                                type="button"
+                                onClick={() => updateDraftField(item.draft_id, "max_portions", qty)}
+                                className={`h-10 flex-1 rounded-xl border font-mono text-[11px] font-bold transition ${
+                                  item.max_portions === qty
+                                    ? "border-[#0A4396] bg-[#0A4396] text-white"
+                                    : "border-[#CBD5E1] bg-white text-[#475569] hover:bg-[#F1F5F9]"
+                                }`}
+                              >
+                                {qty}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -448,15 +697,19 @@ export function AiMenuCaptureModal({ vendorId, onClose, onPublished }: AiMenuCap
           )}
         </div>
 
-        <div className="border-t border-slate-200 bg-slate-50 p-4">
+        <div className="border-t border-[#E2E8F0] bg-[#F8FAFC] p-4">
           <button
             type="button"
-            disabled={drafts.length === 0 || publishing}
+            disabled={drafts.length === 0 || publishing || analyzing}
             onClick={() => void handlePublishAll()}
-            className="touch-vendor flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-5 py-3.5 text-lg font-black text-white shadow-sm transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
+            className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#16A34A] px-5 text-sm font-bold text-white shadow-xs transition hover:bg-[#15803D] disabled:cursor-not-allowed disabled:bg-[#CBD5E1] disabled:text-[#64748B]"
           >
-            <CheckCircle2 className="h-6 w-6" aria-hidden="true" />
-            {publishing ? "Đang mở bán..." : `MỞ BÁN TẤT CẢ (${drafts.length} MÓN)`}
+            {publishing ? (
+              <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
+            ) : (
+              <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
+            )}
+            {publishing ? "Đang lưu & mở bán..." : `Mở bán tất cả (${drafts.length} món)`}
           </button>
         </div>
       </div>

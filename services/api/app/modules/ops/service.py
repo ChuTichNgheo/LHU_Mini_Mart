@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import AuditLog, record_audit_log
+from app.core.cache_sync import trigger_customer_revalidate
 from app.core.config import get_settings
 from app.core.database import db_manager
 from app.core.events import OPS_LIVE_CHANNEL, event_bus
@@ -163,6 +164,16 @@ async def upsert_site_setting(
     await db.refresh(row)
     if cleaned_key == FEATURE_FLAGS_SETTING_KEY:
         await invalidate_feature_flags_cache()
+        normalized_flags = parse_feature_flags(row.value_json).model_dump()
+        await event_bus.publish(
+            OPS_LIVE_CHANNEL,
+            "FEATURE_FLAGS_UPDATED",
+            normalized_flags,
+        )
+        await trigger_customer_revalidate(
+            ["/", "/ban-hang", "/blog", "/checkout", "/orders"],
+            tags=["feature-flags"],
+        )
     await event_bus.publish(
         OPS_LIVE_CHANNEL,
         "SETTING_UPDATED",

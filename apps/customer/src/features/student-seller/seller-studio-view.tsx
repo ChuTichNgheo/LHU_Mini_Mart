@@ -50,7 +50,7 @@ type StudioTab = "PRODUCTS" | "ORDERS" | "PROFILE";
 
 export function SellerStudioView() {
   const api = useApiClient();
-  const { flags } = useFeatureFlags();
+  const { flags, loaded: flagsLoaded } = useFeatureFlags();
   const { isAuthenticated, isLoading: authLoading, user } = useAuth();
 
   const [loading, setLoading] = useState(true);
@@ -134,6 +134,14 @@ export function SellerStudioView() {
     }
     void loadStudio();
   }, [authLoading, flags.enable_student_shop, isAuthenticated, loadStudio]);
+
+  if (!flagsLoaded) {
+    return (
+      <div className="mx-auto max-w-md py-10 text-center text-sm text-[#64748B]">
+        Đang kiểm tra trạng thái Shop Sinh viên...
+      </div>
+    );
+  }
 
   if (!flags.enable_student_shop) {
     return (

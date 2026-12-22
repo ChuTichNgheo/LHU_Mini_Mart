@@ -5,21 +5,13 @@ import type {
   Campus,
   Category,
   DeliverySlot,
+  FeatureFlags,
   Product,
   ProductDetail,
   ProductReviewSummary,
   Vendor,
   VendorPublicDetail,
 } from "@lhu-mini-mart/shared-types";
-import {
-  FALLBACK_BLOG_DETAILS,
-  FALLBACK_CAMPUSES,
-  FALLBACK_CATEGORIES,
-  FALLBACK_PRODUCTS,
-  FALLBACK_SLOTS,
-  FALLBACK_VENDORS,
-} from "@/features/products/fallback-catalog-data";
-import { withServerCache } from "@/lib/server-cache";
 
 export function getSiteUrl(): string {
   return (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
@@ -55,31 +47,27 @@ export function normalizeSiteAssetUrl(
 let buildApiUnreachableUntil = 0;
 
 /**
- * Fetch wrapper tương thích Next.js 15 ISR (`next: { revalidate }`) kèm timeout & retry 1 lần
- * ở runtime để Googlebot crawl hàng loạt không bị miss cache hay lỗi cold-start API thành soft-404.
- * Trong lúc `next build` (`phase-production-build`), dùng timeout ngắn (2.5s) và circuit breaker
- * để không bao giờ treo quá 60s khi API tạm offline — vẫn giữ ISR cập nhật dữ liệu thật ở runtime.
+ * Fetch wrapper luôn dùng `cache: "no-store"` để mọi thay đổi từ Admin
+ * (campuses, feature flags, sản phẩm, đợt giao) có hiệu lực ngay khi reload trang.
+ * Trong lúc `next build`, dùng timeout ngắn + circuit breaker để không treo build khi API tắt.
  */
-export function createIsrFetch(revalidateSeconds = 60): typeof fetch {
+export function createNoStoreFetch(): typeof fetch {
   return async (input, init) => {
     const isBuildPhase = process.env.NEXT_PHASE === "phase-production-build";
     if (isBuildPhase && Date.now() < buildApiUnreachableUntil) {
-      throw new Error("API temporarily skipped during static build (fast fallback)");
+      throw new Error("API temporarily skipped during static build");
     }
 
+    const timeoutMs = isBuildPhase ? 2_000 : 8_000;
     const isGet = !init?.method || init.method.toUpperCase() === "GET";
-    const nextInit: RequestInit = {
-      ...init,
-      ...(isGet ? { next: { revalidate: revalidateSeconds } } : {}),
-    };
-    const timeoutMs = isBuildPhase ? 2_500 : 8_000;
 
     const runOnce = async () => {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
         return await globalThis.fetch(input, {
-          ...nextInit,
+          ...init,
+          ...(isGet ? { cache: "no-store" as const } : {}),
           signal: init?.signal ?? controller.signal,
         });
       } finally {
@@ -106,10 +94,14 @@ export function createIsrFetch(revalidateSeconds = 60): typeof fetch {
   };
 }
 
-function getApiClient(revalidateSeconds = 60) {
+export function createIsrFetch(_revalidateSeconds = 0): typeof fetch {
+  return createNoStoreFetch();
+}
+
+function getApiClient() {
   return createLhuApiClient({
     baseUrl: process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000",
-    fetchImpl: createIsrFetch(revalidateSeconds),
+    fetchImpl: createNoStoreFetch(),
   });
 }
 
@@ -119,47 +111,40 @@ export interface StorefrontBootstrapData {
   categories: Category[];
   products: Product[];
   usingFallback: boolean;
+  loadError?: boolean;
+}
+
+export async function fetchFeatureFlagsServer(): Promise<FeatureFlags | null> {
+  try {
+    return await getApiClient().getFeatureFlags();
+  } catch {
+    return null;
+  }
 }
 
 export async function fetchStorefrontBootstrap(): Promise<StorefrontBootstrapData> {
-  return withServerCache("storefront:bootstrap", async () => {
-    const api = getApiClient(60);
-    try {
-      const [campusesRes, slotsRes, categoriesRes, productsRes] = await Promise.allSettled([
-        api.listCampuses(),
-        api.listSlots(),
-        api.listCategories(),
-        api.listProducts(),
-      ]);
+  const api = getApiClient();
+  const [campusesRes, slotsRes, categoriesRes, productsRes] = await Promise.allSettled([
+    api.listCampuses(),
+    api.listSlots(),
+    api.listCategories(),
+    api.listProducts(),
+  ]);
 
-      const apiCampuses = campusesRes.status === "fulfilled" ? campusesRes.value : [];
-      const apiSlots = slotsRes.status === "fulfilled" ? slotsRes.value : [];
-      const apiCategories = categoriesRes.status === "fulfilled" ? categoriesRes.value : [];
-      const apiProducts = productsRes.status === "fulfilled" ? productsRes.value : [];
+  const anyFailed =
+    campusesRes.status === "rejected" ||
+    slotsRes.status === "rejected" ||
+    categoriesRes.status === "rejected" ||
+    productsRes.status === "rejected";
 
-      const usedFallback =
-        apiCampuses.length === 0 ||
-        apiSlots.length === 0 ||
-        apiCategories.length === 0 ||
-        apiProducts.length === 0;
-
-      return {
-        campuses: apiCampuses.length > 0 ? apiCampuses : FALLBACK_CAMPUSES,
-        slots: apiSlots.length > 0 ? apiSlots : FALLBACK_SLOTS,
-        categories: apiCategories.length > 0 ? apiCategories : FALLBACK_CATEGORIES,
-        products: apiProducts.length > 0 ? apiProducts : FALLBACK_PRODUCTS,
-        usingFallback: usedFallback,
-      };
-    } catch {
-      return {
-        campuses: FALLBACK_CAMPUSES,
-        slots: FALLBACK_SLOTS,
-        categories: FALLBACK_CATEGORIES,
-        products: FALLBACK_PRODUCTS,
-        usingFallback: true,
-      };
-    }
-  });
+  return {
+    campuses: campusesRes.status === "fulfilled" ? campusesRes.value : [],
+    slots: slotsRes.status === "fulfilled" ? slotsRes.value : [],
+    categories: categoriesRes.status === "fulfilled" ? categoriesRes.value : [],
+    products: productsRes.status === "fulfilled" ? productsRes.value : [],
+    usingFallback: false,
+    loadError: anyFailed,
+  };
 }
 
 export async function fetchProductDetailBySlug(slug: string): Promise<{
@@ -171,79 +156,19 @@ export async function fetchProductDetailBySlug(slug: string): Promise<{
     const detail = await api.getProductBySlug(slug);
     let reviews: ProductReviewSummary = {
       product_id: detail.product.id,
-      rating_avg: detail.product.rating_avg ?? 4.9,
+      rating_avg: detail.product.rating_avg ?? 0,
       review_count: detail.product.review_count ?? 0,
-      breakdown: { "5": detail.product.review_count ?? 0 },
+      breakdown: {},
       reviews: [],
     };
     try {
       reviews = await api.listProductReviews(detail.product.id, 20);
     } catch {
-      // Giữ tổng quan sao mặc định nếu chưa có review
+      // Giữ rỗng nếu tính năng đánh giá đang tắt hoặc chưa có đánh giá
     }
     return { detail, reviews };
   } catch {
-    const product = FALLBACK_PRODUCTS.find((p) => p.slug === slug || p.id === slug);
-    if (!product) return null;
-    const category =
-      FALLBACK_CATEGORIES.find((c) => c.id === product.category_id) ?? FALLBACK_CATEGORIES[0];
-    const vendor =
-      FALLBACK_VENDORS.find((v) => v.id === product.vendor_id) ?? FALLBACK_VENDORS[0];
-    const related = FALLBACK_PRODUCTS.filter(
-      (p) => p.id !== product.id && p.category_id === product.category_id
-    ).slice(0, 4);
-
-    return {
-      detail: {
-        product,
-        category,
-        vendor: {
-          id: vendor.id,
-          slug: vendor.slug ?? null,
-          name: vendor.name,
-          short_name: vendor.short_name,
-          vendor_type: vendor.vendor_type,
-          vendor_status: vendor.vendor_status,
-          cover_image_url: vendor.cover_image_url ?? null,
-          story: vendor.story ?? null,
-        },
-        related_products: related,
-      },
-      reviews: {
-        product_id: product.id,
-        rating_avg: product.rating_avg ?? 4.9,
-        review_count: product.review_count ?? 24,
-        breakdown: { "5": 20, "4": 4 },
-        reviews: [
-          {
-            id: "88888888-8888-4888-8888-888888888801",
-            product_id: product.id,
-            order_id: "88888888-8888-4888-8888-888888888811",
-            user_id: "88888888-8888-4888-8888-888888888821",
-            author_display_name: "Minh K. · SV Cơ sở 3",
-            rating: 5,
-            comment: "Đặt lúc 11:10, 12:00 xuống trạm Ngăn B nhận nóng hổi đúng giá gốc tại quán.",
-            photo_urls: [],
-            is_verified_purchase: true,
-            status: "PUBLISHED",
-            created_at: "2026-12-08T05:15:00Z",
-          },
-          {
-            id: "88888888-8888-4888-8888-888888888802",
-            product_id: product.id,
-            order_id: "88888888-8888-4888-8888-888888888812",
-            user_id: "88888888-8888-4888-8888-888888888822",
-            author_display_name: "Thảo N. · KTX LHU",
-            rating: 5,
-            comment: "Ghi chú không hành quán làm chuẩn, đóng gói sạch sẽ không bị đổ.",
-            photo_urls: [],
-            is_verified_purchase: true,
-            status: "PUBLISHED",
-            created_at: "2026-12-07T05:20:00Z",
-          },
-        ],
-      },
-    };
+    return null;
   }
 }
 
@@ -252,54 +177,35 @@ export async function fetchCategoryPageData(slug: string): Promise<{
   allCategories: Category[];
   products: Product[];
 } | null> {
-  const api = getApiClient(60);
+  const api = getApiClient();
   try {
     const [allCategories, products] = await Promise.all([
       api.listCategories(),
       api.listProducts({ category_slug: slug }),
     ]);
-    if (allCategories.length > 0) {
-      const category = allCategories.find((c) => c.slug === slug);
-      if (category) {
-        return { category, allCategories, products };
-      }
-    }
+    const category = allCategories.find((c) => c.slug === slug);
+    if (!category) return null;
+    return { category, allCategories, products };
   } catch {
-    // Fallback xuống dữ liệu danh mục chuẩn LHU bên dưới
+    return null;
   }
-
-  const fallbackCategory = FALLBACK_CATEGORIES.find((c) => c.slug === slug);
-  if (!fallbackCategory) return null;
-  const fallbackProducts = FALLBACK_PRODUCTS.filter((p) => p.category_id === fallbackCategory.id);
-  return {
-    category: fallbackCategory,
-    allCategories: FALLBACK_CATEGORIES,
-    products: fallbackProducts,
-  };
 }
 
 export async function fetchVendorDetailBySlug(slug: string): Promise<{
   detail: VendorPublicDetail;
   products: Product[];
+  categories: Category[];
 } | null> {
   const api = getApiClient();
   try {
     const detail = await api.getVendorBySlug(slug);
-    const products = await api.listProducts({ vendor_id: detail.vendor.id });
-    return { detail, products };
+    const [products, categories] = await Promise.all([
+      api.listProducts({ vendor_id: detail.vendor.id }),
+      api.listCategories().catch(() => [] as Category[]),
+    ]);
+    return { detail, products, categories };
   } catch {
-    const vendor = FALLBACK_VENDORS.find((v) => v.slug === slug || v.id === slug);
-    if (!vendor) return null;
-    const products = FALLBACK_PRODUCTS.filter((p) => p.vendor_id === vendor.id);
-    return {
-      detail: {
-        vendor,
-        food_safety_status: "VERIFIED",
-        is_verified_partner: true,
-        products: products as unknown as Record<string, unknown>[],
-      },
-      products,
-    };
+    return null;
   }
 }
 
@@ -327,23 +233,19 @@ export async function fetchCampusPageData(code: string): Promise<{
 }
 
 export async function fetchBlogDetailWithFallback(slug: string): Promise<BlogPostDetail | null> {
-  const api = getApiClient(60);
+  const api = getApiClient();
   try {
     return await api.getBlogPost(slug);
   } catch {
-    const found = FALLBACK_BLOG_DETAILS.find((p) => p.slug === slug);
-    if (!found) return null;
-    const related = FALLBACK_BLOG_DETAILS.filter((p) => p.slug !== slug).slice(0, 2);
-    return { ...found, related_posts: related };
+    return null;
   }
 }
 
 export async function fetchAllProductsForLookup(): Promise<Product[]> {
   try {
-    const products = await getApiClient(60).listProducts();
-    return products.length > 0 ? products : FALLBACK_PRODUCTS;
+    return await getApiClient().listProducts();
   } catch {
-    return FALLBACK_PRODUCTS;
+    return [];
   }
 }
 
@@ -354,7 +256,7 @@ export async function fetchSitemapEntities(): Promise<{
   vendors: Vendor[];
   posts: BlogPostSummary[];
 }> {
-  const api = getApiClient(300);
+  const api = getApiClient();
   const [campusesRes, categoriesRes, productsRes, vendorsRes, postsRes] = await Promise.allSettled([
     api.listCampuses(),
     api.listCategories(),
@@ -363,21 +265,11 @@ export async function fetchSitemapEntities(): Promise<{
     api.listBlogPosts(),
   ]);
 
-  const campuses = campusesRes.status === "fulfilled" && campusesRes.value.length > 0
-    ? campusesRes.value
-    : FALLBACK_CAMPUSES;
-  const categories = categoriesRes.status === "fulfilled" && categoriesRes.value.length > 0
-    ? categoriesRes.value
-    : FALLBACK_CATEGORIES;
-  const products = productsRes.status === "fulfilled" && productsRes.value.length > 0
-    ? productsRes.value
-    : FALLBACK_PRODUCTS;
-  const vendors = vendorsRes.status === "fulfilled" && vendorsRes.value.length > 0
-    ? vendorsRes.value
-    : FALLBACK_VENDORS;
-  const posts = postsRes.status === "fulfilled" && postsRes.value.length > 0
-    ? postsRes.value
-    : FALLBACK_BLOG_DETAILS;
-
-  return { campuses, categories, products, vendors, posts };
+  return {
+    campuses: campusesRes.status === "fulfilled" ? campusesRes.value : [],
+    categories: categoriesRes.status === "fulfilled" ? categoriesRes.value : [],
+    products: productsRes.status === "fulfilled" ? productsRes.value : [],
+    vendors: vendorsRes.status === "fulfilled" ? vendorsRes.value : [],
+    posts: postsRes.status === "fulfilled" ? postsRes.value : [],
+  };
 }

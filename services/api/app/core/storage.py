@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import uuid
 from dataclasses import dataclass
@@ -15,6 +16,7 @@ from app.core.errors import BadRequestError
 
 MediaFolder = Literal["products", "vendors", "blog", "reviews", "fallback"]
 _ALLOWED_FOLDERS: set[str] = {"products", "vendors", "blog", "reviews", "fallback"}
+_ALLOWED_IMAGE_FORMATS: set[str] = {"JPEG", "PNG", "WEBP"}
 _MAX_MAIN_WIDTH = 1280
 _MAX_THUMB_WIDTH = 420
 
@@ -84,20 +86,24 @@ async def _upload_to_r2(
         ) from exc
 
     endpoint_url = f"https://{settings.R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
-    client = boto3.client(
-        "s3",
-        endpoint_url=endpoint_url,
-        aws_access_key_id=settings.R2_ACCESS_KEY_ID,
-        aws_secret_access_key=settings.R2_SECRET_ACCESS_KEY,
-        region_name="auto",
-    )
-    client.put_object(
-        Bucket=settings.R2_BUCKET_NAME,
-        Key=object_key,
-        Body=data,
-        ContentType=content_type,
-        CacheControl="public, max-age=31536000, immutable",
-    )
+
+    def _put() -> None:
+        client = boto3.client(
+            "s3",
+            endpoint_url=endpoint_url,
+            aws_access_key_id=settings.R2_ACCESS_KEY_ID,
+            aws_secret_access_key=settings.R2_SECRET_ACCESS_KEY,
+            region_name="auto",
+        )
+        client.put_object(
+            Bucket=settings.R2_BUCKET_NAME,
+            Key=object_key,
+            Body=data,
+            ContentType=content_type,
+            CacheControl="public, max-age=31536000, immutable",
+        )
+
+    await asyncio.to_thread(_put)
     base_url = settings.R2_PUBLIC_URL.rstrip("/")
     return f"{base_url}/{object_key}"
 
@@ -127,9 +133,17 @@ async def store_optimized_image(
 
     try:
         with Image.open(io.BytesIO(raw_bytes)) as img:
+            detected_format = (img.format or "").upper()
+            if detected_format not in _ALLOWED_IMAGE_FORMATS:
+                raise BadRequestError(
+                    message="Chỉ hỗ trợ ảnh định dạng JPG, PNG hoặc WebP",
+                    code="UNSUPPORTED_IMAGE_FORMAT",
+                )
             img.load()
             main_bytes, width, height = _encode_webp(img, max_width=_MAX_MAIN_WIDTH, quality=82)
             thumb_bytes, _, _ = _encode_webp(img, max_width=_MAX_THUMB_WIDTH, quality=76)
+    except BadRequestError:
+        raise
     except (UnidentifiedImageError, OSError) as exc:
         raise BadRequestError(
             message="File tải lên không phải ảnh hợp lệ (chỉ hỗ trợ JPG, PNG, WebP)",
@@ -155,7 +169,7 @@ async def store_optimized_image(
         main_path.parent.mkdir(parents=True, exist_ok=True)
         main_path.write_bytes(main_bytes)
         thumb_path.write_bytes(thumb_bytes)
-        base_url = cfg.MEDIA_PUBLIC_BASE_URL.rstrip("/")
+        base_url = cfg.MEDIA_PUBLIC_BASE_URL.strip().rstrip("/") or "/media"
         url = f"{base_url}/{object_key}"
         thumb_url = f"{base_url}/{thumb_key}"
         backend = "local"

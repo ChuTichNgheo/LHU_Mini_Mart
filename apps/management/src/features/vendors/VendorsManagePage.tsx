@@ -26,7 +26,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
-import { useAuth } from "../../lib/auth-context";
+import { IS_SANDBOX_ALLOWED, useAuth } from "../../lib/auth-context";
 import {
   SANDBOX_CAMPUSES,
   SANDBOX_COMPLIANCES,
@@ -127,11 +127,14 @@ interface IssuedCredentialModalState {
 export function VendorsManagePage() {
   const { api, session } = useAuth();
   const isLive = Boolean(session && !session.isSandboxMode);
+  const useSandboxData = Boolean(IS_SANDBOX_ALLOWED && session?.isSandboxMode);
 
   const [items, setItems] = useState<AdminVendorAccount[]>(() =>
-    isLive ? [] : buildSandboxAccounts()
+    useSandboxData ? buildSandboxAccounts() : []
   );
-  const [campuses, setCampuses] = useState<Campus[]>(() => (isLive ? [] : SANDBOX_CAMPUSES));
+  const [campuses, setCampuses] = useState<Campus[]>(() =>
+    useSandboxData ? SANDBOX_CAMPUSES : []
+  );
   const [loading, setLoading] = useState<boolean>(isLive);
   const [typeFilter, setTypeFilter] = useState<"ALL" | VendorType>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
@@ -143,7 +146,9 @@ export function VendorsManagePage() {
     name: "",
     short_name: "",
     vendor_type: "PARTNER" as VendorType,
-    campus_ids: SANDBOX_CAMPUSES.filter((c) => c.status === "ACTIVE").map((c) => c.id),
+    campus_ids: useSandboxData
+      ? SANDBOX_CAMPUSES.filter((c) => c.status === "ACTIVE").map((c) => c.id)
+      : [],
     owner_full_name: "",
     owner_email: "",
     owner_phone: "",
@@ -166,8 +171,8 @@ export function VendorsManagePage() {
 
   const loadData = useCallback(async () => {
     if (!isLive) {
-      setItems(buildSandboxAccounts());
-      setCampuses(SANDBOX_CAMPUSES);
+      setItems(useSandboxData ? buildSandboxAccounts() : []);
+      setCampuses(useSandboxData ? SANDBOX_CAMPUSES : []);
       setLoading(false);
       return;
     }
@@ -195,7 +200,7 @@ export function VendorsManagePage() {
     } finally {
       setLoading(false);
     }
-  }, [api, isLive]);
+  }, [api, isLive, useSandboxData]);
 
   useEffect(() => {
     void loadData();

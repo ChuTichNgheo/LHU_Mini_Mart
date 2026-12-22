@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { PaperLabel, Vendor, VendorStatus } from "@lhu-mini-mart/shared-types";
+import type { Category, PaperLabel, Vendor, VendorStatus } from "@lhu-mini-mart/shared-types";
 import {
   Bell,
   BellOff,
@@ -11,14 +11,17 @@ import {
   ClipboardList,
   LogOut,
   PackageCheck,
+  Pencil,
+  Plus,
   Search,
+  Trash2,
   UtensilsCrossed,
   Wallet,
   X,
 } from "lucide-react";
 import { toast as sonnerToast } from "sonner";
 import { CompactThermalStrip, PaperLabelCard } from "../../components/PaperLabelCard";
-import { useAuth } from "../../lib/auth-context";
+import { IS_SANDBOX_ALLOWED, useAuth } from "../../lib/auth-context";
 import { useFeatureFlags } from "../../lib/feature-flags-context";
 import { formatTimeShort, formatVnd, minutesSince } from "../../lib/format";
 import { useOpsEventStream } from "../../lib/ops-sse";
@@ -30,6 +33,11 @@ import {
 import { playNewOrderChime } from "../../lib/sound-alerts";
 import { AiMenuCaptureModal } from "./AiMenuCaptureModal";
 import {
+  VendorProductModal,
+  type VendorMenuEditableItem,
+  type VendorProductFormSubmit,
+} from "./VendorProductModal";
+import {
   aggregatePendingDishes,
   isHybridAlertTriggered,
   summarizeVendorEarnings,
@@ -38,12 +46,68 @@ import {
 type VendorTab = "ORDERS" | "MENU" | "REVENUE";
 type OrderFilter = "PENDING" | "ACCEPTED" | "READY";
 
-interface VendorMenuItemView {
-  readonly id: string;
-  readonly name: string;
-  readonly base_price: number;
-  readonly is_active: boolean;
-  readonly description?: string | null;
+type VendorMenuItemView = VendorMenuEditableItem;
+
+const SANDBOX_FALLBACK_CATEGORIES: readonly Category[] = [
+  {
+    id: "11111111-1111-4111-8111-111111111101",
+    slug: "food",
+    name: "Đồ ăn Quán LHU",
+    color_token: "amber",
+    icon_name: "utensils",
+    sort_order: 1,
+    is_core: true,
+  },
+  {
+    id: "11111111-1111-4111-8111-111111111102",
+    slug: "drinks",
+    name: "Nước uống",
+    color_token: "sky",
+    icon_name: "cup-soda",
+    sort_order: 2,
+    is_core: true,
+  },
+  {
+    id: "11111111-1111-4111-8111-111111111103",
+    slug: "snacks",
+    name: "Đồ ăn vặt",
+    color_token: "rose",
+    icon_name: "cookie",
+    sort_order: 3,
+    is_core: true,
+  },
+];
+
+function MenuThumbnail({
+  src,
+  alt,
+  dimmed,
+}: {
+  readonly src: string | null | undefined;
+  readonly alt: string;
+  readonly dimmed: boolean;
+}) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const showImage = Boolean(src && failedSrc !== src);
+  return (
+    <div
+      className={`flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[#E2E8F0] bg-[#F5F7FA] ${
+        dimmed ? "opacity-50" : ""
+      }`}
+    >
+      {showImage ? (
+        <img
+          src={src!}
+          alt={alt}
+          loading="lazy"
+          onError={() => setFailedSrc(src ?? null)}
+          className="h-full w-full object-cover"
+        />
+      ) : (
+        <UtensilsCrossed className="h-7 w-7 text-[#94A3B8]" strokeWidth={1.6} aria-hidden="true" />
+      )}
+    </div>
+  );
 }
 
 interface VendorOrderView extends SandboxVendorOrderCard {
@@ -100,6 +164,9 @@ export function VendorPortalPage() {
   const [menuItems, setMenuItems] = useState<VendorMenuItemView[]>(() =>
     isLive ? [] : SANDBOX_VENDOR_MENU_PRODUCTS
   );
+  const [categories, setCategories] = useState<Category[]>(() =>
+    isLive ? [] : [...SANDBOX_FALLBACK_CATEGORIES]
+  );
   const [loadingLive, setLoadingLive] = useState<boolean>(isLive);
   const [accountLockedMessage, setAccountLockedMessage] = useState<string | null>(null);
 
@@ -109,6 +176,10 @@ export function VendorPortalPage() {
   const [menuSearch, setMenuSearch] = useState("");
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [showCameraModal, setShowCameraModal] = useState(false);
+  const [productModalOpen, setProductModalOpen] = useState(false);
+  const [editingMenuItem, setEditingMenuItem] = useState<VendorMenuItemView | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<VendorMenuItemView | null>(null);
+  const [deletingProduct, setDeletingProduct] = useState(false);
   const [previewLabels, setPreviewLabels] = useState<readonly PaperLabel[] | null>(null);
   const [shortageTarget, setShortageTarget] = useState<{
     orderId: string;
@@ -135,11 +206,13 @@ export function VendorPortalPage() {
       setVendorStatus(me.vendor_status);
       setAccountLockedMessage(null);
 
-      const [feed, prods] = await Promise.all([
+      const [feed, prods, cats] = await Promise.all([
         api.listMyVendorOrders(me.id),
         api.listVendorProducts(me.id, true),
+        api.listCategories(),
       ]);
       setOrders(feed);
+      setCategories(cats);
       setMenuItems(
         prods.map((p) => ({
           id: p.id,
@@ -147,6 +220,10 @@ export function VendorPortalPage() {
           base_price: p.base_price,
           is_active: p.is_active,
           description: p.description,
+          category_id: p.category_id,
+          image_url: p.image_url,
+          gallery_urls: p.gallery_urls ?? [],
+          max_portions: p.max_portions ?? null,
         }))
       );
     } catch (err) {
@@ -199,12 +276,98 @@ export function VendorPortalPage() {
     return [...filtered].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
   }, [orderFilter, orders]);
 
+  const categoryNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of categories) {
+      map.set(c.id, c.name);
+    }
+    return map;
+  }, [categories]);
+
   const dishBatch = useMemo(() => aggregatePendingDishes(orders), [orders]);
   const filteredMenuItems = useMemo(() => {
     const q = menuSearch.trim().toLowerCase();
     if (!q) return menuItems;
     return menuItems.filter((item) => item.name.toLowerCase().includes(q));
   }, [menuItems, menuSearch]);
+
+  async function handleSaveMenuItem(payload: VendorProductFormSubmit) {
+    if (editingMenuItem) {
+      if (isLive) {
+        const updated = await api.updateVendorProduct(editingMenuItem.id, payload);
+        setMenuItems((prev) =>
+          prev.map((m) =>
+            m.id === updated.id
+              ? {
+                  id: updated.id,
+                  name: updated.name,
+                  base_price: updated.base_price,
+                  is_active: updated.is_active,
+                  description: updated.description,
+                  category_id: updated.category_id,
+                  image_url: updated.image_url,
+                  gallery_urls: updated.gallery_urls ?? [],
+                  max_portions: updated.max_portions ?? null,
+                }
+              : m
+          )
+        );
+      } else {
+        setMenuItems((prev) =>
+          prev.map((m) => (m.id === editingMenuItem.id ? { ...m, ...payload } : m))
+        );
+      }
+      sonnerToast.success(`Đã cập nhật món "${payload.name}".`);
+      return;
+    }
+
+    if (isLive) {
+      const created = await api.createVendorProduct({
+        ...payload,
+        vendor_id: vendorInfo?.id,
+      });
+      setMenuItems((prev) => [
+        {
+          id: created.id,
+          name: created.name,
+          base_price: created.base_price,
+          is_active: created.is_active,
+          description: created.description,
+          category_id: created.category_id,
+          image_url: created.image_url,
+          gallery_urls: created.gallery_urls ?? [],
+          max_portions: created.max_portions ?? null,
+        },
+        ...prev,
+      ]);
+    } else {
+      setMenuItems((prev) => [
+        {
+          id: `sandbox-${Date.now()}`,
+          ...payload,
+        },
+        ...prev,
+      ]);
+    }
+    sonnerToast.success(`Đã thêm món "${payload.name}" vào thực đơn.`);
+  }
+
+  async function handleConfirmDeleteMenuItem() {
+    if (!deleteTarget) return;
+    setDeletingProduct(true);
+    try {
+      if (isLive) {
+        await api.deleteVendorProduct(deleteTarget.id);
+      }
+      setMenuItems((prev) => prev.filter((m) => m.id !== deleteTarget.id));
+      sonnerToast.success(`Đã xóa món "${deleteTarget.name}" khỏi thực đơn.`);
+      setDeleteTarget(null);
+    } catch (err) {
+      sonnerToast.error(err instanceof Error ? err.message : "Không thể xóa món ăn");
+    } finally {
+      setDeletingProduct(false);
+    }
+  }
 
   const earnings = useMemo(() => summarizeVendorEarnings(orders), [orders]);
 
@@ -440,7 +603,7 @@ export function VendorPortalPage() {
 
               <button
                 type="button"
-                onClick={logout}
+                onClick={() => logout()}
                 aria-label="Đăng xuất"
                 title="Đăng xuất"
                 className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/10 text-white transition hover:bg-white/20"
@@ -579,7 +742,7 @@ export function VendorPortalPage() {
             </section>
 
             {/* Quick Role Switcher in demo mode */}
-            {session?.isSandboxMode && (
+            {IS_SANDBOX_ALLOWED && session?.isSandboxMode && (
               <div className="flex items-center justify-between gap-2 rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2 text-xs">
                 <span className="font-medium text-[#64748B]">Chuyển nhanh góc nhìn:</span>
                 <div className="flex items-center gap-1.5">
@@ -769,7 +932,7 @@ export function VendorPortalPage() {
           </>
         )}
 
-        {/* TAB 2: THỰC ĐƠN (Fast 1-tap Còn/Hết switches) */}
+        {/* TAB 2: THỰC ĐƠN (CRUD có ảnh + 1-tap Còn/Hết switches) */}
         {activeTab === "MENU" && (
           <div className="space-y-4">
             <div className="flex flex-col gap-3 rounded-xl border border-[#E2E8F0] bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -778,19 +941,32 @@ export function VendorPortalPage() {
                   Thực đơn quán ({menuItems.length} món)
                 </h1>
                 <p className="text-xs text-[#64748B]">
-                  Giá niêm yết 0% đội giá · Bật/tắt 1 chạm cập nhật ngay trên trang khách hàng.
+                  Giá niêm yết 0% đội giá · Mọi thay đổi đồng bộ ngay sang trang khách hàng.
                 </p>
               </div>
-              {flags.enable_ai_assistant && (
+              <div className="flex flex-wrap items-center gap-2">
+                {flags.enable_ai_assistant && (
+                  <button
+                    type="button"
+                    onClick={() => setShowCameraModal(true)}
+                    className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-[#E2E8F0] bg-white px-3.5 text-xs font-semibold text-[#0A4396] transition hover:bg-[#EBF3FF]"
+                  >
+                    <Camera className="h-4 w-4" />
+                    Chụp ảnh món AI
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => setShowCameraModal(true)}
-                  className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-[#0A4396] px-4 text-xs font-semibold text-white transition hover:bg-[#08357A]"
+                  onClick={() => {
+                    setEditingMenuItem(null);
+                    setProductModalOpen(true);
+                  }}
+                  className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-[#0A4396] px-4 text-xs font-semibold text-white transition hover:bg-[#08357A] active:scale-[0.98]"
                 >
-                  <Camera className="h-4 w-4" />
-                  Chụp ảnh món AI
+                  <Plus className="h-4 w-4" strokeWidth={2.4} />
+                  Thêm món mới
                 </button>
-              )}
+              </div>
             </div>
 
             <div className="relative">
@@ -804,34 +980,110 @@ export function VendorPortalPage() {
               />
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {filteredMenuItems.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex items-center justify-between gap-3 rounded-xl border border-[#E2E8F0] bg-white p-4"
-                >
-                  <div className="min-w-0">
-                    <div
-                      className={`truncate text-sm font-semibold text-[#111827] ${
-                        !item.is_active ? "line-through opacity-50" : ""
-                      }`}
-                    >
-                      {item.name}
-                    </div>
-                    <div className="mt-1 font-mono text-sm font-bold text-[#0A4396] tabular-nums">
-                      {formatVnd(item.base_price)}
-                    </div>
-                  </div>
-                  <StockSwitch
-                    available={item.is_active}
-                    ariaLabel={`Đổi trạng thái bán của ${item.name}`}
-                    onToggle={() =>
-                      void setProductAvailability(item.id, item.name, !item.is_active)
-                    }
-                  />
+            {filteredMenuItems.length === 0 ? (
+              <div className="rounded-xl border border-[#E2E8F0] bg-white p-10 text-center">
+                <UtensilsCrossed className="mx-auto h-9 w-9 text-[#94A3B8]" strokeWidth={1.6} />
+                <div className="mt-2.5 text-sm font-bold text-[#111827]">
+                  {menuItems.length === 0
+                    ? "Thực đơn quán chưa có món nào"
+                    : "Không tìm thấy món phù hợp"}
                 </div>
-              ))}
-            </div>
+                <p className="mt-1 text-xs text-[#64748B]">
+                  {menuItems.length === 0
+                    ? "Thêm món đầu tiên kèm ảnh rõ nét để sinh viên dễ đặt ngay."
+                    : "Thử tìm bằng từ khóa khác."}
+                </p>
+                {menuItems.length === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingMenuItem(null);
+                      setProductModalOpen(true);
+                    }}
+                    className="mt-4 inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-[#0A4396] px-4 text-xs font-semibold text-white transition hover:bg-[#08357A]"
+                  >
+                    <Plus className="h-4 w-4" strokeWidth={2.4} />
+                    Thêm món mới
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {filteredMenuItems.map((item) => {
+                  const thumbUrl = item.gallery_urls?.[0] ?? item.image_url ?? null;
+                  const categoryLabel = item.category_id
+                    ? categoryNameById.get(item.category_id)
+                    : undefined;
+                  return (
+                    <article
+                      key={item.id}
+                      className="flex flex-col gap-3 rounded-xl border border-[#E2E8F0] bg-white p-3.5 shadow-2xs"
+                    >
+                      <div className="flex items-start gap-3">
+                        <MenuThumbnail src={thumbUrl} alt={item.name} dimmed={!item.is_active} />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-start justify-between gap-2">
+                            <h2
+                              className={`line-clamp-2 text-sm font-semibold leading-snug text-[#111827] ${
+                                !item.is_active ? "line-through opacity-55" : ""
+                              }`}
+                            >
+                              {item.name}
+                            </h2>
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                            {categoryLabel && (
+                              <span className="inline-flex rounded-full bg-[#EBF3FF] px-2 py-0.5 text-[10px] font-semibold text-[#0A4396]">
+                                {categoryLabel}
+                              </span>
+                            )}
+                            {item.max_portions != null && (
+                              <span className="inline-flex rounded-full bg-[#F5F7FA] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#64748B] tabular-nums">
+                                {item.max_portions} suất/đợt
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-1.5 font-mono text-sm font-bold text-[#0A4396] tabular-nums">
+                            {formatVnd(item.base_price)}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 border-t border-[#F1F5F9] pt-2.5">
+                        <StockSwitch
+                          available={item.is_active}
+                          ariaLabel={`Đổi trạng thái bán của ${item.name}`}
+                          onToggle={() =>
+                            void setProductAvailability(item.id, item.name, !item.is_active)
+                          }
+                        />
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingMenuItem(item);
+                              setProductModalOpen(true);
+                            }}
+                            className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs font-semibold text-[#0A4396] transition hover:bg-[#EBF3FF]"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                            Sửa
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(item)}
+                            className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-2.5 text-xs font-semibold text-[#DC2626] transition hover:bg-[#FEE2E2]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Xóa
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 
@@ -941,13 +1193,75 @@ export function VendorPortalPage() {
         </div>
       </nav>
 
+      {/* Modal Thêm / Sửa món ăn */}
+      {productModalOpen && (
+        <VendorProductModal
+          api={api}
+          isLive={isLive}
+          categories={categories}
+          editingItem={editingMenuItem}
+          onClose={() => {
+            setProductModalOpen(false);
+            setEditingMenuItem(null);
+          }}
+          onSubmit={handleSaveMenuItem}
+        />
+      )}
+
+      {/* Modal Xác nhận Xóa mềm món */}
+      {deleteTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Xác nhận xóa món khỏi thực đơn"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#111827]/55 p-4 backdrop-blur-[1px]"
+          onClick={() => {
+            if (!deletingProduct) setDeleteTarget(null);
+          }}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-base font-bold text-[#111827]">Xóa món khỏi thực đơn?</h3>
+            <p className="mt-2 text-xs leading-relaxed text-[#64748B]">
+              Món <strong className="text-[#111827]">{deleteTarget.name}</strong> sẽ được ẩn ngay
+              khỏi thực đơn và trang khách hàng. Các đơn hàng cũ vẫn được giữ nguyên an toàn.
+            </p>
+            <div className="mt-4 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={deletingProduct}
+                onClick={() => setDeleteTarget(null)}
+                className="h-10 rounded-xl border border-[#E2E8F0] bg-white px-4 text-xs font-semibold text-[#111827] hover:bg-[#F5F7FA] disabled:opacity-50"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={deletingProduct}
+                onClick={() => void handleConfirmDeleteMenuItem()}
+                className="h-10 rounded-xl bg-[#DC2626] px-4 text-xs font-semibold text-white transition hover:bg-[#B91C1C] disabled:opacity-60"
+              >
+                {deletingProduct ? "Đang xóa..." : "Xác nhận xóa"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* AI Menu Capture Modal (chỉ mở khi flag enable_ai_assistant bật) */}
       {flags.enable_ai_assistant && showCameraModal && (
         <AiMenuCaptureModal
           vendorId={vendorId}
+          categories={categories}
+          isLive={isLive}
           onClose={() => setShowCameraModal(false)}
           onPublished={(count, names) => {
-            sonnerToast.success(`Đã duyệt & mở bán ${count} món từ Bản Nháp: ${names[0] ?? ""}`);
+            sonnerToast.success(
+              `Đã lưu & mở bán ${count} món vào Thực đơn${names[0] ? `: ${names[0]}` : ""}`
+            );
+            setActiveTab("MENU");
             void loadLiveVendorData();
           }}
         />

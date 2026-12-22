@@ -15,6 +15,7 @@ import type {
   CampusBulkStatusUpdate,
   CampusPreset,
   CampusStatus,
+  Category,
   CompartmentCode,
   DeliveryFeeRules,
   DeliverySlot,
@@ -35,6 +36,7 @@ import type {
   ShipperCheckpoint,
   SlotItemCap,
   SettlementBatch,
+  UploadedMedia,
   Vendor,
   VendorAccountProvisionRequest,
   VendorAccountProvisionResponse,
@@ -63,17 +65,58 @@ function resolveDefaultApiBaseUrl(): string {
 
 export const DEFAULT_API_BASE_URL = resolveDefaultApiBaseUrl();
 
+export type UnauthorizedHandler = (info: {
+  readonly status: 401 | 403;
+  readonly code?: string;
+  readonly message?: string;
+}) => void;
+
+function shouldForceLogout(status: number, code?: string): status is 401 | 403 {
+  if (status === 401) return true;
+  if (status === 403 && code !== "FEATURE_DISABLED") return true;
+  return false;
+}
+
 export class ManagementApiClient {
   readonly core: LhuMiniMartApiClient;
   private readonly baseUrl: string;
   private readonly getAccessToken: () => string | null;
+  private readonly onUnauthorized?: UnauthorizedHandler;
 
-  constructor(baseUrl: string, getAccessToken: () => string | null) {
+  constructor(
+    baseUrl: string,
+    getAccessToken: () => string | null,
+    onUnauthorized?: UnauthorizedHandler
+  ) {
     this.baseUrl = baseUrl.replace(/\/+$/, "");
     this.getAccessToken = getAccessToken;
+    this.onUnauthorized = onUnauthorized;
     this.core = createLhuApiClient({
       baseUrl: this.baseUrl,
       getAccessToken: () => this.getAccessToken() ?? undefined,
+      fetchImpl: async (input, init) => {
+        const method = (init?.method ?? "GET").toUpperCase();
+        const res = await fetch(input, {
+          ...init,
+          ...(method === "GET" ? { cache: "no-store" as const } : {}),
+        });
+        const hadToken = Boolean(this.getAccessToken());
+        if (hadToken && this.onUnauthorized && (res.status === 401 || res.status === 403)) {
+          try {
+            const cloned = (await res.clone().json()) as Partial<ApiError>;
+            if (shouldForceLogout(res.status, cloned?.code)) {
+              this.onUnauthorized({
+                status: res.status as 401 | 403,
+                code: cloned?.code,
+                message: cloned?.message,
+              });
+            }
+          } catch {
+            this.onUnauthorized({ status: res.status as 401 | 403 });
+          }
+        }
+        return res;
+      },
     });
   }
 
@@ -90,14 +133,23 @@ export class ManagementApiClient {
       headers.set("Authorization", `Bearer ${token}`);
     }
 
+    const method = (init.method ?? "GET").toUpperCase();
     const response = await fetch(`${this.baseUrl}${path}`, {
       ...init,
+      ...(method === "GET" ? { cache: "no-store" as const } : {}),
       headers,
     });
 
     const json = (await response.json()) as ApiSuccessEnvelope<T> | ApiError;
     if (!response.ok) {
       const errBody = json as ApiError;
+      if (token && this.onUnauthorized && shouldForceLogout(response.status, errBody?.code)) {
+        this.onUnauthorized({
+          status: response.status,
+          code: errBody?.code,
+          message: errBody?.message,
+        });
+      }
       throw new ApiClientError(response.status, {
         code: errBody?.code ?? "HTTP_ERROR",
         message: errBody?.message ?? `Lỗi kết nối API (${response.status})`,
@@ -106,6 +158,11 @@ export class ManagementApiClient {
       });
     }
     return (json as ApiSuccessEnvelope<T>).data;
+  }
+
+  // --- Auth Session ---
+  getMe(): Promise<import("@lhu-mini-mart/shared-types").UserProfile> {
+    return this.request("/api/v1/auth/me", { method: "GET" });
   }
 
   // --- Vendor Portal (T11 & Merchant KDS v3) ---
@@ -122,11 +179,65 @@ export class ManagementApiClient {
 
   listVendorProducts(vendorId: string, includeInactive = true): Promise<Product[]> {
     return this.request<Product[]>(
-      `/api/v1/catalog/products?vendor_id=${encodeURIComponent(vendorId)}&include_inactive=${
+      `/api/v1/vendor/products?vendor_id=${encodeURIComponent(vendorId)}&include_inactive=${
         includeInactive ? "true" : "false"
       }`,
       { method: "GET" }
     );
+  }
+
+  listCategories(): Promise<Category[]> {
+    return this.core.listCategories();
+  }
+
+  uploadMedia(
+    file: Blob,
+    filename: string,
+    folder: "products" | "vendors" | "blog" | "reviews" | "fallback" = "products"
+  ): Promise<UploadedMedia> {
+    return this.core.uploadMedia(file, filename, folder);
+  }
+
+  createVendorProduct(payload: {
+    vendor_id?: string;
+    category_id: string;
+    name: string;
+    description?: string | null;
+    base_price: number;
+    max_portions?: number | null;
+    image_url?: string | null;
+    gallery_urls?: string[];
+    is_active?: boolean;
+  }): Promise<Product> {
+    return this.request<Product>("/api/v1/vendor/products", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  updateVendorProduct(
+    productId: string,
+    payload: {
+      category_id?: string;
+      name?: string;
+      description?: string | null;
+      base_price?: number;
+      max_portions?: number | null;
+      image_url?: string | null;
+      gallery_urls?: string[];
+      is_active?: boolean;
+    }
+  ): Promise<Product> {
+    return this.request<Product>(`/api/v1/vendor/products/${encodeURIComponent(productId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  deleteVendorProduct(productId: string): Promise<Product> {
+    return this.request<Product>(`/api/v1/vendor/products/${encodeURIComponent(productId)}`, {
+      method: "DELETE",
+    });
   }
 
   confirmVendorOrder(vendorOrderId: string): Promise<VendorOrder> {
@@ -152,7 +263,7 @@ export class ManagementApiClient {
   }
 
   toggleProductActive(productId: string, isActive: boolean): Promise<Product> {
-    return this.request<Product>(`/api/v1/catalog/products/${productId}`, {
+    return this.request<Product>(`/api/v1/vendor/products/${encodeURIComponent(productId)}`, {
       method: "PATCH",
       body: JSON.stringify({ is_active: isActive }),
     });
@@ -312,9 +423,15 @@ export class ManagementApiClient {
     return this.core.recordShipperCheckpoint(payload);
   }
 
+  getRetailInventory(productId: string): Promise<InventoryItem> {
+    return this.request<InventoryItem>(`/api/v1/inventory/retail/${encodeURIComponent(productId)}`, {
+      method: "GET",
+    });
+  }
+
   updateRetailInventory(
     productId: string,
-    payload: { on_hand_qty: number; expiry_date?: string | null }
+    payload: { sku: string; stock_qty: number; cost_price: number; expiry_date?: string | null }
   ): Promise<InventoryItem> {
     return this.request<InventoryItem>(`/api/v1/inventory/retail/${productId}`, {
       method: "PUT",

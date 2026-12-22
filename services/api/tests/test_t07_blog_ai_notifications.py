@@ -310,9 +310,12 @@ async def test_fastmcp_ai_chat_and_vendor_menu_guardrail_isolation(
 async def test_gemini_json_extraction_and_hallucination_guardrail(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Đảm bảo Gemini AQ client chỉ chấp nhận khóa AQ., nâng cấp model 3.5 và lọc UUID bịa đặt."""
+    """Chấp nhận cả khóa AIza... lẫn AQ., ưu tiên model thực tế và lọc UUID bịa đặt."""
     import uuid
 
+    import httpx
+
+    from app.modules.ai_assistant import gemini_client as gc
     from app.modules.ai_assistant import service as ai_service
     from app.modules.ai_assistant.gemini_client import (
         GeminiChatResult,
@@ -328,14 +331,55 @@ async def test_gemini_json_extraction_and_hallucination_guardrail(
     await redis_manager.memory_fallback.reset()
 
     sample_aq_key = "AQ." + "sample_valid_unit_test_key"
+    sample_aiza_key = "AIzaSy" + "unit_test_valid_studio_key_12345"
     assert inspect_google_aq_key(sample_aq_key)[0] == "CONFIGURED_AQ"
+    assert inspect_google_aq_key(sample_aiza_key)[0] == "CONFIGURED_AQ"
     assert inspect_google_aq_key("")[0] == "MISSING"
-    assert inspect_google_aq_key("legacy_non_aq_key_01234567890123456789")[0] == "INVALID_PREFIX"
+    assert inspect_google_aq_key("legacy_bad_key_01234567890123456789")[0] == "INVALID_PREFIX"
 
-    # Model cũ 2.5-flash tự nâng cấp sang gemini-3.5-flash-lite tránh lỗi 404
-    resolved_old = resolve_candidate_models("gemini-2.5-flash")
-    assert resolved_old[0] == "gemini-3.5-flash-lite"
-    assert "gemini-flash-lite-latest" in resolved_old
+    # Model cũ/sai tên tự chuyển sang danh sách thực tế; env GEMINI_MODEL được ưu tiên
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
+    resolved_stale = resolve_candidate_models("gemini-3.5-flash-lite")
+    assert resolved_stale[0] == "gemini-2.5-flash"
+    assert "gemini-2.0-flash" in resolved_stale
+    assert "gemini-2.5-flash-lite" in resolved_stale
+
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-2.0-flash")
+    resolved_env = resolve_candidate_models("gemini-2.5-flash")
+    assert resolved_env[0] == "gemini-2.0-flash"
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
+
+    # Test timeout cứng trả về GeminiChatOutcome lỗi gọn, không treo/crash
+    async def _timeout_post(self: object, *_args: object, **_kwargs: object) -> httpx.Response:
+        raise httpx.ReadTimeout("simulated timeout")
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", _timeout_post)
+    timeout_outcome = await gc.call_gemini_customer_assistant_with_outcome(
+        settings=Settings(
+            APP_ENV="development",
+            GEMINI_API_KEY=sample_aiza_key,
+            DATABASE_URL="sqlite+aiosqlite:///:memory:",
+        ),
+        message="Gợi ý món ăn trưa",
+        history=[],
+        knowledge=SiteKnowledgeSnapshot(),
+    )
+    assert timeout_outcome.result is None
+    assert timeout_outcome.error_reason == "TIMEOUT"
+    assert "15 giây" in (timeout_outcome.error_detail or "")
+
+    # Test connection test không lộ API key trong thông điệp lỗi
+    conn_res = await gc.test_gemini_aq_connection(
+        Settings(
+            APP_ENV="development",
+            GEMINI_API_KEY=sample_aiza_key,
+            DATABASE_URL="sqlite+aiosqlite:///:memory:",
+        )
+    )
+    assert conn_res.ok is False
+    assert conn_res.key_status == "CONFIGURED_AQ"
+    assert sample_aiza_key not in conn_res.detail
+    assert "15 giây" in conn_res.detail
 
     body_structured = _build_request_body(
         system_instruction="test",
@@ -447,7 +491,7 @@ async def test_gemini_json_extraction_and_hallucination_guardrail(
         return GeminiChatResult(
             reply="Trưa nay thử Cơm tấm sườn bì chả 28.000đ giao trạm Ngăn A–F nhé!",
             selected_product_ids=[str(real_id), fake_id],
-            model_used="gemini-3.5-flash-lite",
+            model_used="gemini-2.5-flash",
         )
 
     monkeypatch.setattr(ai_service, "get_settings", lambda: fake_cfg)
@@ -463,7 +507,7 @@ async def test_gemini_json_extraction_and_hallucination_guardrail(
         client_key="unit:tester",
     )
     assert result.mode == "GEMINI_PROXY"
-    assert "gemini:gemini-3.5-flash-lite" in result.tools_used
+    assert "gemini:gemini-2.5-flash" in result.tools_used
     assert len(result.suggested_items) == 1
     assert result.suggested_items[0].product_id == real_id
 
@@ -483,7 +527,7 @@ async def test_admin_dynamic_ai_quota_minute_day_and_toggle(
     assert cfg_res.status_code == 200
     cfg_data = cfg_res.json()["data"]
     assert cfg_data["enabled"] is True
-    assert cfg_data["active_model"] == "gemini-3.5-flash-lite"
+    assert cfg_data["active_model"] == "gemini-2.5-flash"
     assert cfg_data["used_this_minute_global"] == 0
     assert cfg_data["used_today_global"] == 0
 
@@ -575,3 +619,116 @@ async def test_admin_dynamic_ai_quota_minute_day_and_toggle(
     blocked = await client.post("/api/v1/ai/chat", json={"message": "Xin chào"})
     assert blocked.status_code == 503
     assert blocked.json()["code"] == "AI_DISABLED"
+
+
+async def test_ai_chat_missing_key_vision_fallback_and_publish_to_products(
+    client: AsyncClient, t07_settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Thiếu key/lỗi Vision luôn trả gọn không 500; mở bán DRAFT lưu thật vào bảng products."""
+    admin = _admin_headers(t07_settings)
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    monkeypatch.setenv("APP_ENV", "development")
+    get_settings.cache_clear()
+
+    await client.put(
+        "/api/v1/ops/feature-flags",
+        headers=admin,
+        json={"enable_ai_assistant": True},
+    )
+    await client.post("/api/v1/campuses/seed-default", headers=admin)
+    seed_cat = await client.post("/api/v1/catalog/categories/seed-core", headers=admin)
+    assert seed_cat.status_code == 200
+
+    campuses = (await client.get("/api/v1/campuses")).json()["data"]
+    cs3_id = next(c["id"] for c in campuses if c["short_code"] == "3")
+    categories = (await client.get("/api/v1/catalog/categories")).json()["data"]
+    cat_id = categories[0]["id"]
+
+    # 1. Admin Test AI khi thiếu key -> trả 200 ok=False kèm lý do tiếng Việt
+    test_res = await client.post("/api/v1/ai/admin/test", headers=admin)
+    assert test_res.status_code == 200
+    assert test_res.json()["data"]["ok"] is False
+    assert test_res.json()["data"]["key_status"] == "MISSING"
+
+    # 2. Chatbot khi thiếu key -> trả 200 tiếng Việt gọn gàng, không 500
+    chat_res = await client.post("/api/v1/ai/chat", json={"message": "Hôm nay có gì ngon?"})
+    assert chat_res.status_code == 200
+    assert chat_res.json()["data"]["mode"] == "REAL_DB_TOOLS"
+    assert chat_res.json()["data"]["reply"].strip()
+
+    # 3. Tạo quán đối tác và gọi endpoint Vision khi không có key / ảnh mờ
+    owner_id = (
+        await client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "quanvision@gmail.com",
+                "password": "QuanVision@2026!",
+                "full_name": "Quán Vision",
+            },
+        )
+    ).json()["data"]["user"]["id"]
+    vendor_id = (
+        await client.post(
+            "/api/v1/vendors",
+            headers=admin,
+            json={
+                "owner_user_id": owner_id,
+                "name": "Quán Cơm Vision",
+                "short_name": "Vision",
+                "vendor_type": "PARTNER",
+                "campus_ids": [cs3_id],
+                "map_x": 106.799,
+                "map_y": 10.961,
+            },
+        )
+    ).json()["data"]["id"]
+
+    vision_res = await client.post(
+        "/api/v1/ai/vendor-menu-draft/vision",
+        headers=admin,
+        data={
+            "vendor_id": vendor_id,
+            "image_url": "http://localhost:8000/media/products/sample.webp",
+        },
+        files={"file": ("IMG_20261222.jpg", b"\xff\xd8\xff\xe0fakejpeg", "image/jpeg")},
+    )
+    assert vision_res.status_code == 200
+    drafts = vision_res.json()["data"]
+    assert len(drafts) == 1
+    assert drafts[0]["status"] == "DRAFT"
+    assert drafts[0]["confidence"] == "LOW"
+    assert drafts[0]["cropped_image_url"] == "http://localhost:8000/media/products/sample.webp"
+    assert drafts[0]["suggested_price_vnd"] is None
+    assert "IMG_20261222" not in drafts[0]["detected_name"]
+
+    # 4. Mở bán từ bản nháp -> lưu thật vào bảng products kèm image_url & vendor_id
+    create_prod = await client.post(
+        "/api/v1/vendor/products",
+        headers=admin,
+        json={
+            "vendor_id": vendor_id,
+            "category_id": cat_id,
+            "name": "Cơm gà nướng mật ong",
+            "base_price": 32000,
+            "max_portions": 25,
+            "image_url": drafts[0]["cropped_image_url"],
+            "gallery_urls": [drafts[0]["cropped_image_url"]],
+            "is_active": True,
+        },
+    )
+    assert create_prod.status_code == 201
+    prod = create_prod.json()["data"]
+    assert prod["vendor_id"] == vendor_id
+    assert prod["image_url"] == "http://localhost:8000/media/products/sample.webp"
+
+    vendor_menu = await client.get(
+        "/api/v1/vendor/products", headers=admin, params={"vendor_id": vendor_id}
+    )
+    assert vendor_menu.status_code == 200
+    assert any(p["name"] == "Cơm gà nướng mật ong" for p in vendor_menu.json()["data"])
+
+    public_catalog = await client.get("/api/v1/catalog/products", params={"vendor_id": vendor_id})
+    assert public_catalog.status_code == 200
+    assert any(p["name"] == "Cơm gà nướng mật ong" for p in public_catalog.json()["data"])
+
+    get_settings.cache_clear()

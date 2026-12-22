@@ -5,12 +5,14 @@ import type { Product, ProductSourceType } from "@lhu-mini-mart/shared-types";
 import { MessageCircle, Plus, Send, Sparkles, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
-import { useApiClient } from "@/components/api-provider";
+import { getApiBaseUrl, readStoredAccessToken, useApiClient } from "@/components/api-provider";
 import { useCart } from "@/features/cart/cart-context";
 import { formatVnd } from "@/features/cart/cart-logic";
 import { useFeatureFlags } from "@/features/config/feature-flags-context";
 import { FB_CONTACT_URL, ZALO_CONTACT_URL } from "@/features/contact/contact-links";
 import { FALLBACK_PRODUCTS } from "@/features/products/fallback-catalog-data";
+
+const CHAT_REQUEST_TIMEOUT_MS = 18_000;
 
 interface ChatMessage {
   id: string;
@@ -76,6 +78,7 @@ export function AiChatWidget() {
   const [sending, setSending] = useState(false);
   const [liveProducts, setLiveProducts] = useState<Product[]>([]);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const activeAbortRef = useRef<AbortController | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: "welcome",
@@ -114,6 +117,12 @@ export function AiChatWidget() {
     }
   }, [messages, sending]);
 
+  useEffect(() => {
+    return () => {
+      activeAbortRef.current?.abort();
+    };
+  }, []);
+
   async function sendQuery(
     text: string,
     needTag?: "EXAM_ROOM" | "END_OF_MONTH" | "RAINY_DAY" | "LUNCH" | "STUDY_GROUP"
@@ -130,23 +139,84 @@ export function AiChatWidget() {
     setInput("");
     setSending(true);
 
+    activeAbortRef.current?.abort();
+    const controller = new AbortController();
+    activeAbortRef.current = controller;
+    const timeoutId = window.setTimeout(() => {
+      controller.abort();
+    }, CHAT_REQUEST_TIMEOUT_MS);
+
     try {
-      const reply = await api.chatWithAi({
-        message: trimmed,
-        need_tag: needTag,
-        history,
+      const headers = new Headers({
+        Accept: "application/json",
+        "Content-Type": "application/json",
       });
+      const token = readStoredAccessToken();
+      if (token) {
+        headers.set("Authorization", `Bearer ${token}`);
+      }
+
+      const response = await fetch(`${getApiBaseUrl().replace(/\/+$/, "")}/api/v1/ai/chat`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          message: trimmed,
+          need_tag: needTag,
+          history,
+        }),
+        signal: controller.signal,
+        cache: "no-store",
+      });
+
+      let payload: { data?: AiChatReply; code?: string; message?: string } | null = null;
+      try {
+        payload = (await response.json()) as {
+          data?: AiChatReply;
+          code?: string;
+          message?: string;
+        };
+      } catch {
+        payload = null;
+      }
+
+      if (!response.ok) {
+        throw new ApiClientError(response.status, {
+          code: payload?.code ?? "HTTP_ERROR",
+          message:
+            payload?.message ??
+            (response.status === 429
+              ? "Bạn thao tác quá nhanh, vui lòng đợi vài giây rồi nhắn lại nhé."
+              : response.status === 503
+                ? "Trợ lý AI đang tạm nghỉ. Bạn vẫn có thể xem thực đơn và đặt hàng bình thường."
+                : "Trợ lý AI tạm bận nên chưa trả lời kịp. Vui lòng thử lại sau vài giây."),
+        });
+      }
+
+      const reply = payload?.data;
+      if (!reply || typeof reply.reply !== "string" || !reply.reply.trim()) {
+        throw new Error("EMPTY_REPLY");
+      }
+
       setMessages((prev) => [
         ...prev,
         {
           id: `a-${Date.now()}`,
           role: "assistant",
           text: reply.reply,
-          items: reply.suggested_items,
+          items: reply.suggested_items ?? [],
         },
       ]);
     } catch (err) {
-      if (err instanceof ApiClientError) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `to-${Date.now()}`,
+            role: "assistant",
+            text: "Trợ lý AI phản hồi chậm quá 18 giây nên đã tự dừng để tránh treo. Bạn thử nhắn lại nhé!",
+          },
+        ]);
+      } else if (err instanceof ApiClientError) {
         if (err.status === 429) toast.warning(err.message);
         setMessages((prev) => [
           ...prev,
@@ -158,11 +228,15 @@ export function AiChatWidget() {
           {
             id: `off-${Date.now()}`,
             role: "assistant",
-            text: "Kết nối tới Trợ lý AI tạm gián đoạn. Vui lòng thử lại sau vài giây.",
+            text: "Không kết nối được tới Trợ lý AI lúc này. Vui lòng thử lại sau vài giây.",
           },
         ]);
       }
     } finally {
+      window.clearTimeout(timeoutId);
+      if (activeAbortRef.current === controller) {
+        activeAbortRef.current = null;
+      }
       setSending(false);
     }
   }

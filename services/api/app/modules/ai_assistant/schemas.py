@@ -50,8 +50,12 @@ class DetectedMenuDishInput(BaseModel):
     @classmethod
     def check_url(cls, value: str) -> str:
         cleaned = value.strip()
-        if not (cleaned.startswith("https://") or cleaned.startswith("http://")):
-            raise ValueError("URL ảnh cắt chỉ chấp nhận http:// hoặc https://")
+        if not (
+            cleaned.startswith("https://")
+            or cleaned.startswith("http://")
+            or cleaned.startswith("/media/")
+        ):
+            raise ValueError("URL ảnh chỉ chấp nhận http://, https:// hoặc /media/")
         return cleaned
 
 

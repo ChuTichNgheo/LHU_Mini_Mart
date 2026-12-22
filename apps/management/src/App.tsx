@@ -14,11 +14,11 @@ import { ShipperPortalPage } from "./features/shipper-portal/ShipperPortalPage";
 import { VendorPortalPage } from "./features/vendor-portal/VendorPortalPage";
 import { VendorsManagePage } from "./features/vendors/VendorsManagePage";
 import { AdminOpsProvider } from "./lib/admin-ops-context";
-import { AuthProvider, useAuth } from "./lib/auth-context";
+import { AuthProvider, IS_SANDBOX_ALLOWED, useAuth } from "./lib/auth-context";
 import { FeatureFlagsProvider, useFeatureFlags } from "./lib/feature-flags-context";
 
 function ManagementRouter() {
-  const { session } = useAuth();
+  const { session, isVerifyingSession } = useAuth();
   const { flags } = useFeatureFlags();
   const [adminSection, setAdminSection] = useState<AdminSection>("orders");
 
@@ -34,7 +34,24 @@ function ManagementRouter() {
     }
   }, [adminSection, flags]);
 
-  if (!session) {
+  if (isVerifyingSession) {
+    return (
+      <main className="flex min-h-dvh flex-col items-center justify-center bg-[#F5F7FA] px-4 text-[#111827]">
+        <div className="h-9 w-9 animate-spin rounded-full border-3 border-[#E2E8F0] border-t-[#0A4396]" />
+        <p className="mt-3 text-sm font-medium text-[#64748B]">
+          Đang xác thực phiên đăng nhập...
+        </p>
+      </main>
+    );
+  }
+
+  const hasValidSession =
+    session !== null &&
+    (IS_SANDBOX_ALLOWED
+      ? session.isSandboxMode || Boolean(session.accessToken)
+      : !session.isSandboxMode && Boolean(session.accessToken));
+
+  if (!hasValidSession) {
     return <LoginScreen />;
   }
 

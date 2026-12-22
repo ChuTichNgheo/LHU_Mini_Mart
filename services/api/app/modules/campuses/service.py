@@ -8,7 +8,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_audit_log
+from app.core.cache_sync import invalidate_campuses_cache, trigger_customer_revalidate
 from app.core.errors import BadRequestError, ConflictError, NotFoundError
+from app.core.events import OPS_LIVE_CHANNEL, event_bus
 from app.core.geo import MapPinUpdate, validate_wgs84_pair
 from app.core.rbac import CurrentUser
 from app.modules.campuses.models import (
@@ -92,6 +94,21 @@ async def create_campus(db: AsyncSession, payload: CampusCreate, admin: CurrentU
     )
     await db.commit()
     await db.refresh(campus)
+    await invalidate_campuses_cache()
+    await event_bus.publish(
+        OPS_LIVE_CHANNEL,
+        "CAMPUS_UPDATED",
+        {
+            "campus_id": str(campus.id),
+            "short_code": campus.short_code,
+            "status": campus.status,
+            "action": "CAMPUS_CREATED",
+        },
+    )
+    await trigger_customer_revalidate(
+        ["/", "/map", "/checkout", f"/co-so/{campus.short_code.lower()}"],
+        tags=["campuses"],
+    )
     return CampusOut.model_validate(campus)
 
 
@@ -130,6 +147,21 @@ async def update_campus(
     )
     await db.commit()
     await db.refresh(campus)
+    await invalidate_campuses_cache()
+    await event_bus.publish(
+        OPS_LIVE_CHANNEL,
+        "CAMPUS_UPDATED",
+        {
+            "campus_id": str(campus.id),
+            "short_code": campus.short_code,
+            "status": campus.status,
+            "action": "CAMPUS_UPDATED",
+        },
+    )
+    await trigger_customer_revalidate(
+        ["/", "/map", "/checkout", f"/co-so/{campus.short_code.lower()}"],
+        tags=["campuses"],
+    )
     return CampusOut.model_validate(campus)
 
 
@@ -180,6 +212,20 @@ async def bulk_update_campus_status(
     await db.commit()
     for campus in rows:
         await db.refresh(campus)
+    await invalidate_campuses_cache()
+    await event_bus.publish(
+        OPS_LIVE_CHANNEL,
+        "CAMPUS_UPDATED",
+        {
+            "action": "CAMPUS_BULK_STATUS_UPDATED",
+            "status": payload.status.value,
+            "campus_ids": [str(c.id) for c in rows],
+        },
+    )
+    await trigger_customer_revalidate(
+        ["/", "/map", "/checkout", *[f"/co-so/{c.short_code.lower()}" for c in rows]],
+        tags=["campuses"],
+    )
     return [CampusOut.model_validate(row) for row in rows]
 
 
@@ -211,6 +257,17 @@ async def update_campus_pin(
     )
     await db.commit()
     await db.refresh(campus)
+    await invalidate_campuses_cache()
+    await event_bus.publish(
+        OPS_LIVE_CHANNEL,
+        "CAMPUS_UPDATED",
+        {
+            "campus_id": str(campus.id),
+            "short_code": campus.short_code,
+            "status": campus.status,
+            "action": "CAMPUS_PIN_UPDATED",
+        },
+    )
     return CampusOut.model_validate(campus)
 
 
@@ -243,6 +300,13 @@ async def seed_default_lhu_campuses(db: AsyncSession, admin: CurrentUser) -> See
         payload_json={"campuses_created": campuses_created},
     )
     await db.commit()
+    await invalidate_campuses_cache()
+    await event_bus.publish(
+        OPS_LIVE_CHANNEL,
+        "CAMPUS_UPDATED",
+        {"action": "LHU_CAMPUSES_SEEDED", "campuses_created": campuses_created},
+    )
+    await trigger_customer_revalidate(["/", "/map", "/checkout"], tags=["campuses"])
 
     total = len((await db.execute(select(Campus.id))).all())
     return SeedCampusesResult(
@@ -319,6 +383,7 @@ async def create_pickup_location(
     )
     await db.commit()
     await db.refresh(loc)
+    await invalidate_campuses_cache()
     return PickupLocationOut.model_validate(loc)
 
 
@@ -366,6 +431,7 @@ async def update_pickup_location(
     )
     await db.commit()
     await db.refresh(loc)
+    await invalidate_campuses_cache()
     return PickupLocationOut.model_validate(loc)
 
 

@@ -8,7 +8,7 @@ import {
   Store,
 } from "lucide-react";
 import { z } from "zod";
-import { useAuth, type ManagementRole } from "../lib/auth-context";
+import { IS_SANDBOX_ALLOWED, useAuth, type ManagementRole } from "../lib/auth-context";
 
 const LoginFormSchema = z.object({
   email: z.string().trim().email("Vui lòng nhập email hợp lệ"),
@@ -18,7 +18,7 @@ const LoginFormSchema = z.object({
 type MobileAuthTab = "API_LOGIN" | "QUICK_VIEW";
 
 export function LoginScreen() {
-  const { loginWithPassword, enterSandboxRole } = useAuth();
+  const { loginWithPassword, enterSandboxRole, authNotice, clearAuthNotice } = useAuth();
   const [mobileTab, setMobileTab] = useState<MobileAuthTab>("API_LOGIN");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -28,6 +28,7 @@ export function LoginScreen() {
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setError(null);
+    clearAuthNotice();
     const parsed = LoginFormSchema.safeParse({ email, password });
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message ?? "Thông tin đăng nhập chưa hợp lệ");
@@ -41,7 +42,9 @@ export function LoginScreen() {
       setError(
         err instanceof Error
           ? err.message
-          : "Không thể kết nối máy chủ API. Bạn có thể chuyển sang tab Xem nhanh giao diện."
+          : IS_SANDBOX_ALLOWED
+            ? "Không thể kết nối máy chủ API. Bạn có thể chuyển sang tab Xem nhanh giao diện."
+            : "Không thể kết nối máy chủ API. Vui lòng kiểm tra thông tin hoặc thử lại sau."
       );
     } finally {
       setSubmitting(false);
@@ -74,11 +77,15 @@ export function LoginScreen() {
     },
   ];
 
+  const displayedError = error ?? authNotice;
+
   return (
     <main className="flex min-h-dvh flex-col justify-center bg-[#F5F7FA] px-4 py-6 text-[#111827] sm:px-6 sm:py-10">
-      <div className="mx-auto w-full max-w-4xl space-y-4">
-        {/* Mobile Brand Header */}
-        <div className="text-center lg:hidden">
+      <div
+        className={`mx-auto w-full space-y-4 ${IS_SANDBOX_ALLOWED ? "max-w-4xl" : "max-w-md"}`}
+      >
+        {/* Mobile Brand Header (or Always-Visible Brand Header in Production/Live) */}
+        <div className={`text-center ${IS_SANDBOX_ALLOWED ? "lg:hidden" : ""}`}>
           <img
             src="/icon.svg"
             alt="LHU Mini Mart"
@@ -94,103 +101,111 @@ export function LoginScreen() {
           </p>
         </div>
 
-        {/* Mobile Tab Switcher */}
-        <div
-          role="tablist"
-          aria-label="Chọn chế độ đăng nhập"
-          className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#E2E8F0] bg-white p-1 lg:hidden"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mobileTab === "API_LOGIN"}
-            onClick={() => setMobileTab("API_LOGIN")}
-            className={`h-10 rounded-lg text-xs font-semibold transition ${
-              mobileTab === "API_LOGIN"
-                ? "bg-[#0A4396] text-white"
-                : "text-[#64748B] hover:text-[#111827]"
-            }`}
+        {/* Mobile Tab Switcher — CHỈ hiển thị ở chế độ phát triển cục bộ có VITE_APP_MODE=SANDBOX */}
+        {IS_SANDBOX_ALLOWED && (
+          <div
+            role="tablist"
+            aria-label="Chọn chế độ đăng nhập"
+            className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#E2E8F0] bg-white p-1 lg:hidden"
           >
-            Đăng nhập tài khoản
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mobileTab === "QUICK_VIEW"}
-            onClick={() => setMobileTab("QUICK_VIEW")}
-            className={`h-10 rounded-lg text-xs font-semibold transition ${
-              mobileTab === "QUICK_VIEW"
-                ? "bg-[#0A4396] text-white"
-                : "text-[#64748B] hover:text-[#111827]"
-            }`}
-          >
-            Xem nhanh giao diện
-          </button>
-        </div>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mobileTab === "API_LOGIN"}
+              onClick={() => setMobileTab("API_LOGIN")}
+              className={`h-10 rounded-lg text-xs font-semibold transition ${
+                mobileTab === "API_LOGIN"
+                  ? "bg-[#0A4396] text-white"
+                  : "text-[#64748B] hover:text-[#111827]"
+              }`}
+            >
+              Đăng nhập tài khoản
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mobileTab === "QUICK_VIEW"}
+              onClick={() => setMobileTab("QUICK_VIEW")}
+              className={`h-10 rounded-lg text-xs font-semibold transition ${
+                mobileTab === "QUICK_VIEW"
+                  ? "bg-[#0A4396] text-white"
+                  : "text-[#64748B] hover:text-[#111827]"
+              }`}
+            >
+              Xem nhanh giao diện
+            </button>
+          </div>
+        )}
 
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-          {/* Left Panel: Royal Blue Ops Brand & Quick Role Access */}
-          <aside
-            className={`${
-              mobileTab === "QUICK_VIEW" ? "flex" : "hidden"
-            } flex-col justify-between rounded-2xl bg-[#0A4396] p-6 text-white shadow-sm sm:p-7 lg:col-span-6 lg:flex`}
-          >
-            <div>
-              <div className="hidden items-center gap-3 lg:flex">
-                <img
-                  src="/icon.svg"
-                  alt="LHU Mini Mart"
-                  width={44}
-                  height={44}
-                  className="h-11 w-11 shrink-0 rounded-xl shadow-xs ring-1 ring-white/25"
-                />
-                <div>
-                  <div className="text-lg font-bold tracking-tight text-white">LHU Quản lý</div>
-                  <div className="text-xs text-white/75">Hệ thống vận hành nội bộ</div>
+        <div
+          className={`grid grid-cols-1 gap-5 ${IS_SANDBOX_ALLOWED ? "lg:grid-cols-12" : ""}`}
+        >
+          {/* Left Panel: Quick Role Access — CHỈ hiển thị khi IS_SANDBOX_ALLOWED */}
+          {IS_SANDBOX_ALLOWED && (
+            <aside
+              className={`${
+                mobileTab === "QUICK_VIEW" ? "flex" : "hidden"
+              } flex-col justify-between rounded-2xl bg-[#0A4396] p-6 text-white shadow-sm sm:p-7 lg:col-span-6 lg:flex`}
+            >
+              <div>
+                <div className="hidden items-center gap-3 lg:flex">
+                  <img
+                    src="/icon.svg"
+                    alt="LHU Mini Mart"
+                    width={44}
+                    height={44}
+                    className="h-11 w-11 shrink-0 rounded-xl shadow-xs ring-1 ring-white/25"
+                  />
+                  <div>
+                    <div className="text-lg font-bold tracking-tight text-white">LHU Quản lý</div>
+                    <div className="text-xs text-white/75">Hệ thống vận hành nội bộ</div>
+                  </div>
                 </div>
+
+                <h2 className="hidden text-xl font-bold tracking-tight lg:mt-6 lg:block">
+                  Điều phối Đơn hàng · Quán Đối tác · Shipper
+                </h2>
+                <p className="text-xs leading-relaxed text-white/80 lg:mt-1.5">
+                  Chọn nhanh một vai trò bên dưới để kiểm tra luồng thao tác khi chưa kết nối máy
+                  chủ.
+                </p>
               </div>
 
-              <h2 className="hidden text-xl font-bold tracking-tight lg:mt-6 lg:block">
-                Điều phối Đơn hàng · Quán Đối tác · Shipper
-              </h2>
-              <p className="text-xs leading-relaxed text-white/80 lg:mt-1.5">
-                Chọn nhanh một vai trò bên dưới để kiểm tra luồng thao tác với dữ liệu mẫu khi chưa
-                kết nối máy chủ.
-              </p>
-            </div>
+              <div className="mt-5 space-y-2.5 lg:mt-6">
+                {quickRoles.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <button
+                      key={item.role}
+                      type="button"
+                      onClick={() => enterSandboxRole(item.role)}
+                      className="touch-vendor group flex w-full items-center gap-3 rounded-xl border border-white/15 bg-white/10 px-3.5 py-3 text-left transition hover:border-white/40 hover:bg-white/15 active:scale-[0.99]"
+                    >
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white text-[#0A4396]">
+                        <Icon className="h-5 w-5" aria-hidden="true" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-semibold text-white">{item.title}</div>
+                        <div className="truncate text-[11px] text-white/75">{item.subtitle}</div>
+                      </div>
+                      <ArrowRight
+                        className="h-4 w-4 shrink-0 text-white/70 transition group-hover:translate-x-0.5 group-hover:text-white"
+                        aria-hidden="true"
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+            </aside>
+          )}
 
-            <div className="mt-5 space-y-2.5 lg:mt-6">
-              {quickRoles.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <button
-                    key={item.role}
-                    type="button"
-                    onClick={() => enterSandboxRole(item.role)}
-                    className="touch-vendor group flex w-full items-center gap-3 rounded-xl border border-white/15 bg-white/10 px-3.5 py-3 text-left transition hover:border-white/40 hover:bg-white/15 active:scale-[0.99]"
-                  >
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white text-[#0A4396]">
-                      <Icon className="h-5 w-5" aria-hidden="true" />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-sm font-semibold text-white">{item.title}</div>
-                      <div className="truncate text-[11px] text-white/75">{item.subtitle}</div>
-                    </div>
-                    <ArrowRight
-                      className="h-4 w-4 shrink-0 text-white/70 transition group-hover:translate-x-0.5 group-hover:text-white"
-                      aria-hidden="true"
-                    />
-                  </button>
-                );
-              })}
-            </div>
-          </aside>
-
-          {/* Right Panel: White Login Form */}
+          {/* Right Panel: Real Email + Password Login Form */}
           <div
             className={`${
-              mobileTab === "API_LOGIN" ? "flex" : "hidden"
-            } flex-col justify-center rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-xs sm:p-8 lg:col-span-6 lg:flex`}
+              !IS_SANDBOX_ALLOWED || mobileTab === "API_LOGIN" ? "flex" : "hidden"
+            } flex-col justify-center rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-xs sm:p-8 ${
+              IS_SANDBOX_ALLOWED ? "lg:col-span-6 lg:flex" : ""
+            }`}
           >
             <div className="mb-5">
               <h2 className="text-lg font-bold tracking-tight text-[#111827] sm:text-xl">
@@ -238,13 +253,13 @@ export function LoginScreen() {
                 />
               </div>
 
-              {error && (
+              {displayedError && (
                 <div
                   role="alert"
                   className="flex items-start gap-2 rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] px-3.5 py-2.5 text-xs font-medium text-[#DC2626]"
                 >
                   <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>{error}</span>
+                  <span>{displayedError}</span>
                 </div>
               )}
 

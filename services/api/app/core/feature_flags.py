@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_audit_log
+from app.core.cache_sync import trigger_customer_revalidate
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.errors import AppError
@@ -157,6 +158,10 @@ async def update_feature_flags(
         OPS_LIVE_CHANNEL,
         "FEATURE_FLAGS_UPDATED",
         merged_dict,
+    )
+    await trigger_customer_revalidate(
+        ["/", "/ban-hang", "/blog", "/checkout", "/orders"],
+        tags=["feature-flags"],
     )
     return merged
 

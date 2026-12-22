@@ -61,12 +61,15 @@ services:
         condition: service_healthy
     environment:
       APP_ENV: ${APP_ENV:-production}
-      APP_MODE: ${APP_MODE:-SANDBOX}
+      APP_MODE: ${APP_MODE:-LIVE}
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-lhu_mini_mart}
       REDIS_URL: redis://redis:6379/0
       JWT_SECRET: ${JWT_SECRET:?Can dat JWT_SECRET >= 32 ky tu}
       JWT_ALGORITHM: HS256
       JWT_ACCESS_TOKEN_EXPIRE_MINUTES: ${JWT_ACCESS_TOKEN_EXPIRE_MINUTES:-60}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ADMIN_FULL_NAME: ${ADMIN_FULL_NAME:-Super Admin LHU Mini Mart}
       CORS_ORIGINS: https://${DOMAIN_ROOT:-lhuminimart.id.vn},https://quanly.${DOMAIN_ROOT:-lhuminimart.id.vn}
       TRUST_PROXY_HEADERS: "true"
       RATE_LIMIT_DEFAULT_PER_MIN: ${RATE_LIMIT_DEFAULT_PER_MIN:-120}
@@ -135,7 +138,7 @@ services:
       dockerfile: deploy/docker/management.Dockerfile
       args:
         VITE_API_BASE_URL: https://api.${DOMAIN_ROOT:-lhuminimart.id.vn}
-        VITE_APP_MODE: ${APP_MODE:-SANDBOX}
+        VITE_APP_MODE: ${APP_MODE:-LIVE}
     restart: unless-stopped
     depends_on:
       api:

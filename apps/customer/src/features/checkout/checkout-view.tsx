@@ -30,21 +30,8 @@ import { VietQrPaymentPanel } from "@/features/checkout/vietqr-payment-panel";
 import { useFeatureFlags } from "@/features/config/feature-flags-context";
 import { OrderTracker } from "@/features/orders/order-tracker";
 import { PickupTicketCard } from "@/features/orders/pickup-ticket-card";
-import { FALLBACK_CAMPUSES, FALLBACK_SLOTS } from "@/features/products/fallback-catalog-data";
+import { getCampusStatusLabel } from "@/features/campus-map/campus-picker-context";
 import { triggerHaptic } from "@/lib/haptics";
-
-const FALLBACK_STATIONS: PickupStation[] = FALLBACK_CAMPUSES.filter(
-  (c) => c.status === "ACTIVE"
-).map((c, idx) => ({
-  id: `77777777-7777-4777-8777-77777777770${idx + 1}`,
-  campus_id: c.id,
-  name: `Trạm Cổng Chính CS ${c.short_code} (Ngăn A–F)`,
-  compartments: ["A", "B", "C", "D", "E", "F"],
-  status: "OPEN",
-  map_x: c.map_x,
-  map_y: c.map_y,
-  is_pinned: c.is_pinned,
-}));
 
 export function CheckoutView() {
   const api = useApiClient();
@@ -59,13 +46,14 @@ export function CheckoutView() {
     clearCart,
   } = useCart();
 
-  const [campuses, setCampuses] = useState<Campus[]>(FALLBACK_CAMPUSES);
-  const [stations, setStations] = useState<PickupStation[]>(FALLBACK_STATIONS);
-  const [slots, setSlots] = useState<DeliverySlot[]>(FALLBACK_SLOTS);
+  const [campuses, setCampuses] = useState<Campus[]>([]);
+  const [stations, setStations] = useState<PickupStation[]>([]);
+  const [slots, setSlots] = useState<DeliverySlot[]>([]);
+  const [optionsLoaded, setOptionsLoaded] = useState(false);
 
   const [deliveryMode, setDeliveryMode] = useState<DeliveryMode>("BATCH");
-  const [stationId, setStationId] = useState<string>(FALLBACK_STATIONS[0]?.id ?? "");
-  const [slotId, setSlotId] = useState<string>(FALLBACK_SLOTS[0]?.id ?? "");
+  const [stationId, setStationId] = useState<string>("");
+  const [slotId, setSlotId] = useState<string>("");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("VIETQR_SEPAY");
   const [allowFallbackDrop, setAllowFallbackDrop] = useState(false);
 
@@ -106,25 +94,38 @@ export function CheckoutView() {
         setStations(stationList);
         setSlots(slotList);
 
-        const defaultCampus =
-          campusList.find((c) => c.id === selectedCampusId && c.status === "ACTIVE") ??
-          campusList.find((c) => c.status === "ACTIVE");
-        if (defaultCampus) setSelectedCampusId(defaultCampus.id);
+        // Chỉ tự chọn khi chưa có cơ sở hoặc cơ sở đã lưu không còn tồn tại trong DB
+        const hasValidId = Boolean(
+          selectedCampusId && campusList.some((c) => c.id === selectedCampusId)
+        );
+        if (!hasValidId) {
+          const firstActive = campusList.find((c) => c.status === "ACTIVE");
+          if (firstActive) setSelectedCampusId(firstActive.id);
+        }
 
         const activeSlot = slotList.find((s) => s.is_active) ?? slotList[0];
-        if (activeSlot) setSlotId(activeSlot.id);
+        if (activeSlot) setSlotId((prev) => (slotList.some((s) => s.id === prev) ? prev : activeSlot.id));
       } catch {
         if (!active) return;
-        if (!selectedCampusId && FALLBACK_CAMPUSES[0]) {
-          setSelectedCampusId(FALLBACK_CAMPUSES[0].id);
-        }
+        setErrorMsg("Không thể tải dữ liệu cơ sở và đợt giao từ máy chủ. Vui lòng thử lại.");
+      } finally {
+        if (active) setOptionsLoaded(true);
       }
     }
     void loadOptions();
+    const onFocus = () => void loadOptions();
+    window.addEventListener("focus", onFocus);
     return () => {
       active = false;
+      window.removeEventListener("focus", onFocus);
     };
   }, [api, selectedCampusId, setSelectedCampusId]);
+
+  const selectedCampusObj = useMemo(
+    () => (selectedCampusId ? campuses.find((c) => c.id === selectedCampusId) ?? null : null),
+    [campuses, selectedCampusId]
+  );
+  const isSelectedCampusLocked = Boolean(selectedCampusObj && selectedCampusObj.status !== "ACTIVE");
 
   const campusStations = useMemo(
     () => stations.filter((s) => !selectedCampusId || s.campus_id === selectedCampusId),
@@ -154,6 +155,10 @@ export function CheckoutView() {
     }
     if (!selectedCampusId || !slotId) {
       setErrorMsg("Vui lòng chọn Cơ sở và Đợt giao hàng.");
+      return;
+    }
+    if (isSelectedCampusLocked) {
+      setErrorMsg("Cơ sở bạn đang chọn hiện đang tạm khóa nhận đơn mới. Vui lòng chuyển cơ sở.");
       return;
     }
     if (items.length === 0) {
@@ -401,10 +406,16 @@ export function CheckoutView() {
               >
                 {campuses.map((c) => (
                   <option key={c.id} value={c.id} disabled={c.status !== "ACTIVE"}>
-                    CS {c.short_code} — {c.name} {c.status !== "ACTIVE" ? "(Tạm khóa)" : ""}
+                    CS {c.short_code} — {c.name}{" "}
+                    {c.status !== "ACTIVE" ? `(${getCampusStatusLabel(c.status)})` : ""}
                   </option>
                 ))}
               </select>
+              {isSelectedCampusLocked && selectedCampusObj && (
+                <p role="alert" className="mt-1.5 text-xs font-semibold text-amber-700">
+                  Cơ sở {selectedCampusObj.short_code} đang {getCampusStatusLabel(selectedCampusObj.status)}. Vui lòng chọn cơ sở khác.
+                </p>
+              )}
             </div>
 
             {deliveryMode !== "CAMPUS_MEETUP" && (
@@ -564,7 +575,14 @@ export function CheckoutView() {
 
         <button
           type="submit"
-          disabled={submitting || items.length === 0}
+          disabled={
+            submitting ||
+            items.length === 0 ||
+            !optionsLoaded ||
+            isSelectedCampusLocked ||
+            !selectedCampusId ||
+            !slotId
+          }
           className="touch-target mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#0A4396] px-4 text-sm font-semibold text-white transition hover:bg-[#08357A] active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-[#94A3B8]"
         >
           <ShieldCheck className="h-5 w-5" strokeWidth={1.9} aria-hidden="true" />
@@ -572,9 +590,11 @@ export function CheckoutView() {
             ? "Đang tạo đơn..."
             : items.length === 0
               ? "Giỏ hàng đang trống"
-              : paymentMethod === "VIETQR_SEPAY"
-                ? "Tạo mã VietQR & Đặt hàng"
-                : "Hoàn tất đặt hàng"}
+              : isSelectedCampusLocked
+                ? "Vui lòng chuyển sang cơ sở đang mở"
+                : paymentMethod === "VIETQR_SEPAY"
+                  ? "Tạo mã VietQR & Đặt hàng"
+                  : "Hoàn tất đặt hàng"}
         </button>
       </div>
     </form>

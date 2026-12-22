@@ -11,6 +11,10 @@ import { resolveCategoryVisual } from "@/components/category-tokens";
 import { VndFlow } from "@/components/vnd-flow";
 import { useFeatureFlags } from "@/features/config/feature-flags-context";
 import {
+  resolveProductGalleryImages,
+  SafeProductImage,
+} from "@/features/products/product-image";
+import {
   buildCombinedNote,
   resolveDefaultQuickNotes,
   toggleQuickNote,
@@ -48,14 +52,7 @@ export function ProductQuickSheet({
 
   const galleryImages = useMemo(() => {
     if (!product) return [];
-    const list: string[] = [];
-    if (product.image_url) list.push(product.image_url);
-    if (product.gallery_urls) {
-      for (const url of product.gallery_urls) {
-        if (url && !list.includes(url)) list.push(url);
-      }
-    }
-    return list;
+    return resolveProductGalleryImages(product);
   }, [product]);
 
   if (!product) return null;
@@ -107,10 +104,13 @@ export function ProductQuickSheet({
                 {galleryImages.length > 0 ? (
                   galleryImages.map((src, index) => (
                     <div key={src} className="min-w-full">
-                      <img
+                      <SafeProductImage
                         src={src}
                         alt={`${product.name} - ảnh ${index + 1}`}
-                        className="aspect-[16/10] w-full object-cover"
+                        categoryKey={category?.slug ?? product.name}
+                        imgClassName="aspect-[16/10] w-full object-cover"
+                        placeholderClassName="flex aspect-[16/10] min-w-full items-center justify-center bg-[#F5F7FA]"
+                        iconClassName="h-14 w-14 text-[#94A3B8]"
                       />
                     </div>
                   ))

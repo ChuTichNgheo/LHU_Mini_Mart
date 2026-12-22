@@ -13,7 +13,7 @@ import {
   type FeatureFlags,
   type FeatureFlagsUpdate,
 } from "@lhu-mini-mart/shared-types";
-import { useAuth } from "./auth-context";
+import { IS_SANDBOX_ALLOWED, useAuth } from "./auth-context";
 import { useOpsEventStream } from "./ops-sse";
 
 interface FeatureFlagsContextValue {
@@ -28,6 +28,7 @@ const FeatureFlagsContext = createContext<FeatureFlagsContextValue | null>(null)
 export function FeatureFlagsProvider({ children }: { readonly children: ReactNode }) {
   const { api, session } = useAuth();
   const isLive = Boolean(session && !session.isSandboxMode);
+  const useSandboxData = Boolean(IS_SANDBOX_ALLOWED && session?.isSandboxMode);
 
   const [flags, setFlags] = useState<FeatureFlags>({ ...DEFAULT_FEATURE_FLAGS });
   const [loading, setLoading] = useState<boolean>(false);
@@ -38,7 +39,7 @@ export function FeatureFlagsProvider({ children }: { readonly children: ReactNod
       const next = await api.core.getFeatureFlags();
       setFlags(next);
     } catch {
-      // Giữ an toàn DEFAULT_FEATURE_FLAGS hoặc trạng thái hiện có khi máy chủ ngoại tuyến
+      // Giữ trạng thái gần nhất khi mất kết nối tạm thời
     } finally {
       setLoading(false);
     }
@@ -48,6 +49,12 @@ export function FeatureFlagsProvider({ children }: { readonly children: ReactNod
     void refreshFlags();
   }, [refreshFlags]);
 
+  useEffect(() => {
+    const onFocus = () => void refreshFlags();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [refreshFlags]);
+
   useOpsEventStream({
     enabled: isLive,
     streamUrl: api.core.getOpsStreamUrl(),
@@ -55,21 +62,33 @@ export function FeatureFlagsProvider({ children }: { readonly children: ReactNod
     onEvent: (evt) => {
       if (evt.event === "FEATURE_FLAGS_UPDATED") {
         const payloadFlags =
-          evt.data && typeof evt.data.flags === "object" && evt.data.flags !== null
-            ? (evt.data.flags as Partial<Record<string, unknown>>)
+          evt.data && typeof evt.data === "object" && evt.data !== null
+            ? (evt.data as Partial<Record<string, unknown>>)
             : null;
-        if (payloadFlags) {
+        if (payloadFlags && "enable_student_shop" in payloadFlags) {
           setFlags(mergeFeatureFlags(payloadFlags));
+        } else if (
+          payloadFlags &&
+          typeof payloadFlags.flags === "object" &&
+          payloadFlags.flags !== null
+        ) {
+          setFlags(mergeFeatureFlags(payloadFlags.flags as Partial<Record<string, unknown>>));
         } else {
           void refreshFlags();
         }
+      } else if (
+        evt.event === "SETTING_UPDATED" &&
+        evt.data &&
+        evt.data.key === "feature_flags"
+      ) {
+        void refreshFlags();
       }
     },
   });
 
   const updateFlags = useCallback(
     async (patch: FeatureFlagsUpdate): Promise<FeatureFlags> => {
-      if (isLive) {
+      if (!useSandboxData) {
         const updated = await api.core.updateFeatureFlags(patch);
         setFlags(updated);
         return updated;
@@ -82,7 +101,7 @@ export function FeatureFlagsProvider({ children }: { readonly children: ReactNod
       });
       return merged;
     },
-    [api, isLive]
+    [api, useSandboxData]
   );
 
   const value = useMemo<FeatureFlagsContextValue>(

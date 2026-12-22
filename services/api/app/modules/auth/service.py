@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -15,6 +16,7 @@ from app.core.config import Settings, get_settings
 from app.core.errors import (
     BadRequestError,
     ConflictError,
+    ForbiddenError,
     NotFoundError,
     TooManyRequestsError,
     UnauthorizedError,
@@ -28,6 +30,12 @@ from app.core.security import (
 )
 from app.modules.auth.models import LhuVerifiedStatus, User
 from app.modules.auth.schemas import (
+    AdminCreateStaffUserOut,
+    AdminCreateStaffUserRequest,
+    AdminResetUserPasswordOut,
+    AdminResetUserPasswordRequest,
+    AdminUpdateUserStatusRequest,
+    AdminUserAccountOut,
     AuthTokenResponse,
     PasswordLoginRequest,
     RegisterRequest,
@@ -338,6 +346,11 @@ async def get_user_profile(db: AsyncSession, user_id: uuid.UUID) -> UserProfileO
     user = await db.get(User, user_id)
     if user is None:
         raise NotFoundError(message="Không tìm thấy người dùng", code="USER_NOT_FOUND")
+    if not user.is_active:
+        raise UnauthorizedError(
+            message="Tài khoản đã bị vô hiệu hóa, vui lòng liên hệ quản trị viên",
+            code="ACCOUNT_DISABLED",
+        )
     return UserProfileOut.model_validate(user)
 
 
@@ -394,3 +407,174 @@ async def verify_lhu_member(
     await db.commit()
     await db.refresh(user)
     return UserProfileOut.model_validate(user)
+
+
+def _generate_strong_staff_password(length: int = 14) -> str:
+    upper = "ABCDEFGHJKLMNPQRSTUVWXYZ"
+    lower = "abcdefghijkmnopqrstuvwxyz"
+    digits = "23456789"
+    specials = "@#$%!"
+    pool = upper + lower + digits + specials
+    chars = [
+        secrets.choice(upper),
+        secrets.choice(lower),
+        secrets.choice(digits),
+        secrets.choice(specials),
+        *(secrets.choice(pool) for _ in range(max(4, length - 4))),
+    ]
+    secrets.SystemRandom().shuffle(chars)
+    return "".join(chars)
+
+
+async def list_admin_users(
+    db: AsyncSession, *, role: UserRole | None = None
+) -> list[AdminUserAccountOut]:
+    stmt = select(User).order_by(User.created_at.desc())
+    if role is not None:
+        stmt = stmt.where(User.role == role.value)
+    rows = list((await db.execute(stmt)).scalars().all())
+    return [AdminUserAccountOut.model_validate(u) for u in rows]
+
+
+async def create_staff_user(
+    db: AsyncSession,
+    *,
+    admin: CurrentUser,
+    payload: AdminCreateStaffUserRequest,
+) -> AdminCreateStaffUserOut:
+    existing = (
+        await db.execute(select(User).where(User.email == payload.email))
+    ).scalar_one_or_none()
+    if existing is not None:
+        raise ConflictError(
+            message="Email này đã được đăng ký tài khoản",
+            code="EMAIL_ALREADY_EXISTS",
+        )
+
+    issued_password = (
+        payload.password.strip()
+        if payload.password and payload.password.strip()
+        else _generate_strong_staff_password()
+    )
+    user = User(
+        email=payload.email,
+        password_hash=hash_password(issued_password),
+        full_name=payload.full_name,
+        phone=payload.phone,
+        role=payload.role.value,
+        lhu_verified_status=LhuVerifiedStatus.VERIFIED.value,
+        is_active=True,
+    )
+    db.add(user)
+    await db.flush()
+    await record_audit_log(
+        db,
+        actor_id=admin.id,
+        actor_role=admin.role.value,
+        action="STAFF_USER_CREATED",
+        target_table="users",
+        target_id=user.id,
+        payload_json={"email": user.email, "role": user.role},
+    )
+    await db.commit()
+    await db.refresh(user)
+    return AdminCreateStaffUserOut(
+        account=AdminUserAccountOut.model_validate(user),
+        issued_password=issued_password,
+    )
+
+
+async def update_user_account_status(
+    db: AsyncSession,
+    *,
+    admin: CurrentUser,
+    target_user_id: uuid.UUID,
+    payload: AdminUpdateUserStatusRequest,
+) -> AdminUserAccountOut:
+    user = await db.get(User, target_user_id)
+    if user is None:
+        raise NotFoundError(message="Không tìm thấy người dùng", code="USER_NOT_FOUND")
+    if user.id == admin.id and not payload.is_active:
+        raise ForbiddenError(
+            message="Không thể tự khóa tài khoản quản trị đang đăng nhập",
+            code="CANNOT_LOCK_SELF",
+        )
+    if user.role == UserRole.ADMIN.value and not payload.is_active:
+        raise ForbiddenError(
+            message="Không thể khóa tài khoản Super Admin",
+            code="CANNOT_LOCK_ADMIN",
+        )
+
+    previous_active = user.is_active
+    user.is_active = payload.is_active
+    if payload.is_active:
+        user.failed_login_attempts = 0
+        user.locked_until = None
+
+    await record_audit_log(
+        db,
+        actor_id=admin.id,
+        actor_role=admin.role.value,
+        action="USER_ACCOUNT_UNLOCKED" if payload.is_active else "USER_ACCOUNT_LOCKED",
+        target_table="users",
+        target_id=user.id,
+        payload_json={
+            "email": user.email,
+            "role": user.role,
+            "from_active": previous_active,
+            "to_active": user.is_active,
+            "reason": payload.reason,
+        },
+    )
+    await db.commit()
+    await db.refresh(user)
+    return AdminUserAccountOut.model_validate(user)
+
+
+async def reset_user_account_password(
+    db: AsyncSession,
+    *,
+    admin: CurrentUser,
+    target_user_id: uuid.UUID,
+    payload: AdminResetUserPasswordRequest,
+) -> AdminResetUserPasswordOut:
+    user = await db.get(User, target_user_id)
+    if user is None:
+        raise NotFoundError(message="Không tìm thấy người dùng", code="USER_NOT_FOUND")
+    if user.role == UserRole.ADMIN.value and user.id != admin.id:
+        raise ForbiddenError(
+            message="Không thể đặt lại mật khẩu của tài khoản Admin khác",
+            code="CANNOT_RESET_OTHER_ADMIN",
+        )
+
+    issued_password = (
+        payload.new_password.strip()
+        if payload.new_password and payload.new_password.strip()
+        else _generate_strong_staff_password()
+    )
+    was_locked = user.locked_until is not None or user.failed_login_attempts > 0
+    user.password_hash = hash_password(issued_password)
+    user.failed_login_attempts = 0
+    user.locked_until = None
+
+    await record_audit_log(
+        db,
+        actor_id=admin.id,
+        actor_role=admin.role.value,
+        action="USER_PASSWORD_RESET",
+        target_table="users",
+        target_id=user.id,
+        payload_json={
+            "email": user.email,
+            "role": user.role,
+            "unlocked_brute_force": was_locked,
+            "reason": payload.reason,
+        },
+    )
+    await db.commit()
+    return AdminResetUserPasswordOut(
+        user_id=user.id,
+        email=user.email,
+        issued_password=issued_password,
+        unlocked_account=was_locked,
+    )

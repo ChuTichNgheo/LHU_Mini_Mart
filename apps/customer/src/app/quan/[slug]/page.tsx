@@ -4,12 +4,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { JsonLd } from "@/components/json-ld";
 import { StudentShopFlagGate } from "@/features/blog/blog-flag-gate";
-import { FALLBACK_CATEGORIES } from "@/features/products/fallback-catalog-data";
 import { InteractiveProductGrid } from "@/features/seo/interactive-product-grid";
 import { buildBreadcrumbSchema, buildLocalBusinessSchema } from "@/lib/json-ld";
 import { fetchSitemapEntities, fetchVendorDetailBySlug, getSiteUrl } from "@/lib/seo-server";
 
-export const revalidate = 60;
+export const dynamic = "force-dynamic";
 export const dynamicParams = true;
 
 interface VendorPageProps {
@@ -64,7 +63,7 @@ export default async function VendorPage({ params }: VendorPageProps) {
   const data = await fetchVendorDetailBySlug(slug);
   if (!data) notFound();
 
-  const { detail, products } = data;
+  const { detail, products, categories } = data;
   const { vendor, is_verified_partner } = detail;
   const siteUrl = getSiteUrl();
   const isStudentShop = vendor.vendor_type === "STUDENT_SHOP";
@@ -161,7 +160,7 @@ export default async function VendorPage({ params }: VendorPageProps) {
               </Link>
             </div>
           ) : (
-            <InteractiveProductGrid products={products} categories={FALLBACK_CATEGORIES} />
+            <InteractiveProductGrid products={products} categories={categories} />
           )}
         </section>
       </div>

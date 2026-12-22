@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.cache_sync import apply_no_store_headers
 from app.core.database import get_db
 from app.core.errors import ApiResponse
 from app.core.geo import MapPinUpdate
@@ -31,10 +32,12 @@ router = APIRouter(prefix="/api/v1/campuses", tags=["Campuses"])
 @router.get("", response_model=ApiResponse[list[CampusOut]])
 async def get_campuses(
     request: Request,
+    response: Response,
     campus_status: CampusStatus | None = Query(default=None, alias="status"),
     is_pinned: bool | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
 ) -> ApiResponse[list[CampusOut]]:
+    apply_no_store_headers(response)
     data = await service.list_campuses(db, status=campus_status, is_pinned=is_pinned)
     return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
 
@@ -102,9 +105,11 @@ async def update_campus(
 @router.get("/{campus_id}/locations", response_model=ApiResponse[list[PickupLocationOut]])
 async def get_pickup_locations(
     request: Request,
+    response: Response,
     campus_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
 ) -> ApiResponse[list[PickupLocationOut]]:
+    apply_no_store_headers(response)
     data = await service.list_pickup_locations(db, campus_id)
     return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
 
@@ -143,6 +148,7 @@ async def update_pickup_location(
 )
 async def check_location_eligibility(
     request: Request,
+    response: Response,
     location_id: uuid.UUID,
     at_time: str | None = Query(
         default=None,
@@ -151,5 +157,6 @@ async def check_location_eligibility(
     ),
     db: AsyncSession = Depends(get_db),
 ) -> ApiResponse[LocationEligibilityOut]:
+    apply_no_store_headers(response)
     data = await service.check_location_eligibility(db, location_id, at_time=at_time)
     return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))

@@ -19,6 +19,7 @@ import {
 } from "@/features/cart/cart-logic";
 
 const CART_STORAGE_KEY = "lhu_customer_cart_v1";
+const CAMPUS_STORAGE_KEY = "lhu_customer_campus_id_v1";
 
 interface CartContextValue {
   items: CartLineItem[];
@@ -59,12 +60,29 @@ export function CartProvider({ children }: { children: ReactNode }) {
           setItems(parsed);
         }
       }
+      const savedCampus = window.localStorage.getItem(CAMPUS_STORAGE_KEY);
+      if (savedCampus && savedCampus.trim()) {
+        setSelectedCampusId(savedCampus.trim());
+      }
     } catch {
       // Bỏ qua nếu storage bị hỏng
     } finally {
       setHydrated(true);
     }
   }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      if (selectedCampusId) {
+        window.localStorage.setItem(CAMPUS_STORAGE_KEY, selectedCampusId);
+      } else {
+        window.localStorage.removeItem(CAMPUS_STORAGE_KEY);
+      }
+    } catch {
+      // Bỏ qua lỗi quota
+    }
+  }, [selectedCampusId, hydrated]);
 
   useEffect(() => {
     if (!hydrated) return;

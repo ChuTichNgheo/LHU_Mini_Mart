@@ -5,10 +5,11 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.cache_sync import apply_no_store_headers
 from app.core.database import get_db
 from app.core.errors import ApiResponse
 from app.core.events import OPS_LIVE_CHANNEL, event_bus
@@ -39,9 +40,11 @@ config_router = APIRouter(prefix="/api/v1/config", tags=["Public Config"])
 @config_router.get("/flags", response_model=ApiResponse[FeatureFlagsConfig])
 async def get_public_feature_flags(
     request: Request,
+    response: Response,
     db: AsyncSession = Depends(get_db),
 ) -> ApiResponse[FeatureFlagsConfig]:
-    """Đọc 7 Feature Flags công khai toàn sàn (Redis cache 60s, không cần đăng nhập)."""
+    """Đọc 7 Feature Flags công khai toàn sàn (Redis cache 60s, xóa ngay khi Admin đổi)."""
+    apply_no_store_headers(response)
     data = await get_feature_flags(db)
     return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
 
@@ -71,8 +74,10 @@ async def patch_feature_flags(
 @router.get("/public-flags", response_model=ApiResponse[dict[str, Any]])
 async def get_public_flags(
     request: Request,
+    response: Response,
     db: AsyncSession = Depends(get_db),
 ) -> ApiResponse[dict[str, Any]]:
+    apply_no_store_headers(response)
     data = await service.list_public_flags(db)
     return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
 
@@ -96,9 +101,11 @@ async def stream_ops_events(
 @router.get("/telemetry", response_model=ApiResponse[OpsTelemetryOut])
 async def get_telemetry(
     request: Request,
+    response: Response,
     _admin: CurrentUser = Depends(require_roles(UserRole.ADMIN)),
     db: AsyncSession = Depends(get_db),
 ) -> ApiResponse[OpsTelemetryOut]:
+    apply_no_store_headers(response)
     data = await service.get_ops_telemetry(db)
     return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
 
@@ -106,9 +113,11 @@ async def get_telemetry(
 @router.get("/settings", response_model=ApiResponse[list[SiteSettingOut]])
 async def get_settings_list(
     request: Request,
+    response: Response,
     _admin: CurrentUser = Depends(require_roles(UserRole.ADMIN)),
     db: AsyncSession = Depends(get_db),
 ) -> ApiResponse[list[SiteSettingOut]]:
+    apply_no_store_headers(response)
     data = await service.list_site_settings(db)
     return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
 

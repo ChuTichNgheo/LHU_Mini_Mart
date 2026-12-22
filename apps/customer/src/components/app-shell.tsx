@@ -9,6 +9,7 @@ import {
   MessageCircle,
   Search,
   ShoppingCart,
+  Store,
   User,
   UtensilsCrossed,
   X,
@@ -19,6 +20,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { useAuth } from "@/features/auth/auth-context";
 import {
   formatCampusShortLabel,
+  LockedCampusBanner,
   useCampusPicker,
 } from "@/features/campus-map/campus-picker-context";
 import { useCart } from "@/features/cart/cart-context";
@@ -45,6 +47,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const isHome = pathname === "/";
   const isBlog = Boolean(pathname?.startsWith("/blog"));
+  const isStudentShop = Boolean(pathname?.startsWith("/ban-hang"));
   const isContact = Boolean(pathname?.startsWith("/lien-he") || pathname?.startsWith("/contact"));
   const isOrders = Boolean(pathname?.startsWith("/orders"));
   const isAuth = Boolean(pathname?.startsWith("/auth"));
@@ -53,7 +56,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   const shortUserName = user ? user.full_name.trim().split(/\s+/).slice(-1)[0] : null;
   const userInitial = shortUserName ? shortUserName.charAt(0).toUpperCase() : null;
   const hasCartItems = totals.itemsCount > 0;
-  const campusLabel = formatCampusShortLabel(selectedCampus);
+  const campusLabel = selectedCampus
+    ? `${formatCampusShortLabel(selectedCampus)}${
+        selectedCampus.status !== "ACTIVE" ? " (Tạm khóa)" : ""
+      }`
+    : formatCampusShortLabel(selectedCampus);
 
   function handleSearchSubmit(e: FormEvent) {
     e.preventDefault();
@@ -216,12 +223,12 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Link
                 href="/ban-hang"
                 className={`rounded-full px-3 py-1.5 text-[13px] font-medium transition ${
-                  pathname?.startsWith("/ban-hang")
+                  isStudentShop
                     ? "bg-[#EBF3FF] font-semibold text-[#0A4396]"
                     : "text-[#64748B] hover:text-[#0A4396]"
                 }`}
               >
-                Bán hàng SV
+                Shop Sinh viên
               </Link>
             )}
             {flags.enable_blog_cms && (
@@ -292,6 +299,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </div>
       </header>
+
+      {/* Banner cảnh báo khi cơ sở khách đang chọn vừa bị Admin khóa */}
+      <LockedCampusBanner />
 
       {/* Main Content */}
       <main
@@ -375,12 +385,16 @@ export function AppShell({ children }: { children: ReactNode }) {
       {/* Global Cart Drawer accessible from Desktop header & Floating Cart Bar */}
       <CartDrawer open={cartOpen} onClose={() => setCartOpen(false)} />
 
-      {/* Mobile Bottom Navigation (4 tabs, lg:hidden) */}
+      {/* Mobile Bottom Navigation (4 tabs, hoặc 5 tab khi bật Shop Sinh viên) */}
       <nav
         aria-label="Thanh điều hướng nhanh"
         className="fixed inset-x-0 bottom-0 z-30 border-t border-[#E5E7EB] bg-white lg:hidden"
       >
-        <div className="grid h-16 grid-cols-4 px-1">
+        <div
+          className={`grid h-16 px-1 ${
+            flags.enable_student_shop ? "grid-cols-5" : "grid-cols-4"
+          }`}
+        >
           <Link
             href="/"
             onClick={() => setSearchQuery("")}
@@ -395,6 +409,22 @@ export function AppShell({ children }: { children: ReactNode }) {
             />
             <span>Đặt món</span>
           </Link>
+
+          {flags.enable_student_shop && (
+            <Link
+              href="/ban-hang"
+              className={`flex flex-col items-center justify-center gap-1 text-[11px] transition ${
+                isStudentShop ? "font-semibold text-[#0A4396]" : "font-medium text-[#64748B]"
+              }`}
+            >
+              <Store
+                className="h-5 w-5"
+                strokeWidth={isStudentShop ? 2.1 : 1.75}
+                aria-hidden="true"
+              />
+              <span>Shop SV</span>
+            </Link>
+          )}
 
           {flags.enable_blog_cms ? (
             <Link

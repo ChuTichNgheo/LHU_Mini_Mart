@@ -38,7 +38,7 @@ export function CampusSelectButton({
     >
       {isSelected ? <CheckCircle2 className="h-4 w-4" /> : <MapPin className="h-4 w-4" />}
       {disabled
-        ? "Cơ sở đang chuẩn bị mở trạm"
+        ? "Cơ sở đang tạm khóa"
         : isSelected
           ? `Đang chọn Cơ sở ${campusShortCode}`
           : `Chọn nhận tại Cơ sở ${campusShortCode}`}

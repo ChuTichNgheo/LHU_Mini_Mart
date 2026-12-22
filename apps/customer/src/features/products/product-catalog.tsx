@@ -8,24 +8,19 @@ import {
   CupSoda,
   Gift,
   NotebookText,
+  RefreshCw,
   SearchX,
   ShoppingCart,
   Soup,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useApiClient } from "@/components/api-provider";
 import { VndFlow } from "@/components/vnd-flow";
 import { useCampusPicker } from "@/features/campus-map/campus-picker-context";
 import { useCart } from "@/features/cart/cart-context";
 import { useFeatureFlags } from "@/features/config/feature-flags-context";
-import {
-  FALLBACK_CAMPUSES,
-  FALLBACK_CATEGORIES,
-  FALLBACK_PRODUCTS,
-  FALLBACK_SLOTS,
-} from "@/features/products/fallback-catalog-data";
 import { ProductCard } from "@/features/products/product-card";
 import { ProductQuickSheet } from "@/features/products/product-quick-sheet";
 import { trackAddToCart } from "@/lib/analytics";
@@ -128,57 +123,64 @@ interface ProductCatalogProps {
 export function ProductCatalog({ initialData }: ProductCatalogProps) {
   const api = useApiClient();
   const { flags } = useFeatureFlags();
-  const { selectedCampus, hydrateCampuses } = useCampusPicker();
+  const { selectedCampus, isSelectedCampusLocked, openPicker, hydrateCampuses } = useCampusPicker();
   const { items, totals, addItem, updateQty, openCart, searchQuery, setSearchQuery } = useCart();
 
-  const [slots, setSlots] = useState<DeliverySlot[]>(initialData?.slots ?? FALLBACK_SLOTS);
-  const [categories, setCategories] = useState<Category[]>(
-    initialData?.categories ?? FALLBACK_CATEGORIES
-  );
+  const [slots, setSlots] = useState<DeliverySlot[]>(initialData?.slots ?? []);
+  const [categories, setCategories] = useState<Category[]>(initialData?.categories ?? []);
   const [allCatalogProducts, setAllCatalogProducts] = useState<Product[]>(
-    initialData?.products ?? FALLBACK_PRODUCTS
+    initialData?.products ?? []
   );
+  const [loadError, setLoadError] = useState<boolean>(Boolean(initialData?.loadError));
+  const [loading, setLoading] = useState<boolean>(!initialData);
   const [selectedRail, setSelectedRail] = useState<CategoryRailKey | null>(null);
   const [activeProduct, setActiveProduct] = useState<Product | null>(null);
   const [countdownText, setCountdownText] = useState<string>("18:45");
 
   useEffect(() => {
-    if (initialData?.campuses && initialData.campuses.length > 0) {
+    if (initialData?.campuses) {
       hydrateCampuses(initialData.campuses);
     }
   }, [initialData?.campuses, hydrateCampuses]);
 
+  const loadLiveCatalog = useCallback(async () => {
+    try {
+      const [campusList, slotList, catList, allProds] = await Promise.all([
+        api.listCampuses(),
+        api.listSlots(),
+        api.listCategories(),
+        api.listProducts(),
+      ]);
+      hydrateCampuses(campusList);
+      setSlots(slotList);
+      setCategories(catList);
+      setAllCatalogProducts(allProds);
+      setLoadError(false);
+    } catch {
+      setLoadError(true);
+    } finally {
+      setLoading(false);
+    }
+  }, [api, hydrateCampuses]);
+
   useEffect(() => {
-    if (initialData && !initialData.usingFallback) {
-      return;
-    }
-    let active = true;
-    async function loadBaseData() {
-      try {
-        const [campusList, slotList, catList, allProds] = await Promise.all([
-          api.listCampuses(),
-          api.listSlots(),
-          api.listCategories(),
-          api.listProducts(),
-        ]);
-        if (!active) return;
-        if (campusList.length > 0) hydrateCampuses(campusList);
-        if (slotList.length > 0) setSlots(slotList);
-        if (catList.length > 0) setCategories(catList);
-        if (allProds.length > 0) setAllCatalogProducts(allProds);
-      } catch {
-        if (!active) return;
-        hydrateCampuses(FALLBACK_CAMPUSES);
-        setSlots(FALLBACK_SLOTS);
-        setCategories(FALLBACK_CATEGORIES);
-        setAllCatalogProducts(FALLBACK_PRODUCTS);
+    void loadLiveCatalog();
+  }, [loadLiveCatalog]);
+
+  useEffect(() => {
+    const onFocus = () => void loadLiveCatalog();
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void loadLiveCatalog();
       }
-    }
-    void loadBaseData();
-    return () => {
-      active = false;
     };
-  }, [api, hydrateCampuses, initialData]);
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [loadLiveCatalog]);
 
   const activeSlot = useMemo(
     () => slots.find((s) => s.is_active) ?? slots[0] ?? null,
@@ -237,12 +239,17 @@ export function ProductCatalog({ initialData }: ProductCatalogProps) {
     return map;
   }, [items]);
 
-  const campusCode = selectedCampus?.short_code ?? "3";
+  const campusCode = selectedCampus?.short_code ?? "—";
   const activeRailLabel = selectedRail
     ? CATEGORY_RAIL_ITEMS.find((i) => i.key === selectedRail)?.label ?? null
     : null;
 
   function handleQuickAdd(product: Product) {
+    if (isSelectedCampusLocked) {
+      toast.error("Cơ sở bạn đang chọn đang tạm khóa. Vui lòng chuyển cơ sở trước khi đặt món.");
+      openPicker();
+      return;
+    }
     addItem(product, 1);
     trackAddToCart(product, 1);
     toast.success(`Đã thêm ${product.name}`, {
@@ -254,6 +261,11 @@ export function ProductCatalog({ initialData }: ProductCatalogProps) {
   }
 
   function handleConfirmQuickSheet(product: Product, qty: number, note: string) {
+    if (isSelectedCampusLocked) {
+      toast.error("Cơ sở bạn đang chọn đang tạm khóa. Vui lòng chuyển cơ sở trước khi đặt món.");
+      openPicker();
+      return;
+    }
     addItem(product, qty, note || undefined);
     trackAddToCart(product, qty);
     toast.success(`Đã thêm ${qty} × ${product.name}`, {
@@ -351,25 +363,56 @@ export function ProductCatalog({ initialData }: ProductCatalogProps) {
             </div>
           )}
 
-          {visibleProducts.length === 0 ? (
+          {loading && allCatalogProducts.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-[#E5E7EB] bg-[#F5F7FA] px-5 py-12 text-center text-sm text-[#64748B]">
+              Đang tải thực đơn mới nhất từ máy chủ...
+            </div>
+          ) : loadError && allCatalogProducts.length === 0 ? (
             <div className="flex flex-col items-center justify-center rounded-2xl border border-[#E5E7EB] bg-[#F5F7FA] px-5 py-12 text-center">
               <SearchX className="h-9 w-9 text-[#94A3B8]" strokeWidth={1.6} aria-hidden="true" />
               <p className="mt-3 text-sm font-semibold text-[#111827]">
-                Chưa tìm thấy sản phẩm phù hợp
+                Không thể kết nối máy chủ thực đơn
               </p>
               <p className="mt-1 text-xs text-[#64748B]">
-                Thử chọn danh mục khác hoặc xem toàn bộ thực đơn đợt trưa LHU.
+                Vui lòng kiểm tra kết nối mạng hoặc thử tải lại dữ liệu live.
               </p>
               <button
                 type="button"
                 onClick={() => {
-                  setSelectedRail(null);
-                  setSearchQuery("");
+                  setLoading(true);
+                  void loadLiveCatalog();
                 }}
-                className="mt-4 rounded-full bg-[#0A4396] px-5 py-2 text-xs font-semibold text-white transition hover:bg-[#08357A]"
+                className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-[#0A4396] px-5 py-2 text-xs font-semibold text-white transition hover:bg-[#08357A]"
               >
-                Xem tất cả món
+                <RefreshCw className="h-3.5 w-3.5" />
+                Tải lại
               </button>
+            </div>
+          ) : visibleProducts.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-[#E5E7EB] bg-[#F5F7FA] px-5 py-12 text-center">
+              <SearchX className="h-9 w-9 text-[#94A3B8]" strokeWidth={1.6} aria-hidden="true" />
+              <p className="mt-3 text-sm font-semibold text-[#111827]">
+                {allCatalogProducts.length === 0
+                  ? "Hiện chưa có sản phẩm đang mở bán"
+                  : "Chưa tìm thấy sản phẩm phù hợp"}
+              </p>
+              <p className="mt-1 text-xs text-[#64748B]">
+                {allCatalogProducts.length === 0
+                  ? "Sản phẩm mới từ Quản lý sẽ tự động hiển thị tại đây ngay khi mở bán."
+                  : "Thử chọn danh mục khác hoặc xem toàn bộ thực đơn đợt trưa LHU."}
+              </p>
+              {(activeRailLabel || searchQuery.trim()) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedRail(null);
+                    setSearchQuery("");
+                  }}
+                  className="mt-4 rounded-full bg-[#0A4396] px-5 py-2 text-xs font-semibold text-white transition hover:bg-[#08357A]"
+                >
+                  Xem tất cả món
+                </button>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-5">

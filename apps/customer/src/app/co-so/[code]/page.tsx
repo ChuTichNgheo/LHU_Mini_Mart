@@ -12,7 +12,7 @@ import {
 } from "@/lib/json-ld";
 import { fetchCampusPageData, fetchSitemapEntities, getSiteUrl } from "@/lib/seo-server";
 
-export const revalidate = 60;
+export const dynamic = "force-dynamic";
 export const dynamicParams = true;
 
 interface CampusPageProps {
@@ -117,7 +117,11 @@ export default async function CampusPage({ params }: CampusPageProps) {
                     : "bg-[#F5F7FA] text-[#64748B]"
                 }`}
               >
-                {isActive ? "Đang mở phục vụ" : "Sắp mở trạm"}
+                {isActive
+                  ? "Đang mở phục vụ"
+                  : campus.status === "COMING_SOON"
+                    ? "Tạm khóa · Sắp mở"
+                    : "Tạm khóa"}
               </span>
             </div>
 

@@ -43,6 +43,11 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: Literal["HS256", "HS384", "HS512"] = "HS256"
     JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=60, ge=5, le=1440)
 
+    # Tài khoản Super Admin riêng (idempotent qua seed_admin.py — cấm ghi mật khẩu vào repo)
+    ADMIN_EMAIL: str = ""
+    ADMIN_PASSWORD: str = ""
+    ADMIN_FULL_NAME: str = "Super Admin LHU Mini Mart"
+
     # CORS & Reverse Proxy
     CORS_ORIGINS: str = "http://localhost:3000,http://localhost:5173"
     TRUST_PROXY_HEADERS: bool = False
@@ -124,6 +129,17 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "TURNSTILE_SECRET_KEY bắt buộc khi dùng turnstile trong production"
                 )
+            if self.MEDIA_STORAGE_BACKEND == "r2":
+                if not self.R2_PUBLIC_URL.strip():
+                    raise ValueError(
+                        "R2_PUBLIC_URL bắt buộc khi dùng MEDIA_STORAGE_BACKEND='r2' ở production"
+                    )
+            else:
+                public_base = self.MEDIA_PUBLIC_BASE_URL.strip().lower()
+                if not public_base or "localhost" in public_base or "127.0.0.1" in public_base:
+                    raise ValueError(
+                        "MEDIA_PUBLIC_BASE_URL ở production phải là domain công khai (no localhost)"
+                    )
         return self
 
     @property

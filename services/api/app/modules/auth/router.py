@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,6 +16,12 @@ from app.core.rbac import CurrentUser, UserRole, get_current_user, require_roles
 from app.core.security import create_self_hosted_captcha_challenge
 from app.modules.auth import service
 from app.modules.auth.schemas import (
+    AdminCreateStaffUserOut,
+    AdminCreateStaffUserRequest,
+    AdminResetUserPasswordOut,
+    AdminResetUserPasswordRequest,
+    AdminUpdateUserStatusRequest,
+    AdminUserAccountOut,
     AuthPublicConfigOut,
     AuthTokenResponse,
     GoogleOAuthLoginRequest,
@@ -165,3 +171,69 @@ async def verify_member(
         payload=payload,
     )
     return ApiResponse(data=profile, request_id=getattr(request.state, "request_id", None))
+
+
+@router.get("/admin/users", response_model=ApiResponse[list[AdminUserAccountOut]])
+async def list_staff_users(
+    request: Request,
+    role: UserRole | None = Query(default=None),
+    _admin: CurrentUser = Depends(require_roles(UserRole.ADMIN)),
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[list[AdminUserAccountOut]]:
+    data = await service.list_admin_users(db, role=role)
+    return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.post(
+    "/admin/users",
+    status_code=status.HTTP_201_CREATED,
+    response_model=ApiResponse[AdminCreateStaffUserOut],
+)
+async def create_staff_user(
+    request: Request,
+    payload: AdminCreateStaffUserRequest,
+    admin: CurrentUser = Depends(require_roles(UserRole.ADMIN)),
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[AdminCreateStaffUserOut]:
+    data = await service.create_staff_user(db, admin=admin, payload=payload)
+    return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.patch(
+    "/admin/users/{user_id}/status",
+    response_model=ApiResponse[AdminUserAccountOut],
+)
+async def update_staff_user_status(
+    request: Request,
+    user_id: uuid.UUID,
+    payload: AdminUpdateUserStatusRequest,
+    admin: CurrentUser = Depends(require_roles(UserRole.ADMIN)),
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[AdminUserAccountOut]:
+    data = await service.update_user_account_status(
+        db,
+        admin=admin,
+        target_user_id=user_id,
+        payload=payload,
+    )
+    return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.post(
+    "/admin/users/{user_id}/reset-password",
+    response_model=ApiResponse[AdminResetUserPasswordOut],
+)
+async def reset_staff_user_password(
+    request: Request,
+    user_id: uuid.UUID,
+    payload: AdminResetUserPasswordRequest,
+    admin: CurrentUser = Depends(require_roles(UserRole.ADMIN)),
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[AdminResetUserPasswordOut]:
+    data = await service.reset_user_account_password(
+        db,
+        admin=admin,
+        target_user_id=user_id,
+        payload=payload,
+    )
+    return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))

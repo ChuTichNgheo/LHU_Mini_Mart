@@ -1,5 +1,24 @@
 import type { NextConfig } from "next";
 
+const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL?.trim();
+const dynamicRemotePatterns: NonNullable<NextConfig["images"]>["remotePatterns"] = [];
+
+if (apiBaseUrl) {
+  try {
+    const parsed = new URL(apiBaseUrl);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      dynamicRemotePatterns.push({
+        protocol: parsed.protocol === "https:" ? "https" : "http",
+        hostname: parsed.hostname,
+        ...(parsed.port ? { port: parsed.port } : {}),
+        pathname: "/**",
+      });
+    }
+  } catch {
+    // Bỏ qua nếu URL env chưa hợp lệ trong lúc build
+  }
+}
+
 const nextConfig: NextConfig = {
   distDir: process.env.NEXT_DIST_DIR || ".next",
   output: "standalone",
@@ -16,6 +35,15 @@ const nextConfig: NextConfig = {
   ],
   images: {
     formats: ["image/avif", "image/webp"],
+    remotePatterns: [
+      { protocol: "https", hostname: "**.lhuminimart.id.vn", pathname: "/**" },
+      { protocol: "https", hostname: "lhuminimart.id.vn", pathname: "/**" },
+      { protocol: "https", hostname: "**.r2.dev", pathname: "/**" },
+      { protocol: "https", hostname: "**.r2.cloudflarestorage.com", pathname: "/**" },
+      { protocol: "http", hostname: "localhost", port: "8000", pathname: "/media/**" },
+      { protocol: "http", hostname: "127.0.0.1", port: "8000", pathname: "/media/**" },
+      ...dynamicRemotePatterns,
+    ],
   },
   async headers() {
     return [

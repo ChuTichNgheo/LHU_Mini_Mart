@@ -22,7 +22,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { toast as sonnerToast } from "sonner";
-import { useAuth } from "../../lib/auth-context";
+import { IS_SANDBOX_ALLOWED, useAuth } from "../../lib/auth-context";
 import { formatVnd } from "../../lib/format";
 import {
   SANDBOX_CAMPUSES,
@@ -48,22 +48,37 @@ interface AllocationConfigPageProps {
 export function AllocationConfigPage({ onOpenDeliveries }: AllocationConfigPageProps = {}) {
   const { api, session } = useAuth();
   const isLive = Boolean(session && !session.isSandboxMode);
+  const useSandboxData = Boolean(IS_SANDBOX_ALLOWED && session?.isSandboxMode);
 
-  const [campuses, setCampuses] = useState<Campus[]>(SANDBOX_CAMPUSES);
-  const [stations, setStations] = useState<PickupStation[]>(SANDBOX_STATIONS);
-  const [slots, setSlots] = useState<DeliverySlot[]>(SANDBOX_SLOTS);
-  const [shippers, setShippers] = useState<ShipperRowState[]>(SANDBOX_SHIPPERS);
+  const [campuses, setCampuses] = useState<Campus[]>(() =>
+    useSandboxData ? SANDBOX_CAMPUSES : []
+  );
+  const [stations, setStations] = useState<PickupStation[]>(() =>
+    useSandboxData ? SANDBOX_STATIONS : []
+  );
+  const [slots, setSlots] = useState<DeliverySlot[]>(() =>
+    useSandboxData ? SANDBOX_SLOTS : []
+  );
+  const [shippers, setShippers] = useState<ShipperRowState[]>(() =>
+    useSandboxData ? SANDBOX_SHIPPERS : []
+  );
   const [draftCampusesByShipper, setDraftCampusesByShipper] = useState<Record<string, string[]>>(
     () =>
-      Object.fromEntries(SANDBOX_SHIPPERS.map((sh) => [sh.id, [...sh.campus_ids]]))
+      useSandboxData
+        ? Object.fromEntries(SANDBOX_SHIPPERS.map((sh) => [sh.id, [...sh.campus_ids]]))
+        : {}
   );
   const [savingShipperId, setSavingShipperId] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(isLive);
 
   const [feeRules, setFeeRules] = useState<DeliveryFeeRules>({ ...DEFAULT_DELIVERY_FEE_RULES });
-  const [selectedSlotId, setSelectedSlotId] = useState(SANDBOX_SLOTS[0]!.id);
+  const [selectedSlotId, setSelectedSlotId] = useState(() =>
+    useSandboxData ? (SANDBOX_SLOTS[0]?.id ?? "") : ""
+  );
   const [serviceDate, setServiceDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [snapshots, setSnapshots] = useState<AllocationSnapshot[]>(SANDBOX_SNAPSHOTS);
+  const [snapshots, setSnapshots] = useState<AllocationSnapshot[]>(() =>
+    useSandboxData ? SANDBOX_SNAPSHOTS : []
+  );
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -81,10 +96,10 @@ export function AllocationConfigPage({ onOpenDeliveries }: AllocationConfigPageP
         api.listShippers(),
         api.listSnapshots(),
       ]);
-      if (campusesRes.length > 0) setCampuses(campusesRes);
+      setCampuses(campusesRes);
       setStations(stationsRes);
+      setSlots(slotsRes);
       if (slotsRes.length > 0) {
-        setSlots(slotsRes);
         setSelectedSlotId((prev) =>
           slotsRes.some((s) => s.id === prev) ? prev : slotsRes[0]!.id
         );

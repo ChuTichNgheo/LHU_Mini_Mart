@@ -4,7 +4,7 @@ import { ProductCatalog } from "@/features/products/product-catalog";
 import { buildOrganizationSchema, buildWebSiteSchema } from "@/lib/json-ld";
 import { fetchStorefrontBootstrap, getSiteUrl } from "@/lib/seo-server";
 
-export const revalidate = 60;
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   alternates: {

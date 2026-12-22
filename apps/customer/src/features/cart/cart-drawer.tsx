@@ -24,10 +24,7 @@ import { useCart } from "@/features/cart/cart-context";
 import { formatVnd } from "@/features/cart/cart-logic";
 import { CouponTicket } from "@/features/cart/coupon-ticket";
 import { useFeatureFlags } from "@/features/config/feature-flags-context";
-import {
-  SUGGESTED_COUPONS,
-  type SuggestedCoupon,
-} from "@/features/products/fallback-catalog-data";
+import type { SuggestedCoupon } from "@/features/products/fallback-catalog-data";
 import { triggerHaptic } from "@/lib/haptics";
 
 function mapPromotionToSuggestedCoupon(promo: Promotion): SuggestedCoupon {
@@ -50,16 +47,6 @@ function mapPromotionToSuggestedCoupon(promo: Promotion): SuggestedCoupon {
   };
 }
 
-function computeOfflineDiscount(code: string, subtotalVnd: number): number | null {
-  if (code === "LHU10K") {
-    return subtotalVnd >= 30000 ? Math.min(10000, subtotalVnd) : null;
-  }
-  if (code === "SINHVIEN") {
-    return subtotalVnd >= 20000 ? Math.min(15000, Math.floor(subtotalVnd * 0.15)) : null;
-  }
-  return null;
-}
-
 interface CartDrawerProps {
   open: boolean;
   onClose: () => void;
@@ -79,7 +66,7 @@ export function CartDrawer({ open, onClose }: CartDrawerProps) {
     updateNote,
   } = useCart();
 
-  const [coupons, setCoupons] = useState<SuggestedCoupon[]>(SUGGESTED_COUPONS);
+  const [coupons, setCoupons] = useState<SuggestedCoupon[]>([]);
   const [promoCode, setPromoCode] = useState("");
   const [promoStatus, setPromoStatus] = useState<string | null>(null);
   const [checkingPromo, setCheckingPromo] = useState(false);
@@ -92,14 +79,10 @@ export function CartDrawer({ open, onClose }: CartDrawerProps) {
       .then((list) => {
         if (!active) return;
         const activePromos = list.filter((p) => p.is_active);
-        if (activePromos.length > 0) {
-          setCoupons(activePromos.map(mapPromotionToSuggestedCoupon));
-        } else {
-          setCoupons(SUGGESTED_COUPONS);
-        }
+        setCoupons(activePromos.map(mapPromotionToSuggestedCoupon));
       })
       .catch(() => {
-        if (active) setCoupons(SUGGESTED_COUPONS);
+        if (active) setCoupons([]);
       });
     return () => {
       active = false;
@@ -133,8 +116,8 @@ export function CartDrawer({ open, onClose }: CartDrawerProps) {
         setPromoStatus(res.reason ?? "Mã chưa đủ điều kiện áp dụng");
       }
     } catch (err) {
+      setAppliedPromo(null);
       if (err instanceof ApiClientError) {
-        setAppliedPromo(null);
         if (err.status === 401) {
           setPromoStatus("Vui lòng đăng nhập tài khoản để áp dụng mã giảm giá.");
         } else {
@@ -142,31 +125,7 @@ export function CartDrawer({ open, onClose }: CartDrawerProps) {
         }
         return;
       }
-
-      // Network/offline error fallback only
-      const fallback =
-        coupons.find((c) => c.code === cleaned) ??
-        SUGGESTED_COUPONS.find((c) => c.code === cleaned);
-      const offlineDiscount = computeOfflineDiscount(cleaned, totals.itemsSubtotalVnd);
-      if (fallback && offlineDiscount !== null) {
-        setAppliedPromo({
-          code: fallback.code,
-          applied: true,
-          discount_vnd: offlineDiscount,
-          final_subtotal_vnd: Math.max(0, totals.itemsSubtotalVnd - offlineDiscount),
-        });
-        triggerHaptic("success");
-        toast.success(`Đã áp mã ${fallback.code} (-${formatVnd(offlineDiscount)})`);
-        setPromoStatus(`Đã áp mã ${fallback.code} (-${formatVnd(offlineDiscount)})`);
-      } else if (fallback && totals.itemsSubtotalVnd < fallback.minOrderVnd) {
-        setAppliedPromo(null);
-        setPromoStatus(
-          `Đơn tối thiểu ${formatVnd(fallback.minOrderVnd)} để áp mã ${fallback.code}.`
-        );
-      } else {
-        setAppliedPromo(null);
-        setPromoStatus("Không thể kiểm tra mã giảm giá lúc này.");
-      }
+      setPromoStatus("Không thể kiểm tra mã giảm giá lúc này. Vui lòng thử lại.");
     } finally {
       setCheckingPromo(false);
     }

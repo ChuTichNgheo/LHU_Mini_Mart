@@ -72,7 +72,7 @@ erDiagram
 | `vendor_commission_history` | Lịch sử hoa hồng | `id`, `vendor_id`, `rate`, `effective_from`, `effective_to` |
 | `vendor_dish_memory` | Trí nhớ tên món & giá cũ riêng từng quán | `id`, `vendor_id`, `dish_name_normalized`, `display_name`, `last_confirmed_price`, `sample_image_url`, `updated_at` |
 | `categories` | 4 ngành hàng | `id`, `slug`, `name`, `color_token`, `sort_order` |
-| `products` | Sản phẩm 3 nguồn + SEO + Kiểm duyệt | `id`, `vendor_id`, `category_id`, `slug`, `name`, `base_price`, `capacity_units`, `gallery_urls`, `quick_notes`, `seo_title`, `seo_description` *(0006)*, `moderation_status` (`PENDING_REVIEW/APPROVED/REJECTED`), `origin_type`, `stock_qty_simple` *(0007)*, `is_active` |
+| `products` | Sản phẩm 3 nguồn + SEO + Kiểm duyệt | `id`, `vendor_id`, `category_id`, `slug`, `name`, `base_price`, `capacity_units`, `gallery_urls`, `quick_notes`, `seo_title`, `seo_description` *(0006)*, `moderation_status` (`PENDING_REVIEW/APPROVED/REJECTED`), `origin_type`, `stock_qty_simple` *(0007)*, `is_active`, `deleted_at` *(0009, xóa mềm bảo toàn đơn cũ)* |
 | `slot_item_caps` | Giới hạn suất quán theo đợt & món | `id`, `slot_id`, `service_date`, `vendor_id`, `product_id`, `max_portions`, `sold_portions`, `held_portions` *(không reset `sold_portions` khi tăng suất)* |
 | `inventory_items` | Tồn kho SKU Kho LHU | `product_id`, `stock_qty`, `held_qty`, `expiry_date`, `cost_price` |
 | `promotions` | Mã giảm giá sinh viên | `id`, `code`, `discount_type`, `discount_value`, `min_order_amount`, `max_uses`, `starts_at`, `ends_at`, `is_active` |

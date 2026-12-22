@@ -4,10 +4,14 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, File, Query, Request, UploadFile, status
 from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
+from app.core.database import get_db
 from app.core.errors import ApiResponse
 from app.core.rbac import CurrentUser, UserRole, require_roles
 from app.core.storage import MediaFolder, store_optimized_image
+from app.modules.vendors.service import ensure_vendor_account_active
 
 router = APIRouter(prefix="/api/v1/media", tags=["Media Storage"])
 
@@ -36,11 +40,17 @@ async def upload_media(
     actor: CurrentUser = Depends(
         require_roles(UserRole.CUSTOMER, UserRole.VENDOR, UserRole.SHIPPER, UserRole.ADMIN)
     ),
+    db: AsyncSession = Depends(get_db),
 ) -> ApiResponse[UploadedMediaOut]:
+    if actor.role == UserRole.VENDOR:
+        await ensure_vendor_account_active(db, actor)
+
     # Customer chỉ được upload vào thư mục reviews để bảo vệ thư mục catalog/blog
     effective_folder: MediaFolder = "reviews" if actor.role == UserRole.CUSTOMER else folder
-    raw_bytes = await file.read()
-    asset = await store_optimized_image(raw_bytes, folder=effective_folder)
+    cfg = get_settings()
+    max_bytes = cfg.MEDIA_MAX_UPLOAD_MB * 1024 * 1024
+    raw_bytes = await file.read(max_bytes + 1)
+    asset = await store_optimized_image(raw_bytes, folder=effective_folder, settings=cfg)
     return ApiResponse(
         data=UploadedMediaOut(
             url=asset.url,

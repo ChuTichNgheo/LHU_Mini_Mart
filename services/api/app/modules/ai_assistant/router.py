@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -123,6 +123,39 @@ async def generate_menu_draft(
     db: AsyncSession = Depends(get_db),
 ) -> ApiResponse[list[AiMenuDraftItemOut]]:
     data = await service.generate_vendor_menu_draft(db, payload, actor)
+    return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
+
+
+@router.post(
+    "/vendor-menu-draft/vision",
+    response_model=ApiResponse[list[AiMenuDraftItemOut]],
+    dependencies=[Depends(_require_ai_assistant), Depends(_vendor_ai_rate_limit)],
+)
+async def generate_menu_draft_from_image(
+    request: Request,
+    vendor_id: uuid.UUID = Form(...),
+    image_url: str = Form(...),
+    file: UploadFile | None = File(default=None),
+    actor: CurrentUser = Depends(require_roles(UserRole.VENDOR, UserRole.ADMIN)),
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[list[AiMenuDraftItemOut]]:
+    max_bytes = get_settings().MEDIA_MAX_UPLOAD_MB * 1024 * 1024
+    raw_bytes: bytes | None = None
+    mime_type = "image/jpeg"
+    if file is not None:
+        raw_bytes = await file.read(max_bytes + 1)
+        if len(raw_bytes) > max_bytes:
+            raw_bytes = None
+        mime_type = file.content_type or "image/jpeg"
+
+    data = await service.generate_vendor_menu_draft_from_image(
+        db,
+        vendor_id=vendor_id,
+        image_url=image_url,
+        image_bytes=raw_bytes,
+        mime_type=mime_type,
+        actor=actor,
+    )
     return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
 
 

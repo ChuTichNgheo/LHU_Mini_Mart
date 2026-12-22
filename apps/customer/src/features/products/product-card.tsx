@@ -2,8 +2,11 @@
 
 import type { Category, Product } from "@lhu-mini-mart/shared-types";
 import { Plus } from "lucide-react";
-import { resolveCategoryVisual } from "@/components/category-tokens";
 import { formatVnd } from "@/features/cart/cart-logic";
+import {
+  resolvePrimaryProductImage,
+  SafeProductImage,
+} from "@/features/products/product-image";
 import { triggerHaptic } from "@/lib/haptics";
 
 interface ProductCardProps {
@@ -29,9 +32,8 @@ export function ProductCard({
   onOpenDetail,
   onQuickAdd,
 }: ProductCardProps) {
-  const visual = resolveCategoryVisual(category?.slug ?? product.name);
-  const PlaceholderIcon = visual.icon;
   const isOutOfStock = !product.is_active;
+  const primaryImageUrl = resolvePrimaryProductImage(product);
 
   return (
     <article className="group flex flex-col bg-white">
@@ -44,28 +46,17 @@ export function ProductCard({
         }}
         className="relative aspect-square w-full overflow-hidden rounded-xl bg-[#F5F7FA] text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0A4396]"
       >
-        {product.image_url ? (
-          <img
-            src={product.image_url}
-            alt={product.name}
-            loading="lazy"
-            className={`h-full w-full object-cover transition duration-300 ${
-              isOutOfStock ? "opacity-50" : "group-hover:scale-[1.03]"
-            }`}
-          />
-        ) : (
-          <div
-            className={`flex h-full w-full items-center justify-center ${
-              isOutOfStock ? "opacity-45" : ""
-            }`}
-          >
-            <PlaceholderIcon
-              className="h-10 w-10 text-[#94A3B8]"
-              strokeWidth={1.5}
-              aria-hidden="true"
-            />
-          </div>
-        )}
+        <SafeProductImage
+          src={primaryImageUrl}
+          alt={product.name}
+          categoryKey={category?.slug ?? product.name}
+          imgClassName={`h-full w-full object-cover transition duration-300 ${
+            isOutOfStock ? "opacity-50" : "group-hover:scale-[1.03]"
+          }`}
+          placeholderClassName={`flex h-full w-full items-center justify-center ${
+            isOutOfStock ? "opacity-45" : ""
+          }`}
+        />
       </button>
 
       {/* Tên sản phẩm + Giá + Nút Quick-Add #FFD600 */}

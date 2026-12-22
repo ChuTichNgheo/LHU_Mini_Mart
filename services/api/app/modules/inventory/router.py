@@ -5,9 +5,10 @@ from __future__ import annotations
 import uuid
 from datetime import date
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.cache_sync import apply_no_store_headers
 from app.core.database import get_db
 from app.core.errors import ApiResponse
 from app.core.rbac import CurrentUser, UserRole, get_current_user, require_roles
@@ -26,9 +27,11 @@ router = APIRouter(prefix="/api/v1/inventory", tags=["Inventory"])
 @router.get("/retail/{product_id}", response_model=ApiResponse[InventoryItemOut])
 async def get_retail_stock(
     request: Request,
+    response: Response,
     product_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
 ) -> ApiResponse[InventoryItemOut]:
+    apply_no_store_headers(response)
     data = await service.get_retail_inventory(db, product_id)
     return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
 
@@ -84,11 +87,13 @@ async def commit_retail(
 @router.get("/slot-caps", response_model=ApiResponse[list[SlotItemCapOut]])
 async def get_slot_caps(
     request: Request,
+    response: Response,
     service_date: date | None = Query(default=None),
     slot_id: uuid.UUID | None = Query(default=None),
     vendor_id: uuid.UUID | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
 ) -> ApiResponse[list[SlotItemCapOut]]:
+    apply_no_store_headers(response)
     data = await service.list_slot_caps(
         db, service_date=service_date, slot_id=slot_id, vendor_id=vendor_id
     )

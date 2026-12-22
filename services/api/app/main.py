@@ -28,6 +28,7 @@ from app.modules.auth.router import router as auth_router
 from app.modules.blog.router import router as blog_router
 from app.modules.campuses.router import router as campuses_router
 from app.modules.catalog.router import router as catalog_router
+from app.modules.catalog.router import vendor_router as vendor_catalog_router
 from app.modules.deliveries.router import router as deliveries_router
 from app.modules.inventory.router import router as inventory_router
 from app.modules.media.router import router as media_router
@@ -66,6 +67,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         db_manager.init(cfg)
         await redis_manager.init(cfg)
+        if cfg.ADMIN_EMAIL.strip() and cfg.ADMIN_PASSWORD.strip():
+            try:
+                from app.modules.auth.bootstrap import ensure_admin_account
+
+                admin_res = await ensure_admin_account(cfg)
+                logger.info(
+                    "Admin bootstrap check: status=%s email=%s",
+                    admin_res["status"],
+                    admin_res["email"],
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "Admin bootstrap check skipped/failed (%s): %s",
+                    type(exc).__name__,
+                    exc,
+                )
         if cfg.ENABLE_BACKGROUND_SCHEDULER and cfg.APP_ENV != "test":
             ops_scheduler.start()
         try:
@@ -195,6 +212,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(campuses_router)
     app.include_router(vendors_router)
     app.include_router(catalog_router)
+    app.include_router(vendor_catalog_router)
     app.include_router(inventory_router)
     app.include_router(promotions_router)
     app.include_router(allocation_router)

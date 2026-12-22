@@ -159,3 +159,70 @@ class AuthPublicConfigOut(BaseModel):
     captcha_required_after_failures: int
     max_failed_login_attempts: int
     account_lockout_minutes: int
+
+
+class AdminUserAccountOut(BaseModel):
+    """Thông tin tài khoản vận hành dành cho Admin (không bao giờ trả password_hash)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    email: str
+    full_name: str
+    phone: str | None
+    role: UserRole
+    lhu_verified_status: LhuVerifiedStatus
+    is_active: bool
+    failed_login_attempts: int
+    locked_until: datetime | None
+    created_at: datetime
+
+
+class AdminCreateStaffUserRequest(BaseModel):
+    """Admin tạo tài khoản VENDOR hoặc SHIPPER thật (không cho tạo thêm ADMIN qua API)."""
+
+    email: str = Field(..., max_length=254)
+    full_name: str = Field(..., min_length=2, max_length=120)
+    phone: str | None = Field(default=None, max_length=15)
+    role: Literal[UserRole.VENDOR, UserRole.SHIPPER]
+    password: str | None = Field(default=None, min_length=8, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def check_email(cls, value: str) -> str:
+        return _normalize_email(value)
+
+    @field_validator("full_name")
+    @classmethod
+    def check_full_name(cls, value: str) -> str:
+        cleaned = value.strip()
+        if len(cleaned) < 2:
+            raise ValueError("Họ tên phải có ít nhất 2 ký tự")
+        return cleaned
+
+    @field_validator("phone")
+    @classmethod
+    def check_phone(cls, value: str | None) -> str | None:
+        return _validate_vn_phone(value)
+
+
+class AdminCreateStaffUserOut(BaseModel):
+    account: AdminUserAccountOut
+    issued_password: str
+
+
+class AdminUpdateUserStatusRequest(BaseModel):
+    is_active: bool
+    reason: str | None = Field(default=None, max_length=200)
+
+
+class AdminResetUserPasswordRequest(BaseModel):
+    new_password: str | None = Field(default=None, min_length=8, max_length=128)
+    reason: str | None = Field(default=None, max_length=200)
+
+
+class AdminResetUserPasswordOut(BaseModel):
+    user_id: uuid.UUID
+    email: str
+    issued_password: str
+    unlocked_account: bool

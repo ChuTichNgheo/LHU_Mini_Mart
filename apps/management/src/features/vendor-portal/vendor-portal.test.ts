@@ -69,6 +69,34 @@ describe("T11 — Vendor Portal Logic & Guardrails", () => {
       { ...draftWithoutPrice, confirmed_price_vnd: 30_000 },
     ]);
     expect(allowed.ok).toBe(true);
+
+    // Chấp nhận URL ảnh /media/... tương đối và báo lỗi thân thiện khi thiếu tên món
+    const mediaDraft = validateDraftsReadyToPublish([
+      {
+        ...draftWithoutPrice,
+        draft_id: "non-uuid-fallback-ok",
+        cropped_image_url: "/media/products/mon-moi.webp",
+        detected_name: "",
+        confirmed_price_vnd: 25_000,
+      },
+    ]);
+    expect(mediaDraft.ok).toBe(false);
+    if (!mediaDraft.ok) {
+      expect(mediaDraft.reason).toContain("nhập tên");
+      expect(mediaDraft.reason).not.toContain("vi phạm cấu trúc DRAFT");
+    }
+
+    const mediaDraftOk = validateDraftsReadyToPublish([
+      {
+        ...draftWithoutPrice,
+        draft_id: "non-uuid-fallback-ok",
+        cropped_image_url: "/media/products/mon-moi.webp",
+        detected_name: "Bún bò Huế đặc biệt",
+        confirmed_price_vnd: 35_000,
+        category_id: "11111111-1111-4111-8111-111111111101",
+      },
+    ]);
+    expect(mediaDraftOk.ok).toBe(true);
   });
 
   it("Privacy-by-Design: Tem giấy từ chối nghiêm ngặt nếu có lọt MSSV hoặc SĐT", () => {

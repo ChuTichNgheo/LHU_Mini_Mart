@@ -27,7 +27,7 @@ import type {
 } from "@lhu-mini-mart/shared-types";
 import { toast } from "sonner";
 import { useAdminOps } from "../../lib/admin-ops-context";
-import { useAuth } from "../../lib/auth-context";
+import { IS_SANDBOX_ALLOWED, useAuth } from "../../lib/auth-context";
 import { formatVnd, minutesSince } from "../../lib/format";
 import { useOpsEventStream } from "../../lib/ops-sse";
 import {
@@ -124,11 +124,18 @@ function formatPrimaryCampusShort(campusIds: readonly string[], campuses: readon
 export function AdminDashboardPage() {
   const { api, session } = useAuth();
   const isLive = Boolean(session && !session.isSandboxMode);
+  const useSandboxData = Boolean(IS_SANDBOX_ALLOWED && session?.isSandboxMode);
   const { campuses, setCampuses, searchQuery, setSlaBreachCount, setSseConnected } = useAdminOps();
 
-  const [orders, setOrders] = useState<SandboxVendorOrderCard[]>(SANDBOX_VENDOR_ORDERS);
-  const [vendors, setVendors] = useState<SandboxVendorWithMetrics[]>(SANDBOX_VENDORS);
-  const [shippers, setShippers] = useState<ShipperMapInput[]>(SANDBOX_SHIPPERS);
+  const [orders, setOrders] = useState<SandboxVendorOrderCard[]>(() =>
+    useSandboxData ? SANDBOX_VENDOR_ORDERS : []
+  );
+  const [vendors, setVendors] = useState<SandboxVendorWithMetrics[]>(() =>
+    useSandboxData ? SANDBOX_VENDORS : []
+  );
+  const [shippers, setShippers] = useState<ShipperMapInput[]>(() =>
+    useSandboxData ? SANDBOX_SHIPPERS : []
+  );
   const [filterTab, setFilterTab] = useState<OrderTableFilter>("ALL");
   const [page, setPage] = useState(1);
   const [inspectedOrderId, setInspectedOrderId] = useState<string | null>(null);
@@ -138,45 +145,36 @@ export function AdminDashboardPage() {
     if (!isLive) return;
     try {
       const [campusesRes, vendorsRes, shippersRes, ordersRes] = await Promise.all([
-        api.listCampuses().catch(() => [] as Campus[]),
-        api.listVendors().catch(() => []),
-        api.listShippers().catch(() => []),
-        api.listOrders().catch(() => [] as Order[]),
+        api.listCampuses(),
+        api.listVendors(),
+        api.listShippers(),
+        api.listOrders(),
       ]);
 
-      if (campusesRes.length > 0) setCampuses(campusesRes);
+      setCampuses(campusesRes);
 
       const vendorNameById = new Map<string, string>();
-      if (vendorsRes.length > 0) {
-        const mappedVendors: SandboxVendorWithMetrics[] = vendorsRes.map((v) => {
-          vendorNameById.set(v.id, v.short_name || v.name);
-          return {
-            ...v,
-            completed_orders_today: 0,
-            total_orders_today: 0,
-            pending_over_5m_count: 0,
-            contact_phone_masked: "Liên hệ quán",
-          };
-        });
-        setVendors(mappedVendors);
-      }
+      const mappedVendors: SandboxVendorWithMetrics[] = vendorsRes.map((v) => {
+        vendorNameById.set(v.id, v.short_name || v.name);
+        return {
+          ...v,
+          completed_orders_today: 0,
+          total_orders_today: 0,
+          pending_over_5m_count: 0,
+          contact_phone_masked: "Liên hệ quán",
+        };
+      });
+      setVendors(mappedVendors);
 
-      if (shippersRes.length > 0) {
-        setShippers(
-          shippersRes.map((s, idx) => ({
-            ...s,
-            display_name: `Shipper ${String(idx + 1).padStart(2, "0")}`,
-            current_used_units: 0,
-          }))
-        );
-      }
+      setShippers(
+        shippersRes.map((s, idx) => ({
+          ...s,
+          display_name: `Shipper ${String(idx + 1).padStart(2, "0")}`,
+          current_used_units: 0,
+        }))
+      );
 
-      if (ordersRes.length > 0) {
-        const mapped = mapLiveOrdersToCards(ordersRes, vendorNameById);
-        if (mapped.length > 0) {
-          setOrders(mapped);
-        }
-      }
+      setOrders(mapLiveOrdersToCards(ordersRes, vendorNameById));
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Không thể đồng bộ dữ liệu điều phối từ máy chủ."
@@ -228,7 +226,8 @@ export function AdminDashboardPage() {
       if (
         evt.event === "ORDER_CREATED" ||
         evt.event === "PAYMENT_VERIFIED" ||
-        evt.event === "VENDOR_ORDER_READY"
+        evt.event === "VENDOR_ORDER_READY" ||
+        evt.event === "CAMPUS_UPDATED"
       ) {
         void loadLiveDispatch();
       }
@@ -304,9 +303,10 @@ export function AdminDashboardPage() {
 
   // Tóm tắt đối soát 95/5 đợt hiện tại
   const settlementSummary = useMemo(() => {
-    const gross = SANDBOX_SETTLEMENTS.reduce((sum, s) => sum + s.gross_completed_amount, 0);
-    const netPartner = SANDBOX_SETTLEMENTS.reduce((sum, s) => sum + s.net_payable_amount, 0);
-    const commission = SANDBOX_SETTLEMENTS.reduce((sum, s) => sum + s.commission_deducted, 0);
+    const settlementSource = useSandboxData ? SANDBOX_SETTLEMENTS : [];
+    const gross = settlementSource.reduce((sum, s) => sum + s.gross_completed_amount, 0);
+    const netPartner = settlementSource.reduce((sum, s) => sum + s.net_payable_amount, 0);
+    const commission = settlementSource.reduce((sum, s) => sum + s.commission_deducted, 0);
     const completedOrderCount = orders.filter((o) => o.prep_status === "READY").length;
     const activePartnerCount = vendors.filter((v) => v.vendor_status === "OPEN").length;
     return {
@@ -316,7 +316,7 @@ export function AdminDashboardPage() {
       completedOrderCount,
       activePartnerCount,
     };
-  }, [orders, vendors]);
+  }, [orders, useSandboxData, vendors]);
 
   async function handleTakeoverOrder(order: SandboxVendorOrderCard) {
     setTakingOverId(order.id);
@@ -346,6 +346,10 @@ export function AdminDashboardPage() {
   }
 
   function handleExportCsv() {
+    if (!useSandboxData) {
+      toast.info("Vui lòng mở mục Đối soát để xuất báo cáo trực tiếp từ dữ liệu thật.");
+      return;
+    }
     const csv = buildSettlementCsv(SANDBOX_SETTLEMENTS);
     downloadCsvFile(csv, `doi-soat-${SANDBOX_SETTLEMENT_BATCH.batch_code}.csv`);
     toast.success(`Đã xuất file đối soát ${SANDBOX_SETTLEMENT_BATCH.batch_code}.csv`);
@@ -747,14 +751,25 @@ function slugifyPresetId(name: string): string {
 export function AdminMapPage() {
   const { api, session } = useAuth();
   const isLive = Boolean(session && !session.isSandboxMode);
+  const useSandboxData = Boolean(IS_SANDBOX_ALLOWED && session?.isSandboxMode);
   const { campuses, setCampuses } = useAdminOps();
 
-  const [stations, setStations] = useState<PickupStation[]>(SANDBOX_STATIONS);
-  const [vendors, setVendors] = useState<SandboxVendorWithMetrics[]>(SANDBOX_VENDORS);
-  const [shippers, setShippers] = useState<ShipperMapInput[]>(SANDBOX_SHIPPERS);
-  const [presets, setPresets] = useState<CampusPreset[]>(SANDBOX_CAMPUS_PRESETS);
+  const [stations, setStations] = useState<PickupStation[]>(() =>
+    useSandboxData ? SANDBOX_STATIONS : []
+  );
+  const [vendors, setVendors] = useState<SandboxVendorWithMetrics[]>(() =>
+    useSandboxData ? SANDBOX_VENDORS : []
+  );
+  const [shippers, setShippers] = useState<ShipperMapInput[]>(() =>
+    useSandboxData ? SANDBOX_SHIPPERS : []
+  );
+  const [presets, setPresets] = useState<CampusPreset[]>(() =>
+    useSandboxData ? SANDBOX_CAMPUS_PRESETS : []
+  );
   const [mapBounds, setMapBounds] = useState<MapBoundsConfig | null>(null);
-  const [orders] = useState<SandboxVendorOrderCard[]>(SANDBOX_VENDOR_ORDERS);
+  const [orders] = useState<SandboxVendorOrderCard[]>(() =>
+    useSandboxData ? SANDBOX_VENDOR_ORDERS : []
+  );
 
   const [selectedCampusIds, setSelectedCampusIds] = useState<string[]>([]);
   const [bulkStatusTarget, setBulkStatusTarget] = useState<CampusStatus>("ACTIVE");
@@ -829,6 +844,10 @@ export function AdminMapPage() {
 
   async function handleApplyBulkCampusStatus() {
     if (selectedCampusIds.length === 0) return;
+    if (!isLive && !useSandboxData) {
+      toast.error("Cần đăng nhập Quản trị (LIVE) để cập nhật trạng thái cơ sở.");
+      return;
+    }
     setBulkApplying(true);
     try {
       if (isLive) {
@@ -902,12 +921,20 @@ export function AdminMapPage() {
   }
 
   async function handleToggleCampusStatus(campus: Campus) {
+    if (!isLive && !useSandboxData) {
+      toast.error("Cần đăng nhập Quản trị (LIVE) để cập nhật trạng thái cơ sở.");
+      return;
+    }
     const nextStatus: CampusStatus = campus.status === "ACTIVE" ? "LOCKED" : "ACTIVE";
     try {
-      if (isLive) await api.updateCampusStatus(campus.id, nextStatus);
-      setCampuses((prev) =>
-        prev.map((c) => (c.id === campus.id ? { ...c, status: nextStatus } : c))
-      );
+      if (isLive) {
+        const updated = await api.updateCampusStatus(campus.id, nextStatus);
+        setCampuses((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+      } else {
+        setCampuses((prev) =>
+          prev.map((c) => (c.id === campus.id ? { ...c, status: nextStatus } : c))
+        );
+      }
       toast.success(`Đã chuyển CS ${campus.short_code} sang ${CAMPUS_STATUS_META[nextStatus].label}.`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Không thể đổi trạng thái cơ sở.");

@@ -20,6 +20,7 @@ Mẫu chuẩn nằm tại [services/api/.env.example](file:///d:/Projects/LHU%20
 | `POSTGRES_PASSWORD` | Tự đặt mật khẩu mạnh ≥ 20 ký tự (chữ hoa, thường, số, tránh ký tự `@:/?#` để không vỡ URL kết nối). |
 | `JWT_SECRET` | Chạy lệnh tạo chuỗi ngẫu nhiên 64 ký tự: `openssl rand -hex 32` (hoặc PowerShell: `-join ((1..32) \| % { '{0:x2}' -f (Get-Random -Max 256) })`). |
 | `CORS_ORIGINS` | Danh sách domain frontend được phép gọi API, ngăn cách bằng dấu phẩy (VD: `https://lhuminimart.id.vn,https://quanly.lhuminimart.id.vn`). Cấm để `*`. |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_FULL_NAME` | Tài khoản **Super Admin** riêng (duy nhất 1 tài khoản `ADMIN` băm Argon2id, tự tạo/cập nhật idempotent khi API khởi động hoặc chạy `python scripts/seed_admin.py`). `ADMIN_PASSWORD` bắt buộc ≥ 8 ký tự gồm chữ hoa, thường, số và ký tự đặc biệt. |
 
 ### B. Thanh toán VietQR & SePay (Nhận tiền thật)
 | Biến | Cách lấy |

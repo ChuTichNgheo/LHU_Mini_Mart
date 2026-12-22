@@ -19,7 +19,7 @@ import {
 import { Toaster } from "sonner";
 import { CommandPaletteModal } from "../features/dashboard/CommandPaletteModal";
 import { useAdminOps } from "../lib/admin-ops-context";
-import { useAuth } from "../lib/auth-context";
+import { IS_SANDBOX_ALLOWED, useAuth } from "../lib/auth-context";
 import { useFeatureFlags } from "../lib/feature-flags-context";
 import { SANDBOX_VENDOR_ORDERS } from "../lib/sandbox-data";
 import { printThermalLabels } from "../lib/thermal-print";
@@ -223,8 +223,8 @@ export function ManagementLayout({
         })}
       </nav>
 
-      {/* Bộ chuyển vai trò xem nhanh (chỉ hiện ở chế độ mô phỏng chưa đăng nhập API) */}
-      {session.isSandboxMode && (
+      {/* Bộ chuyển vai trò xem nhanh — ẩn hoàn toàn trên tài khoản thật / production */}
+      {IS_SANDBOX_ALLOWED && session.isSandboxMode && (
         <div className="mx-3 mb-3 rounded-xl border border-white/15 bg-white/8 p-2">
           <div className="mb-1.5 px-1 text-[10px] font-semibold uppercase tracking-wider text-white/65">
             Chuyển góc nhìn nhanh
@@ -259,7 +259,7 @@ export function ManagementLayout({
           </div>
           <button
             type="button"
-            onClick={logout}
+            onClick={() => logout()}
             title="Đăng xuất"
             aria-label="Đăng xuất"
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white/80 transition hover:bg-white/15 hover:text-white"
@@ -317,12 +317,16 @@ export function ManagementLayout({
               <div className="mt-0.5 flex items-center gap-1.5 text-[11px] font-semibold text-[#16A34A]">
                 <span
                   className={`h-2 w-2 rounded-full ${
-                    sseConnected || session.isSandboxMode ? "bg-[#16A34A]" : "bg-[#D97706]"
+                    sseConnected || (IS_SANDBOX_ALLOWED && session.isSandboxMode)
+                      ? "bg-[#16A34A]"
+                      : "bg-[#D97706]"
                   }`}
                   aria-hidden="true"
                 />
                 <span>
-                  {sseConnected || session.isSandboxMode ? "Trực tuyến" : "Đang đồng bộ"}
+                  {sseConnected || (IS_SANDBOX_ALLOWED && session.isSandboxMode)
+                    ? "Trực tuyến"
+                    : "Đang đồng bộ"}
                 </span>
               </div>
             </div>
@@ -414,8 +418,12 @@ export function ManagementLayout({
         onClose={() => setCmdOpen(false)}
         onSelectSection={onSelectAdminSection}
         onQuickPrintAll={() => {
-          const allLabels = SANDBOX_VENDOR_ORDERS.flatMap((o) => o.paper_labels);
-          printThermalLabels(allLabels, "LHU PRINT QUEUE");
+          if (IS_SANDBOX_ALLOWED && session.isSandboxMode) {
+            const allLabels = SANDBOX_VENDOR_ORDERS.flatMap((o) => o.paper_labels);
+            printThermalLabels(allLabels, "LHU PRINT QUEUE");
+            return;
+          }
+          onSelectAdminSection("orders");
         }}
       />
     </div>

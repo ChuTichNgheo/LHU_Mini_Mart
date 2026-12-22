@@ -31,7 +31,7 @@ import {
   Truck,
 } from "lucide-react";
 import { toast as sonnerToast } from "sonner";
-import { useAuth } from "../../lib/auth-context";
+import { IS_SANDBOX_ALLOWED, useAuth } from "../../lib/auth-context";
 import { buildGoogleMapsDirectionUrl, formatVnd } from "../../lib/format";
 import { useOpsEventStream } from "../../lib/ops-sse";
 import {
@@ -64,24 +64,35 @@ interface ActiveCheckpointView {
 export function ShipperPortalPage() {
   const { api, session, enterSandboxRole, logout } = useAuth();
   const isLive = Boolean(session && !session.isSandboxMode);
+  const useSandboxData = Boolean(IS_SANDBOX_ALLOWED && session?.isSandboxMode);
   const [activeTab, setActiveTab] = useState<ShipperNavTab>("COLLECT");
   const [showOverdueDrawer, setShowOverdueDrawer] = useState(false);
 
-  const [campuses, setCampuses] = useState<Campus[]>(SANDBOX_CAMPUSES);
-  const [stations, setStations] = useState<PickupStation[]>(SANDBOX_STATIONS);
-  const [vendors, setVendors] = useState<Vendor[]>(SANDBOX_VENDORS);
-  const [activeShipperId, setActiveShipperId] = useState<string | null>(
-    SANDBOX_SHIPPERS[0]?.id ?? null
+  const [campuses, setCampuses] = useState<Campus[]>(() =>
+    useSandboxData ? SANDBOX_CAMPUSES : []
   );
-  const [basketCapacity, setBasketCapacity] = useState<number>(
-    SANDBOX_SHIPPERS[0]?.basket_capacity_units ?? 30
+  const [stations, setStations] = useState<PickupStation[]>(() =>
+    useSandboxData ? SANDBOX_STATIONS : []
   );
-  const [basketUsed, setBasketUsed] = useState<number>(
-    SANDBOX_SHIPPERS[0]?.current_used_units ?? 26
+  const [vendors, setVendors] = useState<Vendor[]>(() =>
+    useSandboxData ? SANDBOX_VENDORS : []
   );
-  const [selectedStationId, setSelectedStationId] = useState<string>(SANDBOX_STATIONS[0]?.id ?? "");
+  const [activeShipperId, setActiveShipperId] = useState<string | null>(() =>
+    useSandboxData ? (SANDBOX_SHIPPERS[0]?.id ?? null) : null
+  );
+  const [basketCapacity, setBasketCapacity] = useState<number>(() =>
+    useSandboxData ? (SANDBOX_SHIPPERS[0]?.basket_capacity_units ?? 30) : 30
+  );
+  const [basketUsed, setBasketUsed] = useState<number>(() =>
+    useSandboxData ? (SANDBOX_SHIPPERS[0]?.current_used_units ?? 26) : 0
+  );
+  const [selectedStationId, setSelectedStationId] = useState<string>(() =>
+    useSandboxData ? (SANDBOX_STATIONS[0]?.id ?? "") : ""
+  );
 
-  const [tickets, setTickets] = useState<SandboxPickupTicketView[]>(SANDBOX_TICKETS);
+  const [tickets, setTickets] = useState<SandboxPickupTicketView[]>(() =>
+    useSandboxData ? SANDBOX_TICKETS : []
+  );
   const [collectingVendorIds, setCollectingVendorIds] = useState<Set<string>>(new Set());
   const [collectedVendorIds, setCollectedVendorIds] = useState<Set<string>>(new Set());
   const [activeCheckpoint, setActiveCheckpoint] = useState<ActiveCheckpointView | null>(null);
@@ -97,21 +108,21 @@ export function ShipperPortalPage() {
     if (!isLive) return;
     let cancelled = false;
     Promise.all([
-      api.listCampuses().catch(() => [] as Campus[]),
-      api.listStations().catch(() => [] as PickupStation[]),
-      api.listVendors().catch(() => [] as Vendor[]),
-      api.listShippers().catch(() => []),
+      api.listCampuses(),
+      api.listStations(),
+      api.listVendors(),
+      api.listShippers(),
     ])
       .then(([campusList, stationList, vendorList, shipperList]) => {
         if (cancelled) return;
-        if (campusList.length > 0) setCampuses(campusList);
+        setCampuses(campusList);
+        setStations(stationList);
         if (stationList.length > 0) {
-          setStations(stationList);
           setSelectedStationId((prev) =>
             stationList.some((st) => st.id === prev) ? prev : stationList[0]!.id
           );
         }
-        if (vendorList.length > 0) setVendors(vendorList);
+        setVendors(vendorList);
         const matchedShipper =
           shipperList.find((s) => s.user_id === session?.user.id) ?? shipperList[0];
         if (matchedShipper) {
@@ -119,8 +130,12 @@ export function ShipperPortalPage() {
           setBasketCapacity(matchedShipper.basket_capacity_units);
         }
       })
-      .catch(() => {
-        // Giữ dữ liệu mặc định nếu chưa tải được
+      .catch((err) => {
+        if (!cancelled) {
+          sonnerToast.error(
+            err instanceof Error ? err.message : "Không thể tải dữ liệu tuyến giao từ máy chủ."
+          );
+        }
       });
     return () => {
       cancelled = true;
@@ -392,7 +407,7 @@ export function ShipperPortalPage() {
               </span>
               <button
                 type="button"
-                onClick={logout}
+                onClick={() => logout()}
                 aria-label="Đăng xuất"
                 title="Đăng xuất"
                 className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/10 text-white transition hover:bg-white/20"
@@ -478,7 +493,7 @@ export function ShipperPortalPage() {
             </span>
           </div>
 
-          {session?.isSandboxMode && (
+          {IS_SANDBOX_ALLOWED && session?.isSandboxMode && (
             <div className="mt-3 flex items-center justify-between border-t border-[#F1F5F9] pt-2.5 text-xs">
               <span className="text-[#64748B]">Chuyển góc nhìn nhanh:</span>
               <div className="flex gap-1.5">
@@ -610,7 +625,9 @@ export function ShipperPortalPage() {
               {vendors.slice(0, 5).map((vendor) => {
                 const collecting = collectingVendorIds.has(vendor.id);
                 const done = collectedVendorIds.has(vendor.id);
-                const metric = SANDBOX_VENDORS.find((sv) => sv.id === vendor.id);
+                const metric = useSandboxData
+                  ? SANDBOX_VENDORS.find((sv) => sv.id === vendor.id)
+                  : undefined;
 
                 return (
                   <div

@@ -5,43 +5,48 @@ import { CheckCircle2, ExternalLink, Lock, MapPin } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useApiClient } from "@/components/api-provider";
 import { useCart } from "@/features/cart/cart-context";
-import { FALLBACK_CAMPUSES } from "@/features/products/fallback-catalog-data";
 
 interface CampusNodePos {
   code: CampusShortCode;
   label: string;
-  defaultActive: boolean;
   x: number;
   y: number;
 }
 
 const CAMPUS_SVG_NODES: readonly CampusNodePos[] = [
-  { code: "1", label: "Cơ sở 1", defaultActive: true, x: 68, y: 66 },
-  { code: "2", label: "Cơ sở 2", defaultActive: true, x: 152, y: 50 },
-  { code: "3", label: "Cơ sở 3", defaultActive: true, x: 246, y: 64 },
-  { code: "D", label: "Xưởng D", defaultActive: true, x: 342, y: 64 },
-  { code: "K", label: "KTX K", defaultActive: true, x: 288, y: 170 },
-  { code: "4", label: "Cơ sở 4", defaultActive: false, x: 102, y: 172 },
-  { code: "5", label: "Cơ sở 5", defaultActive: false, x: 194, y: 172 },
-  { code: "6", label: "Cơ sở 6", defaultActive: false, x: 76, y: 234 },
-  { code: "T", label: "Trung tâm T", defaultActive: false, x: 348, y: 230 },
+  { code: "1", label: "Cơ sở 1", x: 68, y: 66 },
+  { code: "2", label: "Cơ sở 2", x: 152, y: 50 },
+  { code: "3", label: "Cơ sở 3", x: 246, y: 64 },
+  { code: "D", label: "Xưởng D", x: 342, y: 64 },
+  { code: "K", label: "KTX K", x: 288, y: 170 },
+  { code: "4", label: "Cơ sở 4", x: 102, y: 172 },
+  { code: "5", label: "Cơ sở 5", x: 194, y: 172 },
+  { code: "6", label: "Cơ sở 6", x: 76, y: 234 },
+  { code: "T", label: "Trung tâm T", x: 348, y: 230 },
 ];
 
 export function CampusMiniMap() {
   const api = useApiClient();
   const { selectedCampusId, setSelectedCampusId } = useCart();
-  const [campuses, setCampuses] = useState<Campus[]>(FALLBACK_CAMPUSES);
+  const [campuses, setCampuses] = useState<Campus[]>([]);
 
   useEffect(() => {
     let active = true;
-    api
-      .listCampuses()
-      .then((list) => {
-        if (active) setCampuses(list);
-      })
-      .catch(() => {});
+    const load = () => {
+      api
+        .listCampuses()
+        .then((list) => {
+          if (active) setCampuses(list);
+        })
+        .catch(() => {
+          if (active) setCampuses([]);
+        });
+    };
+    load();
+    window.addEventListener("focus", load);
     return () => {
       active = false;
+      window.removeEventListener("focus", load);
     };
   }, [api]);
 
@@ -95,7 +100,7 @@ export function CampusMiniMap() {
 
           {CAMPUS_SVG_NODES.map((node) => {
             const matched = campusByCode.get(node.code);
-            const isActive = matched ? matched.status === "ACTIVE" : node.defaultActive;
+            const isActive = matched ? matched.status === "ACTIVE" : false;
             const isSelected = Boolean(matched && selectedCampusId === matched.id);
 
             return (
@@ -146,7 +151,7 @@ export function CampusMiniMap() {
         </span>
         <span className="inline-flex items-center gap-1.5 text-[#64748B]">
           <Lock className="h-4 w-4 text-[#94A3B8]" aria-hidden="true" />
-          Tạm khóa (4, 5, 6, T)
+          Tạm khóa nhận đơn
         </span>
       </div>
     </div>

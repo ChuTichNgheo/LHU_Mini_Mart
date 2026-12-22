@@ -52,6 +52,13 @@ export function ApiClientProvider({ children }: { children: ReactNode }) {
       createLhuApiClient({
         baseUrl: getApiBaseUrl(),
         getAccessToken: readStoredAccessToken,
+        fetchImpl: (input, init) => {
+          const method = (init?.method ?? "GET").toUpperCase();
+          return fetch(input, {
+            ...init,
+            ...(method === "GET" ? { cache: "no-store" as const } : {}),
+          });
+        },
       }),
     []
   );

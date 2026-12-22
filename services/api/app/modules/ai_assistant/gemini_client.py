@@ -1,19 +1,22 @@
-"""Client gọi Google Gemini Developer API bằng Auth Key chuẩn mới (tiền tố `AQ.`).
+"""Client gọi Google Gemini Developer API (hỗ trợ cả khóa `AIza...` lẫn `AQ.`).
 
 Thiết kế cho Trợ lý AI LHU Mini Mart (Production):
-- Chỉ sử dụng Google AI Studio Auth Key hợp lệ bắt đầu bằng `AQ.` gửi qua header
-  `x-goog-api-key` tới `https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent`.
-  Loại bỏ hoàn toàn nhánh key cũ và endpoint Vertex AI không tương thích.
-- Nạp đầy đủ tri thức sống toàn bộ website từ PostgreSQL (sản phẩm, danh mục, quán & Shop SV,
-  9 cơ sở & trạm Ngăn A–F, khung giờ đợt giao, mã giảm giá, bài viết Cẩm nang SEO và bản đồ
-  mọi trang/chính sách) để AI trả lời tự nhiên mọi câu hỏi của khách hàng.
+- Chấp nhận cả Google AI Studio API Key chuẩn (`AIza...`) lẫn Auth Key mới (`AQ.`),
+  gửi qua header `x-goog-api-key` tới
+  `https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent`.
+- Ưu tiên `GEMINI_MODEL` từ `.env`, fallback sang các model đang hoạt động thực tế
+  (`gemini-2.5-flash`, `gemini-2.0-flash`, `gemini-2.5-flash-lite`).
+- Timeout cứng 15 giây cho toàn bộ lời gọi (kể cả fallback) để không bao giờ treo chat/modal.
+- Hỗ trợ Gemini Vision đọc ảnh món/menu trả về tên món + độ tin cậy (`HIGH`/`MEDIUM`/`LOW`).
 - Structured JSON + lọc UUID sản phẩm thật chống bịa đặt.
 """
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
+import os
 import time
 from dataclasses import dataclass, field
 from typing import Literal
@@ -21,21 +24,43 @@ from typing import Literal
 import httpx
 
 from app.core.config import Settings
-from app.modules.ai_assistant.schemas import AiChatHistoryTurn, AiSuggestedItem
+from app.modules.ai_assistant.schemas import AiChatHistoryTurn, AiConfidenceLevel, AiSuggestedItem
 
 logger = logging.getLogger("lhu_mini_mart.ai.gemini")
 
 _GENAI_DEV_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
-_DEFAULT_MODEL = "gemini-3.5-flash-lite"
+_DEFAULT_MODEL = "gemini-2.5-flash"
 _FALLBACK_MODELS = (
-    "gemini-3.5-flash-lite",
-    "gemini-flash-lite-latest",
-    "gemini-3.1-flash-lite",
+    "gemini-2.5-flash",
+    "gemini-2.0-flash",
+    "gemini-2.5-flash-lite",
 )
-# Các model cũ đã ngừng cấp cho key AQ mới (trả 404) — tự chuyển sang dòng 3.5-flash-lite
-_DEPRECATED_MODELS = frozenset({"gemini-2.0-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"})
+# Model cũ/sai tên không còn hoạt động trên v1beta -> tự chuyển sang danh sách fallback thực tế
+_INVALID_OR_DEPRECATED_MODELS = frozenset(
+    {
+        "gemini-1.0-pro",
+        "gemini-pro",
+        "gemini-1.5-flash",
+        "gemini-1.5-pro",
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+    }
+)
+_HARD_TIMEOUT_SECONDS = 15.0
+_CONNECT_TIMEOUT_SECONDS = 5.0
 
 AiKeyStatus = Literal["CONFIGURED_AQ", "MISSING", "INVALID_PREFIX"]
+AiErrorReason = Literal[
+    "MISSING_KEY",
+    "INVALID_KEY",
+    "AUTH_ERROR",
+    "QUOTA_EXCEEDED",
+    "TIMEOUT",
+    "NETWORK_ERROR",
+    "MODEL_NOT_FOUND",
+    "EMPTY_RESPONSE",
+    "UNKNOWN",
+]
 
 _RESPONSE_SCHEMA: dict[str, object] = {
     "type": "OBJECT",
@@ -59,6 +84,30 @@ _RESPONSE_SCHEMA: dict[str, object] = {
         },
     },
     "required": ["reply", "selected_product_ids"],
+}
+
+_VISION_MENU_SCHEMA: dict[str, object] = {
+    "type": "OBJECT",
+    "properties": {
+        "dishes": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "name": {
+                        "type": "STRING",
+                        "description": "Tên món ăn tiếng Việt ngắn gọn, rõ nghĩa (2-8 từ).",
+                    },
+                    "confidence": {
+                        "type": "STRING",
+                        "enum": ["HIGH", "MEDIUM", "LOW"],
+                    },
+                },
+                "required": ["name", "confidence"],
+            },
+        }
+    },
+    "required": ["dishes"],
 }
 
 
@@ -85,6 +134,27 @@ class GeminiChatResult:
 
 
 @dataclass(frozen=True, slots=True)
+class GeminiChatOutcome:
+    result: GeminiChatResult | None
+    error_reason: AiErrorReason | None = None
+    error_detail: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class VisionDetectedDish:
+    name: str
+    confidence: AiConfidenceLevel
+
+
+@dataclass(frozen=True, slots=True)
+class GeminiVisionOutcome:
+    dishes: list[VisionDetectedDish]
+    model_used: str | None = None
+    error_reason: AiErrorReason | None = None
+    error_detail: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class GeminiConnectionTestResult:
     ok: bool
     key_status: AiKeyStatus
@@ -97,28 +167,44 @@ def _format_vnd(amount: int) -> str:
     return f"{amount:,}".replace(",", ".") + "đ"
 
 
+def _clean_api_key(raw_key: str) -> str:
+    return raw_key.strip().strip('"').strip("'")
+
+
+def _mask_key(cleaned: str) -> str:
+    if len(cleaned) <= 8:
+        return "****"
+    prefix = "AQ." if cleaned.startswith("AQ.") else cleaned[:4]
+    return f"{prefix}****{cleaned[-4:]}"
+
+
 def inspect_google_aq_key(raw_key: str) -> tuple[AiKeyStatus, str | None]:
-    """Kiểm tra tính hợp lệ của Google Auth Key (bắt buộc tiền tố `AQ.`), không lộ secret."""
-    cleaned = raw_key.strip().strip('"').strip("'")
+    """Kiểm tra khóa Google Gemini: chấp nhận CẢ `AIza...` (AI Studio) lẫn `AQ.` (Auth Key)."""
+    cleaned = _clean_api_key(raw_key)
     if not cleaned:
         return "MISSING", None
-    if cleaned.startswith("AQ.") and len(cleaned) >= 20:
-        return "CONFIGURED_AQ", f"AQ.****{cleaned[-4:]}"
-    return "INVALID_PREFIX", f"{cleaned[:3]}****"
+    if (cleaned.startswith("AIza") or cleaned.startswith("AQ.")) and len(cleaned) >= 20:
+        return "CONFIGURED_AQ", _mask_key(cleaned)
+    return "INVALID_PREFIX", f"{cleaned[:4]}****"
 
 
 def resolve_candidate_models(configured_model: str) -> list[str]:
-    """Chuẩn hóa danh sách model tương thích key `AQ.`, tự bỏ qua model 2.x đã bị Google gỡ."""
-    preferred = configured_model.strip()
+    """Ưu tiên `GEMINI_MODEL` từ `.env`, kèm fallback sang các model Gemini đang hoạt động."""
+    env_override = os.environ.get("GEMINI_MODEL", "").strip()
+    preferred = (env_override or configured_model or "").strip()
     if preferred.startswith("models/"):
         preferred = preferred[len("models/") :]
 
     candidates: list[str] = []
-    if preferred and preferred not in _DEPRECATED_MODELS:
+    if preferred and (preferred not in _INVALID_OR_DEPRECATED_MODELS or bool(env_override)):
         candidates.append(preferred)
+
     for fallback_model in _FALLBACK_MODELS:
         if fallback_model not in candidates:
             candidates.append(fallback_model)
+
+    if not candidates:
+        candidates.append(_DEFAULT_MODEL)
     return candidates
 
 
@@ -159,6 +245,33 @@ def _extract_error_summary(response: httpx.Response, api_key: str) -> str:
     if api_key:
         summary = summary.replace(api_key, "***")
     return summary[:220]
+
+
+def _friendly_error_message(reason: AiErrorReason | None) -> str:
+    if reason == "MISSING_KEY":
+        return "Trợ lý AI chưa được cấu hình khóa API trên máy chủ."
+    if reason == "INVALID_KEY":
+        return "Khóa API Trợ lý AI chưa đúng định dạng (cần bắt đầu bằng AIza hoặc AQ.)."
+    if reason == "AUTH_ERROR":
+        return "Khóa API Trợ lý AI không hợp lệ hoặc đã bị thu hồi quyền truy cập."
+    if reason == "QUOTA_EXCEEDED":
+        return "Trợ lý AI đang vượt hạn mức gọi từ Google. Vui lòng thử lại sau ít phút."
+    if reason == "TIMEOUT":
+        return "Trợ lý AI phản hồi chậm quá 15 giây nên đã tự ngắt. Bạn thử hỏi lại nhé!"
+    if reason == "NETWORK_ERROR":
+        return "Không kết nối được tới máy chủ AI. Vui lòng thử lại sau vài giây."
+    if reason == "MODEL_NOT_FOUND":
+        return "Mô hình AI cấu hình hiện không khả dụng. Vui lòng kiểm tra lại Cấu hình AI."
+    return "Trợ lý AI tạm bận nên chưa trả lời kịp. Bạn thử gửi lại sau vài giây nhé!"
+
+
+def _build_remaining_timeout(deadline: float) -> httpx.Timeout | None:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0.4:
+        return None
+    read_timeout = min(_HARD_TIMEOUT_SECONDS, remaining)
+    connect_timeout = min(_CONNECT_TIMEOUT_SECONDS, remaining)
+    return httpx.Timeout(timeout=read_timeout, connect=connect_timeout)
 
 
 def _build_system_instruction(
@@ -268,63 +381,45 @@ def _build_system_instruction(
         "- Trang chủ (/): Duyệt thực đơn 4 ngành hàng, chọn Trạm nhận hàng theo 9 cơ sở, "
         "lọc mức giá (Dưới 20k, 20k–35k, Cuối tháng), lối tắt Combo Phòng thi & "
         "Đặt lại đơn quen, tìm kiếm nhanh Ctrl+K.\n"
-        "- 3 Nguồn hàng thật trên 1 giỏ hàng:\n"
+        "- Nguồn hàng thật trên 1 giỏ hàng:\n"
         "  1. Kho bán lẻ LHU (LHU_RETAIL): Nước uống ướp lạnh, đồ ăn vặt, "
         "bút bi/bút chì 2B/giấy thi, áo mưa gấp gọn, tiện ích hằng ngày.\n"
         "  2. Quán đối tác quanh trường (PARTNER_FOOD): Cơm trưa, đồ ăn sáng/chiều bán "
         "theo đợt, cam kết GIÁ GỐC 0% đội giá tại quán.\n"
-        "  3. Shop Sinh viên LHU (STUDENT_SHOP) tại /ban-hang: Sinh viên LHU đăng ký mở "
-        "Shop bán đồ handmade, đồ ăn nhà làm, gom order, giáo trình cũ (Admin duyệt hồ "
-        "sơ Shop + duyệt từng món trước khi lên sàn). Hỗ trợ 2 cách giao: gửi qua Trạm "
-        "Ngăn A–F (3.000đ) hoặc Tự giao sân trường (CAMPUS_MEETUP, 0đ ship, xác nhận 2 "
-        "chiều người bán & người mua).\n"
+        "  3. Shop Sinh viên LHU (STUDENT_SHOP) tại /ban-hang khi được bật.\n"
         "- Quy tắc phí ship & nhận hàng (/chinh-sach-giao-hang, /orders):\n"
         "  + Giao theo đợt tới Trạm Ngăn A–F: 3.000đ đơn đầu; +2.000đ mỗi đơn thêm cùng "
         "nguồn; +3.000đ mỗi đơn thêm khác nguồn trong cùng lượt nhận.\n"
         "  + Nhận hàng gọn qua thẻ Boarding Pass có mã vé 4 ký tự (VD: B482 -> Ngăn B) "
         "+ mã QR.\n"
-        "  + Nếu quá giờ đóng trạm, mới chuyển sang Phòng dự phòng hợp lệ (không giao "
-        "phòng Lab/đang thi).\n"
         "  + Privacy-by-Design (Luật Bảo vệ DLCN 91/2025/QH15): Tem dán túi chỉ ghi Cơ "
         "sở, Phòng, Mã đơn ngắn, Số kiện — TUYỆT ĐỐI không in MSSV, họ tên đầy đủ hay SĐT.\n"
         "- Thanh toán (/checkout): Chuyển khoản VietQR 24/7 tự động xác nhận (giữ suất "
-        "10 phút) hoặc Tiền mặt tại trạm (COD). Đăng nhập chốt đơn nhanh qua Google 1 "
-        "chạm (@lhu.edu.vn tự xác minh) hoặc tài khoản email tại /auth.\n"
+        "10 phút) hoặc Tiền mặt tại trạm (COD). Đăng nhập tại /auth.\n"
         "- Các trang thông tin khác: Bản đồ 9 cơ sở (/map), Cẩm nang sinh viên (/blog), "
-        "Hướng dẫn mua 4 chạm (/huong-dan-mua-hang), Chính sách giao hàng "
+        "Hướng dẫn mua hàng (/huong-dan-mua-hang), Chính sách giao hàng "
         "(/chinh-sach-giao-hang), Chính sách bảo mật (/chinh-sach-bao-mat), "
-        "Giới thiệu (/gioi-thieu), Liên hệ Zalo/Facebook (/contact).\n\n"
+        "Giới thiệu (/gioi-thieu), Liên hệ (/lien-he).\n\n"
         f"NGÀNH HÀNG ĐANG CÓ:\n{category_lines}\n\n"
         f"ĐỊA BÀN 9 CƠ SỞ LHU:\n{campus_lines}\n\n"
         f"TRẠM NHẬN HÀNG NGĂN A–F:\n{station_lines}\n\n"
         f"KHUNG GIỜ ĐỢT GIAO:\n{slot_lines}\n\n"
-        f"QUÁN ĐỐI TÁC & SHOP SINH VIÊN:\n{vendor_lines}\n\n"
+        f"QUÁN ĐỐI TÁC & SHOP:\n{vendor_lines}\n\n"
         f"MÃ GIẢM GIÁ ĐANG HOẠT ĐỘNG:\n{promo_lines}\n\n"
         f"BÀI VIẾT CẨM NANG SINH VIÊN (/blog):\n{blog_lines}\n\n"
         f"DANH MỤC SẢN PHẨM THẬT ĐANG MỞ BÁN TRÊN HỆ THỐNG:\n{catalog_lines}\n\n"
         f"NGỮ CẢNH PHÁT SINH:\n{hint_block}\n\n"
         "QUY TẮC TRẢ LỜI BẮT BUỘC:\n"
-        "1. HIỂU TOÀN BỘ WEB & HỘI THOẠI NỐI TIẾP: Đọc kỹ lịch sử chat trước đó để hiểu "
-        "câu hỏi nối tiếp (như 'tại sao', 'còn món nào khác không', 'đặt sao vậy', 'ship "
-        "bao nhiêu'). Trả lời linh hoạt, tự nhiên, tuyệt đối KHÔNG trả lời máy móc lặp "
-        "đi lặp lại 1 câu mẫu.\n"
-        "2. CHỐNG BỊA ĐẶT SẢN PHẨM: Chỉ chọn tối đa 3 UUID có thật từ 'DANH MỤC SẢN PHẨM "
-        "THẬT' đưa vào `selected_product_ids`. Nếu danh mục hiện đang trống hoặc không có "
-        "món đúng ý khách (ví dụ trời nắng nóng nhưng đợt này đang cập nhật thực đơn), "
-        "hãy giải thích tự nhiên, gợi ý hướng xử lý (chọn lại bộ lọc, xem chuyên mục "
-        "/blog hoặc danh mục phù hợp) thay vì báo lỗi cứng.\n"
-        "3. PHẠM VI HỖ TRỢ: Chuyên phục vụ mọi thắc mắc về LHU Mini Mart và đời sống ăn "
-        "uống/học tập/KTX quanh ĐH Lạc Hồng. Nếu khách nhờ làm bài tập hộ, viết code hay "
-        "hỏi chuyện không liên quan, từ chối lịch sự trong 1–2 câu và mời họ hỏi về dịch "
-        "vụ trên web.\n"
-        "4. PHONG CÁCH: Tiếng Việt gần gũi, rõ ràng, súc tích (2–6 câu), không dùng dấu "
-        "** markdown, luôn viết giá dạng 28.000đ. Có thể nhắc đường dẫn trang phù hợp "
-        "(VD: /ban-hang, /blog, /map).\n"
-        "5. BẢO MẬT: Không tự ý đặt đơn, hủy đơn hay cam kết đổi giá thay khách hàng."
+        "1. Đọc kỹ lịch sử chat để hiểu câu hỏi nối tiếp; trả lời tự nhiên, thân thiện.\n"
+        "2. CHỐNG BỊA ĐẶT: Chỉ chọn tối đa 3 UUID có thật từ 'DANH MỤC SẢN PHẨM THẬT' đưa vào "
+        "`selected_product_ids`. Nếu danh mục trống hoặc chưa có món hợp ý, nói tự nhiên.\n"
+        "3. PHONG CÁCH: Tiếng Việt gần gũi (2–6 câu), không dùng dấu ** markdown, "
+        "luôn viết giá dạng 28.000đ.\n"
+        "4. BẢO MẬT: Không tự ý đặt đơn, hủy đơn hay cam kết đổi giá thay khách."
     )
 
 
-def _extract_json_payload(data: dict[str, object]) -> tuple[str, list[str]] | None:
+def _extract_raw_text(data: dict[str, object]) -> str | None:
     candidates = data.get("candidates")
     if not isinstance(candidates, list) or not candidates:
         return None
@@ -343,15 +438,24 @@ def _extract_json_payload(data: dict[str, object]) -> tuple[str, list[str]] | No
         for part in parts
         if isinstance(part, dict) and not part.get("thought")
     ).strip()
-    if not raw_text:
-        return None
+    return raw_text or None
 
-    cleaned = raw_text
+
+def _strip_json_fence(raw_text: str) -> str:
+    cleaned = raw_text.strip()
     if cleaned.startswith("```"):
         cleaned = cleaned.strip("`").strip()
         if cleaned.lower().startswith("json"):
             cleaned = cleaned[4:].strip()
+    return cleaned
 
+
+def _extract_json_payload(data: dict[str, object]) -> tuple[str, list[str]] | None:
+    raw_text = _extract_raw_text(data)
+    if not raw_text:
+        return None
+
+    cleaned = _strip_json_fence(raw_text)
     try:
         parsed = json.loads(cleaned)
     except json.JSONDecodeError:
@@ -372,7 +476,41 @@ def _extract_json_payload(data: dict[str, object]) -> tuple[str, list[str]] | No
     return reply, selected_ids
 
 
-async def call_gemini_customer_assistant(
+def _extract_vision_dishes(data: dict[str, object]) -> list[VisionDetectedDish]:
+    raw_text = _extract_raw_text(data)
+    if not raw_text:
+        return []
+    cleaned = _strip_json_fence(raw_text)
+    try:
+        parsed = json.loads(cleaned)
+    except json.JSONDecodeError:
+        return []
+
+    raw_list = parsed.get("dishes") if isinstance(parsed, dict) else parsed
+    if not isinstance(raw_list, list):
+        return []
+
+    dishes: list[VisionDetectedDish] = []
+    for entry in raw_list[:6]:
+        if isinstance(entry, str):
+            name = entry.strip()[:120]
+            if len(name) >= 2:
+                dishes.append(VisionDetectedDish(name=name, confidence="MEDIUM"))
+            continue
+        if not isinstance(entry, dict):
+            continue
+        name = str(entry.get("name") or "").strip()[:120]
+        if len(name) < 2:
+            continue
+        raw_conf = str(entry.get("confidence") or "MEDIUM").upper()
+        conf: AiConfidenceLevel = (
+            raw_conf if raw_conf in ("HIGH", "MEDIUM", "LOW") else "MEDIUM"  # type: ignore[assignment]
+        )
+        dishes.append(VisionDetectedDish(name=name, confidence=conf))
+    return dishes
+
+
+async def call_gemini_customer_assistant_with_outcome(
     *,
     settings: Settings,
     message: str,
@@ -380,16 +518,23 @@ async def call_gemini_customer_assistant(
     knowledge: SiteKnowledgeSnapshot,
     budget_vnd: int | None = None,
     need_tag: str | None = None,
-) -> GeminiChatResult | None:
-    """Gọi Gemini Developer API với Auth Key `AQ.` để trả lời tự nhiên hiểu toàn web."""
-    api_key = settings.GEMINI_API_KEY.strip().strip('"').strip("'")
+) -> GeminiChatOutcome:
+    """Gọi Gemini API (timeout cứng 15s tổng) và trả kèm mã lỗi chi tiết nếu thất bại."""
+    api_key = _clean_api_key(settings.GEMINI_API_KEY)
     key_status, _ = inspect_google_aq_key(api_key)
-    if key_status != "CONFIGURED_AQ":
-        if key_status == "INVALID_PREFIX":
-            logger.warning(
-                "GEMINI_API_KEY khong dung chuan tien to AQ. (Google yeu cau key AQ.); bo qua AI."
-            )
-        return None
+    if key_status == "MISSING":
+        return GeminiChatOutcome(
+            result=None,
+            error_reason="MISSING_KEY",
+            error_detail=_friendly_error_message("MISSING_KEY"),
+        )
+    if key_status == "INVALID_PREFIX":
+        logger.warning("GEMINI_API_KEY khong dung dinh dang AIza... hoac AQ.; bo qua goi Gemini.")
+        return GeminiChatOutcome(
+            result=None,
+            error_reason="INVALID_KEY",
+            error_detail=_friendly_error_message("INVALID_KEY"),
+        )
 
     system_instruction = _build_system_instruction(
         knowledge=knowledge,
@@ -404,11 +549,23 @@ async def call_gemini_customer_assistant(
     contents.append({"role": "user", "parts": [{"text": message}]})
 
     models_to_try = resolve_candidate_models(settings.GEMINI_MODEL)
+    deadline = time.monotonic() + _HARD_TIMEOUT_SECONDS
+    last_reason: AiErrorReason = "UNKNOWN"
 
-    async with httpx.AsyncClient(timeout=20.0) as client:
+    async with httpx.AsyncClient(
+        timeout=httpx.Timeout(timeout=_HARD_TIMEOUT_SECONDS, connect=_CONNECT_TIMEOUT_SECONDS)
+    ) as client:
         for model_name in models_to_try:
             url = f"{_GENAI_DEV_BASE}/{model_name}:generateContent"
             for structured in (True, False):
+                req_timeout = _build_remaining_timeout(deadline)
+                if req_timeout is None:
+                    return GeminiChatOutcome(
+                        result=None,
+                        error_reason="TIMEOUT",
+                        error_detail=_friendly_error_message("TIMEOUT"),
+                    )
+
                 body = _build_request_body(
                     system_instruction=system_instruction,
                     contents=contents,
@@ -422,76 +579,263 @@ async def call_gemini_customer_assistant(
                             "Content-Type": "application/json",
                         },
                         json=body,
+                        timeout=req_timeout,
+                    )
+                except httpx.TimeoutException:
+                    logger.warning("Gemini timeout model=%s", model_name)
+                    last_reason = "TIMEOUT"
+                    return GeminiChatOutcome(
+                        result=None,
+                        error_reason="TIMEOUT",
+                        error_detail=_friendly_error_message("TIMEOUT"),
                     )
                 except httpx.HTTPError as exc:
                     logger.warning(
-                        "Gemini AQ request error model=%s err=%s",
+                        "Gemini network error model=%s err=%s",
                         model_name,
                         type(exc).__name__,
                     )
+                    last_reason = "NETWORK_ERROR"
                     break
 
                 if response.status_code == 400 and structured:
                     logger.warning(
-                        "Gemini AQ 400 structured model=%s detail=%s; retrying plain",
+                        "Gemini 400 structured model=%s detail=%s; retrying plain",
                         model_name,
                         _extract_error_summary(response, api_key),
                     )
                     continue
 
-                if response.status_code in (404, 429, 500, 503):
+                if response.status_code == 404:
                     logger.warning(
-                        "Gemini AQ %s model=%s detail=%s; trying next model",
-                        response.status_code,
+                        "Gemini 404 model=%s detail=%s; trying next model",
                         model_name,
                         _extract_error_summary(response, api_key),
                     )
+                    last_reason = "MODEL_NOT_FOUND"
+                    break
+
+                if response.status_code == 429:
+                    logger.warning(
+                        "Gemini 429 model=%s detail=%s; trying next model",
+                        model_name,
+                        _extract_error_summary(response, api_key),
+                    )
+                    last_reason = "QUOTA_EXCEEDED"
                     break
 
                 if response.status_code in (401, 403):
                     logger.warning(
-                        "Gemini AQ auth error %s detail=%s",
+                        "Gemini auth error %s detail=%s",
                         response.status_code,
                         _extract_error_summary(response, api_key),
                     )
-                    return None
+                    return GeminiChatOutcome(
+                        result=None,
+                        error_reason="AUTH_ERROR",
+                        error_detail=_friendly_error_message("AUTH_ERROR"),
+                    )
 
                 if response.status_code != 200:
                     logger.warning(
-                        "Gemini AQ non-200 model=%s status=%s detail=%s",
+                        "Gemini non-200 model=%s status=%s detail=%s",
                         model_name,
                         response.status_code,
                         _extract_error_summary(response, api_key),
                     )
+                    last_reason = "UNKNOWN"
                     break
 
                 try:
                     payload = response.json()
                 except ValueError:
+                    last_reason = "EMPTY_RESPONSE"
                     continue
 
                 extracted = _extract_json_payload(payload)
                 if extracted is None:
                     logger.warning(
-                        "Gemini AQ 200 empty output model=%s structured=%s",
+                        "Gemini 200 empty output model=%s structured=%s",
                         model_name,
                         structured,
                     )
+                    last_reason = "EMPTY_RESPONSE"
                     continue
 
                 reply_text, selected_ids = extracted
-                return GeminiChatResult(
-                    reply=reply_text,
-                    selected_product_ids=selected_ids,
-                    model_used=model_name,
+                return GeminiChatOutcome(
+                    result=GeminiChatResult(
+                        reply=reply_text,
+                        selected_product_ids=selected_ids,
+                        model_used=model_name,
+                    )
                 )
 
-    return None
+    return GeminiChatOutcome(
+        result=None,
+        error_reason=last_reason,
+        error_detail=_friendly_error_message(last_reason),
+    )
+
+
+async def call_gemini_customer_assistant(
+    *,
+    settings: Settings,
+    message: str,
+    history: list[AiChatHistoryTurn],
+    knowledge: SiteKnowledgeSnapshot,
+    budget_vnd: int | None = None,
+    need_tag: str | None = None,
+) -> GeminiChatResult | None:
+    """Wrapper tương thích ngược trả `GeminiChatResult | None`."""
+    outcome = await call_gemini_customer_assistant_with_outcome(
+        settings=settings,
+        message=message,
+        history=history,
+        knowledge=knowledge,
+        budget_vnd=budget_vnd,
+        need_tag=need_tag,
+    )
+    return outcome.result
+
+
+async def call_gemini_vision_extract_dishes(
+    *,
+    settings: Settings,
+    image_bytes: bytes,
+    mime_type: str,
+) -> GeminiVisionOutcome:
+    """Gọi Gemini Vision (timeout cứng 15s) tách tên món ăn từ ảnh chụp khay/menu."""
+    api_key = _clean_api_key(settings.GEMINI_API_KEY)
+    key_status, _ = inspect_google_aq_key(api_key)
+    if key_status == "MISSING":
+        return GeminiVisionOutcome(
+            dishes=[],
+            error_reason="MISSING_KEY",
+            error_detail="Chưa cấu hình GEMINI_API_KEY trên máy chủ.",
+        )
+    if key_status == "INVALID_PREFIX":
+        return GeminiVisionOutcome(
+            dishes=[],
+            error_reason="INVALID_KEY",
+            error_detail="GEMINI_API_KEY chưa đúng định dạng (AIza... hoặc AQ.).",
+        )
+    if not image_bytes:
+        return GeminiVisionOutcome(
+            dishes=[],
+            error_reason="EMPTY_RESPONSE",
+            error_detail="Không có dữ liệu ảnh để phân tích.",
+        )
+
+    safe_mime = mime_type.strip().lower()
+    if safe_mime not in ("image/jpeg", "image/jpg", "image/png", "image/webp"):
+        safe_mime = "image/jpeg"
+    if safe_mime == "image/jpg":
+        safe_mime = "image/jpeg"
+
+    encoded = base64.b64encode(image_bytes).decode("ascii")
+    prompt = (
+        "Hãy nhìn ảnh món ăn hoặc thực đơn quán cơm/đồ uống sinh viên Việt Nam này. "
+        "Liệt kê tối đa 6 tên món ăn/thức uống bạn nhận diện rõ bằng tiếng Việt ngắn gọn "
+        "(không ghi giá tiền, không ghi tên file). "
+        "Nếu là 1 món thì trả đúng 1 phần tử. Nếu ảnh mờ không nhìn rõ, trả mảng rỗng []. "
+        "Đánh giá confidence là HIGH nếu rất rõ chữ/món, MEDIUM nếu khá rõ, LOW nếu phỏng đoán."
+    )
+
+    body: dict[str, object] = {
+        "contents": [
+            {
+                "role": "user",
+                "parts": [
+                    {"text": prompt},
+                    {"inlineData": {"mimeType": safe_mime, "data": encoded}},
+                ],
+            }
+        ],
+        "generationConfig": {
+            "temperature": 0.2,
+            "maxOutputTokens": 512,
+            "responseMimeType": "application/json",
+            "responseSchema": _VISION_MENU_SCHEMA,
+        },
+    }
+
+    models_to_try = resolve_candidate_models(settings.GEMINI_MODEL)
+    deadline = time.monotonic() + _HARD_TIMEOUT_SECONDS
+    last_reason: AiErrorReason = "UNKNOWN"
+
+    async with httpx.AsyncClient(
+        timeout=httpx.Timeout(timeout=_HARD_TIMEOUT_SECONDS, connect=_CONNECT_TIMEOUT_SECONDS)
+    ) as client:
+        for model_name in models_to_try:
+            req_timeout = _build_remaining_timeout(deadline)
+            if req_timeout is None:
+                return GeminiVisionOutcome(
+                    dishes=[],
+                    error_reason="TIMEOUT",
+                    error_detail="Hết thời gian chờ AI đọc ảnh (15 giây).",
+                )
+            url = f"{_GENAI_DEV_BASE}/{model_name}:generateContent"
+            try:
+                response = await client.post(
+                    url,
+                    headers={
+                        "x-goog-api-key": api_key,
+                        "Content-Type": "application/json",
+                    },
+                    json=body,
+                    timeout=req_timeout,
+                )
+            except httpx.TimeoutException:
+                return GeminiVisionOutcome(
+                    dishes=[],
+                    error_reason="TIMEOUT",
+                    error_detail="AI đọc ảnh quá 15 giây nên đã tự dừng để chủ quán nhập tay.",
+                )
+            except httpx.HTTPError as exc:
+                logger.warning("Gemini Vision network error err=%s", type(exc).__name__)
+                last_reason = "NETWORK_ERROR"
+                continue
+
+            if response.status_code == 200:
+                try:
+                    payload = response.json()
+                except ValueError:
+                    last_reason = "EMPTY_RESPONSE"
+                    continue
+                dishes = _extract_vision_dishes(payload)
+                return GeminiVisionOutcome(dishes=dishes, model_used=model_name)
+
+            if response.status_code in (401, 403):
+                return GeminiVisionOutcome(
+                    dishes=[],
+                    error_reason="AUTH_ERROR",
+                    error_detail="Khóa API AI bị từ chối quyền truy cập Vision.",
+                )
+            if response.status_code == 404:
+                last_reason = "MODEL_NOT_FOUND"
+                continue
+            if response.status_code == 429:
+                last_reason = "QUOTA_EXCEEDED"
+                continue
+            logger.warning(
+                "Gemini Vision status=%s model=%s detail=%s",
+                response.status_code,
+                model_name,
+                _extract_error_summary(response, api_key),
+            )
+            last_reason = "UNKNOWN"
+
+    return GeminiVisionOutcome(
+        dishes=[],
+        error_reason=last_reason,
+        error_detail=_friendly_error_message(last_reason),
+    )
 
 
 async def test_gemini_aq_connection(settings: Settings) -> GeminiConnectionTestResult:
-    """Kiểm tra trực tiếp kết nối key `AQ.` từ Admin Dev Console (không lộ secret)."""
-    api_key = settings.GEMINI_API_KEY.strip().strip('"').strip("'")
+    """Kiểm tra trực tiếp kết nối Google Gemini API (hỗ trợ cả `AIza...` và `AQ.`), không lộ key."""
+    api_key = _clean_api_key(settings.GEMINI_API_KEY)
     key_status, _ = inspect_google_aq_key(api_key)
     if key_status == "MISSING":
         return GeminiConnectionTestResult(
@@ -508,15 +852,26 @@ async def test_gemini_aq_connection(settings: Settings) -> GeminiConnectionTestR
             model_used=None,
             latency_ms=None,
             detail=(
-                "GEMINI_API_KEY không hợp lệ: Google yêu cầu Auth Key mới bắt đầu bằng 'AQ.' "
-                "(không sử dụng key cũ). Vui lòng tạo lại key tại Google AI Studio."
+                "GEMINI_API_KEY không hợp lệ: Google AI Studio yêu cầu khóa bắt đầu bằng "
+                "'AIza...' hoặc 'AQ.' (tối thiểu 20 ký tự)."
             ),
         )
 
+    key_kind = "AQ." if api_key.startswith("AQ.") else "AIza"
     models_to_try = resolve_candidate_models(settings.GEMINI_MODEL)
+    deadline = time.monotonic() + _HARD_TIMEOUT_SECONDS
     last_error = "Không nhận được phản hồi từ Google Gemini API."
-    async with httpx.AsyncClient(timeout=15.0) as client:
+    last_model: str | None = models_to_try[0] if models_to_try else None
+
+    async with httpx.AsyncClient(
+        timeout=httpx.Timeout(timeout=_HARD_TIMEOUT_SECONDS, connect=_CONNECT_TIMEOUT_SECONDS)
+    ) as client:
         for model_name in models_to_try:
+            req_timeout = _build_remaining_timeout(deadline)
+            if req_timeout is None:
+                last_error = "Hết thời gian chờ kết nối Google Gemini API (15 giây)."
+                break
+            last_model = model_name
             url = f"{_GENAI_DEV_BASE}/{model_name}:generateContent"
             started = time.perf_counter()
             try:
@@ -542,7 +897,11 @@ async def test_gemini_aq_connection(settings: Settings) -> GeminiConnectionTestR
                         ],
                         "generationConfig": {"temperature": 0.1, "maxOutputTokens": 64},
                     },
+                    timeout=req_timeout,
                 )
+            except httpx.TimeoutException:
+                last_error = f"Quá thời gian phản hồi (>15 giây) khi gọi {model_name}."
+                break
             except httpx.HTTPError as exc:
                 last_error = f"Lỗi kết nối mạng tới Google API ({type(exc).__name__})."
                 continue
@@ -554,16 +913,22 @@ async def test_gemini_aq_connection(settings: Settings) -> GeminiConnectionTestR
                     key_status=key_status,
                     model_used=model_name,
                     latency_ms=latency_ms,
-                    detail=f"Kết nối thành công tới {model_name} bằng khóa AQ. ({latency_ms}ms).",
+                    detail=(
+                        f"Kết nối thành công tới {model_name} "
+                        f"bằng khóa {key_kind} ({latency_ms}ms)."
+                    ),
                 )
-            last_error = f"HTTP {response.status_code}: {_extract_error_summary(response, api_key)}"
+            last_error = (
+                f"HTTP {response.status_code} ({model_name}): "
+                f"{_extract_error_summary(response, api_key)}"
+            )
             if response.status_code in (401, 403):
                 break
 
     return GeminiConnectionTestResult(
         ok=False,
         key_status=key_status,
-        model_used=models_to_try[0] if models_to_try else None,
+        model_used=last_model,
         latency_ms=None,
         detail=last_error,
     )

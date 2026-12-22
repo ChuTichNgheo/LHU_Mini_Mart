@@ -481,7 +481,11 @@ async def get_vendor_by_slug(db: AsyncSession, slug: str) -> VendorPublicDetailO
         (
             await db.execute(
                 select(Product)
-                .where(Product.vendor_id == vendor.id, Product.is_active.is_(True))
+                .where(
+                    Product.vendor_id == vendor.id,
+                    Product.is_active.is_(True),
+                    Product.deleted_at.is_(None),
+                )
                 .order_by(Product.sold_today.desc(), Product.base_price)
             )
         )

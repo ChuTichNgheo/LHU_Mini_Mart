@@ -3,7 +3,6 @@ import { BookOpen, Clock, Search, X } from "lucide-react";
 import Link from "next/link";
 import { BLOG_CATEGORIES, getBlogCategoryLabel } from "@/features/blog/blog-constants";
 import { BlogFlagGate } from "@/features/blog/blog-flag-gate";
-import { FALLBACK_BLOG_DETAILS } from "@/features/products/fallback-catalog-data";
 
 interface BlogListViewProps {
   posts: BlogPostSummary[];
@@ -24,18 +23,9 @@ export function BlogListView({
   posts,
   activeCategory,
   query,
-  offline,
+  offline: _offline,
 }: BlogListViewProps) {
-  const effectivePosts = offline
-    ? FALLBACK_BLOG_DETAILS.filter((p) => {
-        if (activeCategory && p.category_slug !== activeCategory) return false;
-        if (query?.trim()) {
-          const q = query.trim().toLowerCase();
-          return `${p.title} ${p.excerpt} ${p.tags.join(" ")}`.toLowerCase().includes(q);
-        }
-        return true;
-      })
-    : posts;
+  const effectivePosts = posts;
 
   return (
     <BlogFlagGate>
