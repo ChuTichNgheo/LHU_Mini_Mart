@@ -1,13 +1,19 @@
 """Client gọi Google Gemini Developer API (hỗ trợ cả khóa `AIza...` lẫn `AQ.`).
 
-Thiết kế cho Trợ lý AI LHU Mini Mart (Production):
+Thiết kế bền vững cho Trợ lý AI LHU Mini Mart (Production):
 - Chấp nhận cả Google AI Studio API Key chuẩn (`AIza...`) lẫn Auth Key mới (`AQ.`),
   gửi qua header `x-goog-api-key` tới
   `https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent`.
-- Ưu tiên `GEMINI_MODEL` từ `.env`, fallback sang các model đang hoạt động thực tế
-  (`gemini-2.5-flash`, `gemini-2.0-flash`, `gemini-2.5-flash-lite`).
-- Timeout cứng 15 giây cho toàn bộ lời gọi (kể cả fallback) để không bao giờ treo chat/modal.
-- Hỗ trợ Gemini Vision đọc ảnh món/menu trả về tên món + độ tin cậy (`HIGH`/`MEDIUM`/`LOW`).
+- Ưu tiên `GEMINI_MODEL` từ `.env`, mặc định `gemini-3.1-flash-lite` (đã đo nhanh & ổn định
+  nhất cho cả Chat, Structured JSON và Vision) kèm fallback `gemini-3.5-flash-lite`,
+  `gemini-flash-lite-latest`, `gemini-flash-latest`.
+- Tự chữa lành (self-healing):
+  * Cooldown 30 phút cho model trả `404 NOT_FOUND`, 2 phút cho `429`/`503`/timeout.
+  * Ghi nhớ model hoạt động gần nhất để bỏ qua model lỗi ở các lượt kế tiếp.
+  * Nếu toàn bộ model cấu hình đều trả `404`, tự gọi `GET /v1beta/models` (cache 15 phút)
+    để tìm model Flash/Flash-Lite còn sống thay vì báo lỗi chết.
+- Timeout từng lượt 7 giây trong ngân sách cứng 15 giây tổng -> một model chậm/treo sẽ
+  tự chuyển ngay sang model dự phòng kế tiếp.
 - Structured JSON + lọc UUID sản phẩm thật chống bịa đặt.
 """
 
@@ -29,25 +35,175 @@ from app.modules.ai_assistant.schemas import AiChatHistoryTurn, AiConfidenceLeve
 logger = logging.getLogger("lhu_mini_mart.ai.gemini")
 
 _GENAI_DEV_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
-_DEFAULT_MODEL = "gemini-2.5-flash"
+_DEFAULT_MODEL = "gemini-3.1-flash-lite"
 _FALLBACK_MODELS = (
-    "gemini-2.5-flash",
-    "gemini-2.0-flash",
-    "gemini-2.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemini-3.5-flash-lite",
+    "gemini-flash-lite-latest",
+    "gemini-flash-latest",
 )
-# Model cũ/sai tên không còn hoạt động trên v1beta -> tự chuyển sang danh sách fallback thực tế
+# Model đã ngừng phục vụ cho key mới trên v1beta -> tự chuyển sang danh sách 3.x đang sống
 _INVALID_OR_DEPRECATED_MODELS = frozenset(
     {
         "gemini-1.0-pro",
         "gemini-pro",
         "gemini-1.5-flash",
         "gemini-1.5-pro",
-        "gemini-3.5-flash-lite",
-        "gemini-3.1-flash-lite",
+        "gemini-2.0-flash",
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
     }
 )
+_EXCLUDED_DISCOVERY_TOKENS = (
+    "tts",
+    "image",
+    "transcribe",
+    "live",
+    "audio",
+    "robotics",
+    "computer-use",
+    "deep-research",
+    "nano-banana",
+    "lyria",
+    "antigravity",
+    "embedding",
+    "omni",
+    "customtools",
+    "aqa",
+)
 _HARD_TIMEOUT_SECONDS = 15.0
-_CONNECT_TIMEOUT_SECONDS = 5.0
+_PER_ATTEMPT_TIMEOUT_SECONDS = 7.0
+_CONNECT_TIMEOUT_SECONDS = 4.0
+_NOT_FOUND_COOLDOWN_SECONDS = 30 * 60
+_TRANSIENT_COOLDOWN_SECONDS = 2 * 60
+_DISCOVERY_CACHE_TTL_SECONDS = 15 * 60
+
+# Trạng thái sức khỏe model lưu trong bộ nhớ process (tự làm mới khi hết TTL)
+_model_cooldown_until: dict[str, float] = {}
+_last_working_model: str | None = None
+_discovered_models_cache: tuple[float, list[str]] = (0.0, [])
+
+
+def reset_model_health_cache() -> None:
+    """Xóa cache sức khỏe model & kết quả auto-discovery (dùng cho test)."""
+    global _last_working_model, _discovered_models_cache
+    _model_cooldown_until.clear()
+    _last_working_model = None
+    _discovered_models_cache = (0.0, [])
+
+
+def _mark_model_cooldown(model_name: str, seconds: float) -> None:
+    _model_cooldown_until[model_name] = time.monotonic() + seconds
+
+
+def _mark_model_healthy(model_name: str) -> None:
+    global _last_working_model
+    _model_cooldown_until.pop(model_name, None)
+    _last_working_model = model_name
+
+
+def _is_model_in_cooldown(model_name: str, now: float | None = None) -> bool:
+    current = time.monotonic() if now is None else now
+    expires_at = _model_cooldown_until.get(model_name)
+    if expires_at is None:
+        return False
+    if current >= expires_at:
+        _model_cooldown_until.pop(model_name, None)
+        return False
+    return True
+
+
+def _prioritize_models(candidates: list[str]) -> list[str]:
+    """Đưa model khỏe gần nhất lên đầu, đẩy các model đang cooldown xuống cuối."""
+    now = time.monotonic()
+    healthy: list[str] = []
+    cooling: list[str] = []
+    for name in candidates:
+        if _is_model_in_cooldown(name, now):
+            cooling.append(name)
+        else:
+            healthy.append(name)
+
+    if _last_working_model and _last_working_model in healthy:
+        healthy.remove(_last_working_model)
+        healthy.insert(0, _last_working_model)
+
+    return healthy if healthy else cooling
+
+
+def _score_discovered_model(name: str) -> tuple[int, int, str]:
+    lower = name.lower()
+    is_lite = 0 if "flash-lite" in lower else 1
+    is_preview = 1 if "preview" in lower else 0
+    return (is_lite, is_preview, lower)
+
+
+async def _discover_live_flash_models(
+    client: httpx.AsyncClient,
+    api_key: str,
+    deadline: float,
+    already_tried: set[str],
+) -> list[str]:
+    """Tự dò model Flash/Flash-Lite khả dụng qua GET /v1beta/models khi fallback đều 404."""
+    global _discovered_models_cache
+    now = time.monotonic()
+    cached_at, cached_models = _discovered_models_cache
+    if cached_models and (now - cached_at) < _DISCOVERY_CACHE_TTL_SECONDS:
+        return [m for m in cached_models if m not in already_tried]
+
+    req_timeout = _build_remaining_timeout(deadline, max_attempt_seconds=5.0)
+    if req_timeout is None:
+        return []
+
+    try:
+        response = await client.get(
+            f"{_GENAI_DEV_BASE}?pageSize=100",
+            headers={"x-goog-api-key": api_key},
+            timeout=req_timeout,
+        )
+    except httpx.HTTPError as exc:
+        logger.warning("Gemini model discovery error err=%s", type(exc).__name__)
+        return []
+
+    if response.status_code != 200:
+        logger.warning(
+            "Gemini model discovery status=%s detail=%s",
+            response.status_code,
+            _extract_error_summary(response, api_key),
+        )
+        return []
+
+    try:
+        data = response.json()
+    except ValueError:
+        return []
+
+    raw_models = data.get("models")
+    if not isinstance(raw_models, list):
+        return []
+
+    found: list[str] = []
+    for entry in raw_models:
+        if not isinstance(entry, dict):
+            continue
+        methods = entry.get("supportedGenerationMethods")
+        if not isinstance(methods, list) or "generateContent" not in methods:
+            continue
+        raw_name = str(entry.get("name") or "").strip()
+        short_name = raw_name.removeprefix("models/")
+        lower = short_name.lower()
+        if not lower.startswith("gemini-") or "flash" not in lower:
+            continue
+        if any(tok in lower for tok in _EXCLUDED_DISCOVERY_TOKENS):
+            continue
+        if short_name in _INVALID_OR_DEPRECATED_MODELS:
+            continue
+        found.append(short_name)
+
+    found.sort(key=_score_discovered_model)
+    deduped = list(dict.fromkeys(found))
+    _discovered_models_cache = (time.monotonic(), deduped)
+    return [m for m in deduped if m not in already_tried][:3]
 
 AiKeyStatus = Literal["CONFIGURED_AQ", "MISSING", "INVALID_PREFIX"]
 AiErrorReason = Literal[
@@ -189,7 +345,7 @@ def inspect_google_aq_key(raw_key: str) -> tuple[AiKeyStatus, str | None]:
 
 
 def resolve_candidate_models(configured_model: str) -> list[str]:
-    """Ưu tiên `GEMINI_MODEL` từ `.env`, kèm fallback sang các model Gemini đang hoạt động."""
+    """Ưu tiên `GEMINI_MODEL` từ `.env`, kèm fallback 3.x đang sống và bỏ qua model cooldown."""
     env_override = os.environ.get("GEMINI_MODEL", "").strip()
     preferred = (env_override or configured_model or "").strip()
     if preferred.startswith("models/"):
@@ -205,7 +361,7 @@ def resolve_candidate_models(configured_model: str) -> list[str]:
 
     if not candidates:
         candidates.append(_DEFAULT_MODEL)
-    return candidates
+    return _prioritize_models(candidates)
 
 
 def _build_request_body(
@@ -265,11 +421,15 @@ def _friendly_error_message(reason: AiErrorReason | None) -> str:
     return "Trợ lý AI tạm bận nên chưa trả lời kịp. Bạn thử gửi lại sau vài giây nhé!"
 
 
-def _build_remaining_timeout(deadline: float) -> httpx.Timeout | None:
+def _build_remaining_timeout(
+    deadline: float,
+    *,
+    max_attempt_seconds: float = _PER_ATTEMPT_TIMEOUT_SECONDS,
+) -> httpx.Timeout | None:
     remaining = deadline - time.monotonic()
     if remaining <= 0.4:
         return None
-    read_timeout = min(_HARD_TIMEOUT_SECONDS, remaining)
+    read_timeout = min(max_attempt_seconds, _HARD_TIMEOUT_SECONDS, remaining)
     connect_timeout = min(_CONNECT_TIMEOUT_SECONDS, remaining)
     return httpx.Timeout(timeout=read_timeout, connect=connect_timeout)
 
@@ -549,13 +709,29 @@ async def call_gemini_customer_assistant_with_outcome(
     contents.append({"role": "user", "parts": [{"text": message}]})
 
     models_to_try = resolve_candidate_models(settings.GEMINI_MODEL)
+    tried_models: set[str] = set()
+    discovered_attempted = False
     deadline = time.monotonic() + _HARD_TIMEOUT_SECONDS
     last_reason: AiErrorReason = "UNKNOWN"
 
     async with httpx.AsyncClient(
         timeout=httpx.Timeout(timeout=_HARD_TIMEOUT_SECONDS, connect=_CONNECT_TIMEOUT_SECONDS)
     ) as client:
-        for model_name in models_to_try:
+        queue = list(models_to_try)
+        while queue or not discovered_attempted:
+            if not queue:
+                discovered_attempted = True
+                if last_reason != "MODEL_NOT_FOUND":
+                    break
+                extra = await _discover_live_flash_models(client, api_key, deadline, tried_models)
+                if not extra:
+                    break
+                queue.extend(extra)
+
+            model_name = queue.pop(0)
+            if model_name in tried_models:
+                continue
+            tried_models.add(model_name)
             url = f"{_GENAI_DEV_BASE}/{model_name}:generateContent"
             for structured in (True, False):
                 req_timeout = _build_remaining_timeout(deadline)
@@ -582,19 +758,23 @@ async def call_gemini_customer_assistant_with_outcome(
                         timeout=req_timeout,
                     )
                 except httpx.TimeoutException:
-                    logger.warning("Gemini timeout model=%s", model_name)
+                    logger.warning("Gemini timeout model=%s; failing over", model_name)
+                    _mark_model_cooldown(model_name, _TRANSIENT_COOLDOWN_SECONDS)
                     last_reason = "TIMEOUT"
-                    return GeminiChatOutcome(
-                        result=None,
-                        error_reason="TIMEOUT",
-                        error_detail=_friendly_error_message("TIMEOUT"),
-                    )
+                    if (deadline - time.monotonic()) < 1.5:
+                        return GeminiChatOutcome(
+                            result=None,
+                            error_reason="TIMEOUT",
+                            error_detail=_friendly_error_message("TIMEOUT"),
+                        )
+                    break
                 except httpx.HTTPError as exc:
                     logger.warning(
                         "Gemini network error model=%s err=%s",
                         model_name,
                         type(exc).__name__,
                     )
+                    _mark_model_cooldown(model_name, _TRANSIENT_COOLDOWN_SECONDS)
                     last_reason = "NETWORK_ERROR"
                     break
 
@@ -608,20 +788,33 @@ async def call_gemini_customer_assistant_with_outcome(
 
                 if response.status_code == 404:
                     logger.warning(
-                        "Gemini 404 model=%s detail=%s; trying next model",
+                        "Gemini 404 model=%s detail=%s; cooling down & trying next model",
                         model_name,
                         _extract_error_summary(response, api_key),
                     )
+                    _mark_model_cooldown(model_name, _NOT_FOUND_COOLDOWN_SECONDS)
                     last_reason = "MODEL_NOT_FOUND"
                     break
 
                 if response.status_code == 429:
                     logger.warning(
-                        "Gemini 429 model=%s detail=%s; trying next model",
+                        "Gemini 429 model=%s detail=%s; cooling down & trying next model",
                         model_name,
                         _extract_error_summary(response, api_key),
                     )
+                    _mark_model_cooldown(model_name, _TRANSIENT_COOLDOWN_SECONDS)
                     last_reason = "QUOTA_EXCEEDED"
+                    break
+
+                if response.status_code in (500, 502, 503, 504):
+                    logger.warning(
+                        "Gemini %s model=%s detail=%s; cooling down & trying next model",
+                        response.status_code,
+                        model_name,
+                        _extract_error_summary(response, api_key),
+                    )
+                    _mark_model_cooldown(model_name, _TRANSIENT_COOLDOWN_SECONDS)
+                    last_reason = "UNKNOWN"
                     break
 
                 if response.status_code in (401, 403):
@@ -662,6 +855,7 @@ async def call_gemini_customer_assistant_with_outcome(
                     last_reason = "EMPTY_RESPONSE"
                     continue
 
+                _mark_model_healthy(model_name)
                 reply_text, selected_ids = extracted
                 return GeminiChatOutcome(
                     result=GeminiChatResult(
@@ -761,13 +955,29 @@ async def call_gemini_vision_extract_dishes(
     }
 
     models_to_try = resolve_candidate_models(settings.GEMINI_MODEL)
+    tried_models: set[str] = set()
+    discovered_attempted = False
     deadline = time.monotonic() + _HARD_TIMEOUT_SECONDS
     last_reason: AiErrorReason = "UNKNOWN"
 
     async with httpx.AsyncClient(
         timeout=httpx.Timeout(timeout=_HARD_TIMEOUT_SECONDS, connect=_CONNECT_TIMEOUT_SECONDS)
     ) as client:
-        for model_name in models_to_try:
+        queue = list(models_to_try)
+        while queue or not discovered_attempted:
+            if not queue:
+                discovered_attempted = True
+                if last_reason != "MODEL_NOT_FOUND":
+                    break
+                extra = await _discover_live_flash_models(client, api_key, deadline, tried_models)
+                if not extra:
+                    break
+                queue.extend(extra)
+
+            model_name = queue.pop(0)
+            if model_name in tried_models:
+                continue
+            tried_models.add(model_name)
             req_timeout = _build_remaining_timeout(deadline)
             if req_timeout is None:
                 return GeminiVisionOutcome(
@@ -787,13 +997,18 @@ async def call_gemini_vision_extract_dishes(
                     timeout=req_timeout,
                 )
             except httpx.TimeoutException:
-                return GeminiVisionOutcome(
-                    dishes=[],
-                    error_reason="TIMEOUT",
-                    error_detail="AI đọc ảnh quá 15 giây nên đã tự dừng để chủ quán nhập tay.",
-                )
+                _mark_model_cooldown(model_name, _TRANSIENT_COOLDOWN_SECONDS)
+                last_reason = "TIMEOUT"
+                if (deadline - time.monotonic()) < 1.5:
+                    return GeminiVisionOutcome(
+                        dishes=[],
+                        error_reason="TIMEOUT",
+                        error_detail="AI đọc ảnh quá 15 giây nên đã tự dừng để chủ quán nhập tay.",
+                    )
+                continue
             except httpx.HTTPError as exc:
                 logger.warning("Gemini Vision network error err=%s", type(exc).__name__)
+                _mark_model_cooldown(model_name, _TRANSIENT_COOLDOWN_SECONDS)
                 last_reason = "NETWORK_ERROR"
                 continue
 
@@ -803,6 +1018,7 @@ async def call_gemini_vision_extract_dishes(
                 except ValueError:
                     last_reason = "EMPTY_RESPONSE"
                     continue
+                _mark_model_healthy(model_name)
                 dishes = _extract_vision_dishes(payload)
                 return GeminiVisionOutcome(dishes=dishes, model_used=model_name)
 
@@ -813,10 +1029,16 @@ async def call_gemini_vision_extract_dishes(
                     error_detail="Khóa API AI bị từ chối quyền truy cập Vision.",
                 )
             if response.status_code == 404:
+                _mark_model_cooldown(model_name, _NOT_FOUND_COOLDOWN_SECONDS)
                 last_reason = "MODEL_NOT_FOUND"
                 continue
             if response.status_code == 429:
+                _mark_model_cooldown(model_name, _TRANSIENT_COOLDOWN_SECONDS)
                 last_reason = "QUOTA_EXCEEDED"
+                continue
+            if response.status_code in (500, 502, 503, 504):
+                _mark_model_cooldown(model_name, _TRANSIENT_COOLDOWN_SECONDS)
+                last_reason = "UNKNOWN"
                 continue
             logger.warning(
                 "Gemini Vision status=%s model=%s detail=%s",
@@ -859,14 +1081,31 @@ async def test_gemini_aq_connection(settings: Settings) -> GeminiConnectionTestR
 
     key_kind = "AQ." if api_key.startswith("AQ.") else "AIza"
     models_to_try = resolve_candidate_models(settings.GEMINI_MODEL)
+    tried_models: set[str] = set()
+    discovered_attempted = False
     deadline = time.monotonic() + _HARD_TIMEOUT_SECONDS
     last_error = "Không nhận được phản hồi từ Google Gemini API."
     last_model: str | None = models_to_try[0] if models_to_try else None
+    saw_not_found = False
 
     async with httpx.AsyncClient(
         timeout=httpx.Timeout(timeout=_HARD_TIMEOUT_SECONDS, connect=_CONNECT_TIMEOUT_SECONDS)
     ) as client:
-        for model_name in models_to_try:
+        queue = list(models_to_try)
+        while queue or not discovered_attempted:
+            if not queue:
+                discovered_attempted = True
+                if not saw_not_found:
+                    break
+                extra = await _discover_live_flash_models(client, api_key, deadline, tried_models)
+                if not extra:
+                    break
+                queue.extend(extra)
+
+            model_name = queue.pop(0)
+            if model_name in tried_models:
+                continue
+            tried_models.add(model_name)
             req_timeout = _build_remaining_timeout(deadline)
             if req_timeout is None:
                 last_error = "Hết thời gian chờ kết nối Google Gemini API (15 giây)."
@@ -900,14 +1139,19 @@ async def test_gemini_aq_connection(settings: Settings) -> GeminiConnectionTestR
                     timeout=req_timeout,
                 )
             except httpx.TimeoutException:
+                _mark_model_cooldown(model_name, _TRANSIENT_COOLDOWN_SECONDS)
                 last_error = f"Quá thời gian phản hồi (>15 giây) khi gọi {model_name}."
-                break
+                if (deadline - time.monotonic()) < 1.5:
+                    break
+                continue
             except httpx.HTTPError as exc:
+                _mark_model_cooldown(model_name, _TRANSIENT_COOLDOWN_SECONDS)
                 last_error = f"Lỗi kết nối mạng tới Google API ({type(exc).__name__})."
                 continue
 
             latency_ms = int((time.perf_counter() - started) * 1000)
             if response.status_code == 200:
+                _mark_model_healthy(model_name)
                 return GeminiConnectionTestResult(
                     ok=True,
                     key_status=key_status,
@@ -918,6 +1162,11 @@ async def test_gemini_aq_connection(settings: Settings) -> GeminiConnectionTestR
                         f"bằng khóa {key_kind} ({latency_ms}ms)."
                     ),
                 )
+            if response.status_code == 404:
+                _mark_model_cooldown(model_name, _NOT_FOUND_COOLDOWN_SECONDS)
+                saw_not_found = True
+            elif response.status_code in (429, 500, 502, 503, 504):
+                _mark_model_cooldown(model_name, _TRANSIENT_COOLDOWN_SECONDS)
             last_error = (
                 f"HTTP {response.status_code} ({model_name}): "
                 f"{_extract_error_summary(response, api_key)}"

@@ -22,6 +22,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { toast as sonnerToast } from "sonner";
+import { useAdminOps } from "../../lib/admin-ops-context";
 import { IS_SANDBOX_ALLOWED, useAuth } from "../../lib/auth-context";
 import { formatVnd } from "../../lib/format";
 import {
@@ -47,6 +48,7 @@ interface AllocationConfigPageProps {
 
 export function AllocationConfigPage({ onOpenDeliveries }: AllocationConfigPageProps = {}) {
   const { api, session } = useAuth();
+  const { setCampuses: setGlobalCampuses } = useAdminOps();
   const isLive = Boolean(session && !session.isSandboxMode);
   const useSandboxData = Boolean(IS_SANDBOX_ALLOWED && session?.isSandboxMode);
 
@@ -70,6 +72,7 @@ export function AllocationConfigPage({ onOpenDeliveries }: AllocationConfigPageP
   );
   const [savingShipperId, setSavingShipperId] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(isLive);
+  const [seedingCampuses, setSeedingCampuses] = useState(false);
 
   const [feeRules, setFeeRules] = useState<DeliveryFeeRules>({ ...DEFAULT_DELIVERY_FEE_RULES });
   const [selectedSlotId, setSelectedSlotId] = useState(() =>
@@ -97,6 +100,7 @@ export function AllocationConfigPage({ onOpenDeliveries }: AllocationConfigPageP
         api.listSnapshots(),
       ]);
       setCampuses(campusesRes);
+      setGlobalCampuses(campusesRes);
       setStations(stationsRes);
       setSlots(slotsRes);
       if (slotsRes.length > 0) {
@@ -120,7 +124,29 @@ export function AllocationConfigPage({ onOpenDeliveries }: AllocationConfigPageP
     } finally {
       setLoading(false);
     }
-  }, [api, isLive]);
+  }, [api, isLive, setGlobalCampuses]);
+
+  async function handleSeedDefaultCampuses() {
+    if (!isLive) return;
+    setSeedingCampuses(true);
+    try {
+      const seedRes = await api.seedDefaultCampuses();
+      const campusesRes = await api.listCampuses();
+      setCampuses(campusesRes);
+      setGlobalCampuses(campusesRes);
+      sonnerToast.success(
+        seedRes.campuses_created > 0
+          ? `Đã khởi tạo ${seedRes.campuses_created} cơ sở LHU mặc định (tổng ${seedRes.total_campuses} cơ sở).`
+          : `Đã đồng bộ đủ ${seedRes.total_campuses} cơ sở LHU.`
+      );
+    } catch (err) {
+      sonnerToast.error(
+        err instanceof Error ? err.message : "Không thể khởi tạo 9 cơ sở LHU mặc định."
+      );
+    } finally {
+      setSeedingCampuses(false);
+    }
+  }
 
   useEffect(() => {
     void loadLiveAllocation();
@@ -265,7 +291,7 @@ export function AllocationConfigPage({ onOpenDeliveries }: AllocationConfigPageP
           </h1>
           <p className="mt-0.5 text-xs text-[#64748B] sm:text-sm">
             Gán trực tiếp Shipper ↔ Danh sách Cơ sở LHU bằng chip chọn nhanh và đóng băng cấu hình
-            đợt giao (`allocation_snapshots`).
+            đợt giao.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -313,6 +339,29 @@ export function AllocationConfigPage({ onOpenDeliveries }: AllocationConfigPageP
         </div>
       )}
 
+      {isLive && !loading && campuses.length === 0 && (
+        <div className="flex flex-col items-start justify-between gap-3 rounded-2xl border border-[#F6D599] bg-[#FEF3C7]/60 p-4 sm:flex-row sm:items-center">
+          <div>
+            <div className="text-sm font-extrabold text-[#7C2D12]">
+              Chưa có danh sách 9 cơ sở LHU trên hệ thống
+            </div>
+            <p className="mt-0.5 text-xs text-[#B45309]">
+              Bấm khởi tạo để tạo đủ Cơ sở 1–6, Khoa Dược (D), KTX (K) và TT GDTC (T) trước khi gắn
+              ghim bản đồ, tạo quán hoặc phân tuyến Shipper.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={seedingCampuses}
+            onClick={() => void handleSeedDefaultCampuses()}
+            className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-[#0A4396] px-4 text-xs font-extrabold text-white transition hover:bg-[#08357A] disabled:opacity-60"
+          >
+            <MapPin className="h-4 w-4" />
+            {seedingCampuses ? "Đang khởi tạo..." : "Khởi tạo 9 cơ sở LHU"}
+          </button>
+        </div>
+      )}
+
       {/* PHẦN 1: GÁN SHIPPER ↔ DANH SÁCH CƠ SỞ (CAMPUS-FIRST MULTI-SELECT CHIPS) */}
       <section className="rounded-3xl border border-[#E2E8F0] bg-white p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -323,7 +372,7 @@ export function AllocationConfigPage({ onOpenDeliveries }: AllocationConfigPageP
             </h2>
             <p className="mt-0.5 text-xs text-[#64748B]">
               Chọn nhiều cơ sở cho từng Shipper thay vì chia cố định. Mọi thay đổi được lưu trực
-              tiếp vào bảng `shipper_campuses` trước khi khóa Snapshot đợt.
+              tiếp trước khi khóa Snapshot đợt.
             </p>
           </div>
           <span className="rounded-full bg-[#DCFCE7] px-3 py-1 text-xs font-extrabold text-[#15803D]">

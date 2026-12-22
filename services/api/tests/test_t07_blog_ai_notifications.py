@@ -337,19 +337,21 @@ async def test_gemini_json_extraction_and_hallucination_guardrail(
     assert inspect_google_aq_key("")[0] == "MISSING"
     assert inspect_google_aq_key("legacy_bad_key_01234567890123456789")[0] == "INVALID_PREFIX"
 
-    # Model cũ/sai tên tự chuyển sang danh sách thực tế; env GEMINI_MODEL được ưu tiên
+    # Model cũ đã ngừng phục vụ tự chuyển sang danh sách 3.x đang sống; env GEMINI_MODEL ưu tiên
+    gc.reset_model_health_cache()
     monkeypatch.delenv("GEMINI_MODEL", raising=False)
-    resolved_stale = resolve_candidate_models("gemini-3.5-flash-lite")
-    assert resolved_stale[0] == "gemini-2.5-flash"
-    assert "gemini-2.0-flash" in resolved_stale
-    assert "gemini-2.5-flash-lite" in resolved_stale
+    resolved_stale = resolve_candidate_models("gemini-2.5-flash")
+    assert resolved_stale[0] == "gemini-3.1-flash-lite"
+    assert "gemini-3.5-flash-lite" in resolved_stale
+    assert "gemini-flash-lite-latest" in resolved_stale
+    assert "gemini-2.0-flash" not in resolved_stale
 
-    monkeypatch.setenv("GEMINI_MODEL", "gemini-2.0-flash")
-    resolved_env = resolve_candidate_models("gemini-2.5-flash")
-    assert resolved_env[0] == "gemini-2.0-flash"
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+    resolved_env = resolve_candidate_models("gemini-3.1-flash-lite")
+    assert resolved_env[0] == "gemini-3.5-flash-lite"
     monkeypatch.delenv("GEMINI_MODEL", raising=False)
 
-    # Test timeout cứng trả về GeminiChatOutcome lỗi gọn, không treo/crash
+    # Test timeout từng model tự failover qua toàn bộ fallback rồi mới trả TIMEOUT gọn
     async def _timeout_post(self: object, *_args: object, **_kwargs: object) -> httpx.Response:
         raise httpx.ReadTimeout("simulated timeout")
 
@@ -367,6 +369,7 @@ async def test_gemini_json_extraction_and_hallucination_guardrail(
     assert timeout_outcome.result is None
     assert timeout_outcome.error_reason == "TIMEOUT"
     assert "15 giây" in (timeout_outcome.error_detail or "")
+    gc.reset_model_health_cache()
 
     # Test connection test không lộ API key trong thông điệp lỗi
     conn_res = await gc.test_gemini_aq_connection(
@@ -380,6 +383,127 @@ async def test_gemini_json_extraction_and_hallucination_guardrail(
     assert conn_res.key_status == "CONFIGURED_AQ"
     assert sample_aiza_key not in conn_res.detail
     assert "15 giây" in conn_res.detail
+    gc.reset_model_health_cache()
+
+    # Test tự chữa lành: 404 toàn bộ fallback -> tự gọi GET /v1beta/models tìm model sống
+    post_models_seen: list[str] = []
+
+    async def _discovery_post(
+        self: object, url: str, *_args: object, **_kwargs: object
+    ) -> httpx.Response:
+        model_id = str(url).split("/models/")[1].split(":")[0]
+        post_models_seen.append(model_id)
+        if model_id == "gemini-9.9-flash-lite":
+            return httpx.Response(
+                200,
+                json={
+                    "candidates": [
+                        {
+                            "content": {
+                                "parts": [
+                                    {
+                                        "text": (
+                                            '{"reply":"Hôm nay có cơm sườn ngon lắm bạn ơi!",'
+                                            '"selected_product_ids":[]}'
+                                        )
+                                    }
+                                ]
+                            }
+                        }
+                    ]
+                },
+            )
+        return httpx.Response(
+            404, json={"error": {"status": "NOT_FOUND", "message": "model retired"}}
+        )
+
+    async def _discovery_get(
+        self: object, url: str, *_args: object, **_kwargs: object
+    ) -> httpx.Response:
+        assert "/v1beta/models" in str(url)
+        return httpx.Response(
+            200,
+            json={
+                "models": [
+                    {
+                        "name": "models/gemini-9.9-flash-lite-tts",
+                        "supportedGenerationMethods": ["generateContent"],
+                    },
+                    {
+                        "name": "models/gemini-9.9-flash-lite",
+                        "supportedGenerationMethods": ["generateContent"],
+                    },
+                ]
+            },
+        )
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", _discovery_post)
+    monkeypatch.setattr(httpx.AsyncClient, "get", _discovery_get)
+    discovered_outcome = await gc.call_gemini_customer_assistant_with_outcome(
+        settings=Settings(
+            APP_ENV="development",
+            GEMINI_API_KEY=sample_aiza_key,
+            DATABASE_URL="sqlite+aiosqlite:///:memory:",
+        ),
+        message="nay có món gì ngon bạn nhỉ",
+        history=[],
+        knowledge=SiteKnowledgeSnapshot(),
+    )
+    assert discovered_outcome.result is not None
+    assert discovered_outcome.result.model_used == "gemini-9.9-flash-lite"
+    assert "gemini-9.9-flash-lite" in post_models_seen
+    assert "gemini-9.9-flash-lite-tts" not in post_models_seen
+    gc.reset_model_health_cache()
+
+    # Test failover khi model đầu timeout/503 -> chuyển ngay sang model kế tiếp
+    failover_calls: list[str] = []
+
+    async def _failover_post(
+        self: object, url: str, *_args: object, **_kwargs: object
+    ) -> httpx.Response:
+        model_id = str(url).split("/models/")[1].split(":")[0]
+        failover_calls.append(model_id)
+        if model_id == "gemini-3.1-flash-lite":
+            return httpx.Response(
+                503, json={"error": {"status": "UNAVAILABLE", "message": "high demand"}}
+            )
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {
+                                    "text": (
+                                        '{"reply":"Trưa nay ăn cơm tấm Cô A nhé!",'
+                                        '"selected_product_ids":[]}'
+                                    )
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+        )
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", _failover_post)
+    fo_outcome = await gc.call_gemini_customer_assistant_with_outcome(
+        settings=Settings(
+            APP_ENV="development",
+            GEMINI_API_KEY=sample_aiza_key,
+            DATABASE_URL="sqlite+aiosqlite:///:memory:",
+        ),
+        message="ăn gì trưa nay",
+        history=[],
+        knowledge=SiteKnowledgeSnapshot(),
+    )
+    assert fo_outcome.result is not None
+    assert fo_outcome.result.model_used == "gemini-3.5-flash-lite"
+    assert failover_calls[:2] == ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"]
+    # Lượt sau phải ưu tiên thẳng model khỏe gần nhất, không tốn gọi lại model 503
+    assert resolve_candidate_models("gemini-3.1-flash-lite")[0] == "gemini-3.5-flash-lite"
+    gc.reset_model_health_cache()
 
     body_structured = _build_request_body(
         system_instruction="test",
@@ -527,7 +651,7 @@ async def test_admin_dynamic_ai_quota_minute_day_and_toggle(
     assert cfg_res.status_code == 200
     cfg_data = cfg_res.json()["data"]
     assert cfg_data["enabled"] is True
-    assert cfg_data["active_model"] == "gemini-2.5-flash"
+    assert cfg_data["active_model"] == "gemini-3.1-flash-lite"
     assert cfg_data["used_this_minute_global"] == 0
     assert cfg_data["used_today_global"] == 0
 

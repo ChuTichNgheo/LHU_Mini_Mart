@@ -64,9 +64,9 @@ class Settings(BaseSettings):
     GOOGLE_CLIENT_ID: str = ""
     SEPAY_API_KEY: str = ""
     SEPAY_WEBHOOK_SECRET: str = ""
-    # Chuẩn Google AI Studio Auth Key mới (bắt đầu bằng "AQ.")
+    # Chuẩn Google AI Studio Auth Key mới (AQ.) hoặc API key AIza...
     GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
+    GEMINI_MODEL: str = "gemini-3.1-flash-lite"
     OLLAMA_BASE_URL: str = "http://localhost:11434"
 
     # Hạn mức mặc định cho Trợ lý AI (Admin có thể ghi đè động trong site_settings bất cứ lúc nào)

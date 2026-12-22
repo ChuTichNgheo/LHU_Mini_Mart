@@ -45,7 +45,7 @@ Mẫu chuẩn nằm tại [services/api/.env.example](file:///d:/Projects/LHU%20
 - **Khi muốn tách lưu trữ sang Cloudflare R2:** Đổi `MEDIA_STORAGE_BACKEND=r2` → vào Cloudflare Dashboard → **R2 Object Storage** → tạo bucket, bật Public URL và tạo API Token (Read & Write) để điền 5 biến `R2_*`.
 
 ### F. AI Chatbot Toàn Web & Hạn mức Lượt gọi (`GEMINI_API_KEY`, `GEMINI_MODEL`)
-- **Khóa chuẩn Google AI Studio (`AQ.`):** Vào Google AI Studio → **Get API Key** → tạo khóa mới bắt đầu bằng **`AQ.`** và điền vào `GEMINI_API_KEY` (hệ thống chỉ chấp nhận khóa `AQ.` gọi thẳng `generativelanguage.googleapis.com` qua header `x-goog-api-key`, tự bỏ qua định dạng khóa cũ gây lỗi). Model mặc định: `gemini-3.5-flash-lite` (tự dự phòng `gemini-flash-lite-latest`, `gemini-3.1-flash-lite`).
+- **Khóa chuẩn Google AI Studio (`AIza...` hoặc `AQ.`):** Vào Google AI Studio → **Get API Key** → điền vào `GEMINI_API_KEY` (gọi thẳng `generativelanguage.googleapis.com` qua header `x-goog-api-key`). Model mặc định: **`gemini-3.1-flash-lite`** (dự phòng `gemini-3.5-flash-lite`, `gemini-flash-lite-latest`, `gemini-flash-latest`). Hệ thống có **tự chữa lành**: cooldown tự động cho model bị `404`/`429`/`503`/timeout, timeout mỗi lượt 7s (tổng 15s), và tự dò `GET /v1beta/models` nếu toàn bộ model cấu hình bị ngừng phục vụ.
 - **Điều chỉnh hạn mức lượt gọi AI (1 phút / 1 ngày):** Đăng nhập **Admin → Dev Console** → mục **Trợ lý AI Toàn Web & Hạn mức Lượt gọi** để bật/tắt AI, bấm **Test kết nối AI** 1 chạm, xem lượt đã dùng thực tế và điều chỉnh 4 mức trần (*Mỗi khách / 1 phút*, *Mỗi khách / 1 ngày*, *Toàn sàn / 1 phút*, *Toàn sàn / 1 ngày*) theo thời điểm mà không cần khởi động lại server.
 - **Self-hosted (0đ trên máy mạnh):** Cài Ollama và điền `OLLAMA_BASE_URL`.
 
@@ -71,6 +71,7 @@ Chi tiết cấu hình DNS, Docker Compose và Caddy Auto-HTTPS nằm tại [dep
    ```bash
    docker compose --env-file deploy/.env.production exec api alembic upgrade head
    ```
+   *(Khi API khởi động ngoài môi trường `test`, hệ thống tự tạo idempotent tài khoản Super Admin từ 3 biến `ADMIN_*` và tự seed đủ **9 cơ sở LHU mặc định** `1–6, D, K, T` nếu bảng `campuses` đang rỗng. Nếu cần khởi tạo lại trên DB trắng, Admin có thể bấm nút **Khởi tạo 9 cơ sở LHU** ngay trong modal **Tạo Quán** hoặc trang **Cơ sở & Trạm**.)*
 5. Kiểm tra sức khỏe:
    ```bash
    curl https://api.<domain>/health

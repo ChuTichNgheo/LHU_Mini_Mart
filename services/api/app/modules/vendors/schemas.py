@@ -38,7 +38,7 @@ class VendorCreate(BaseModel):
     cover_image_url: str | None = Field(default=None, max_length=500)
     story: str | None = Field(default=None, max_length=600)
     vendor_type: VendorType = VendorType.PARTNER
-    campus_ids: list[uuid.UUID] = Field(default_factory=list, max_length=50)
+    campus_ids: list[uuid.UUID] = Field(..., min_length=1, max_length=50)
     confirmation_mode: VendorConfirmationMode = VendorConfirmationMode.SELF_MANAGED
     vendor_status: VendorStatus = VendorStatus.OPEN
     total_portions_per_slot: int = Field(default=50, ge=0, le=5000)
@@ -47,6 +47,13 @@ class VendorCreate(BaseModel):
     map_y: float | None = Field(default=None, ge=-90.0, le=90.0, allow_inf_nan=False)
     is_pinned: bool = False
 
+    @field_validator("campus_ids")
+    @classmethod
+    def check_campus_ids_non_empty(cls, value: list[uuid.UUID]) -> list[uuid.UUID]:
+        if not value:
+            raise ValueError("Vui lòng chọn ít nhất 1 cơ sở phục vụ")
+        return value
+
     @model_validator(mode="after")
     def check_coords(self) -> VendorCreate:
         validate_wgs84_pair(self.map_x, self.map_y, is_pinned=self.is_pinned)
@@ -54,7 +61,14 @@ class VendorCreate(BaseModel):
 
 
 class VendorCampusesUpdate(BaseModel):
-    campus_ids: list[uuid.UUID] = Field(default_factory=list, max_length=50)
+    campus_ids: list[uuid.UUID] = Field(..., min_length=1, max_length=50)
+
+    @field_validator("campus_ids")
+    @classmethod
+    def check_campus_ids_non_empty(cls, value: list[uuid.UUID]) -> list[uuid.UUID]:
+        if not value:
+            raise ValueError("Vui lòng chọn ít nhất 1 cơ sở phục vụ")
+        return value
 
 
 class VendorOut(BaseModel):
@@ -146,13 +160,20 @@ class VendorAccountProvisionRequest(BaseModel):
     name: str = Field(..., min_length=2, max_length=120)
     short_name: str = Field(..., min_length=2, max_length=32)
     vendor_type: VendorType = VendorType.PARTNER
-    campus_ids: list[uuid.UUID] = Field(default_factory=list, max_length=50)
+    campus_ids: list[uuid.UUID] = Field(..., min_length=1, max_length=50)
     confirmation_mode: VendorConfirmationMode = VendorConfirmationMode.SELF_MANAGED
     total_portions_per_slot: int = Field(default=50, ge=0, le=5000)
     current_commission_rate: float = Field(default=0.05, ge=0.0, le=0.5)
     map_x: float | None = Field(default=None, ge=-180.0, le=180.0, allow_inf_nan=False)
     map_y: float | None = Field(default=None, ge=-90.0, le=90.0, allow_inf_nan=False)
     is_pinned: bool = False
+
+    @field_validator("campus_ids")
+    @classmethod
+    def check_campus_ids_non_empty(cls, value: list[uuid.UUID]) -> list[uuid.UUID]:
+        if not value:
+            raise ValueError("Vui lòng chọn ít nhất 1 cơ sở phục vụ")
+        return value
 
     @model_validator(mode="after")
     def check_coords(self) -> VendorAccountProvisionRequest:

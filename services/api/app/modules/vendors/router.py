@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.cache_sync import apply_no_store_headers
 from app.core.database import get_db
 from app.core.errors import ApiResponse
 from app.core.geo import MapPinUpdate
@@ -38,12 +39,14 @@ router = APIRouter(prefix="/api/v1/vendors", tags=["Vendors"])
 @router.get("", response_model=ApiResponse[list[VendorOut]])
 async def get_vendors(
     request: Request,
+    response: Response,
     campus_id: uuid.UUID | None = Query(default=None),
     vendor_status: VendorStatus | None = Query(default=None),
     vendor_type: VendorType | None = Query(default=None),
     is_pinned: bool | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
 ) -> ApiResponse[list[VendorOut]]:
+    apply_no_store_headers(response)
     data = await service.list_vendors(
         db,
         campus_id=campus_id,
@@ -82,10 +85,12 @@ async def get_my_vendor(
 @router.get("/admin/accounts", response_model=ApiResponse[list[AdminVendorAccountOut]])
 async def get_admin_vendor_accounts(
     request: Request,
+    response: Response,
     vendor_type: VendorType | None = Query(default=None),
     _admin: CurrentUser = Depends(require_roles(UserRole.ADMIN)),
     db: AsyncSession = Depends(get_db),
 ) -> ApiResponse[list[AdminVendorAccountOut]]:
+    apply_no_store_headers(response)
     data = await service.list_admin_vendor_accounts(db, vendor_type=vendor_type)
     return ApiResponse(data=data, request_id=getattr(request.state, "request_id", None))
 

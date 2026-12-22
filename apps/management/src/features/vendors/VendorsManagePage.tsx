@@ -26,6 +26,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { useAdminOps } from "../../lib/admin-ops-context";
 import { IS_SANDBOX_ALLOWED, useAuth } from "../../lib/auth-context";
 import {
   SANDBOX_CAMPUSES,
@@ -126,6 +127,7 @@ interface IssuedCredentialModalState {
 
 export function VendorsManagePage() {
   const { api, session } = useAuth();
+  const { setCampuses: setGlobalCampuses } = useAdminOps();
   const isLive = Boolean(session && !session.isSandboxMode);
   const useSandboxData = Boolean(IS_SANDBOX_ALLOWED && session?.isSandboxMode);
 
@@ -136,6 +138,7 @@ export function VendorsManagePage() {
     useSandboxData ? SANDBOX_CAMPUSES : []
   );
   const [loading, setLoading] = useState<boolean>(isLive);
+  const [seedingCampuses, setSeedingCampuses] = useState(false);
   const [typeFilter, setTypeFilter] = useState<"ALL" | VendorType>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [busyVendorId, setBusyVendorId] = useState<string | null>(null);
@@ -184,6 +187,7 @@ export function VendorsManagePage() {
       ]);
       setItems(accountsRes);
       setCampuses(campusesRes);
+      setGlobalCampuses(campusesRes);
       if (campusesRes.length > 0) {
         const activeIds = campusesRes.filter((c) => c.status === "ACTIVE").map((c) => c.id);
         const fallbackIds = activeIds.length > 0 ? activeIds : [campusesRes[0]!.id];
@@ -200,7 +204,39 @@ export function VendorsManagePage() {
     } finally {
       setLoading(false);
     }
-  }, [api, isLive, useSandboxData]);
+  }, [api, isLive, setGlobalCampuses, useSandboxData]);
+
+  async function handleSeedDefaultCampuses() {
+    if (!isLive) return;
+    setSeedingCampuses(true);
+    try {
+      const seedRes = await api.seedDefaultCampuses();
+      const campusesRes = await api.listCampuses();
+      setCampuses(campusesRes);
+      setGlobalCampuses(campusesRes);
+      const activeIds = campusesRes.filter((c) => c.status === "ACTIVE").map((c) => c.id);
+      const fallbackIds =
+        activeIds.length > 0 ? activeIds : campusesRes.slice(0, 1).map((c) => c.id);
+      if (fallbackIds.length > 0) {
+        setFormState((prev) => ({
+          ...prev,
+          campus_ids: prev.campus_ids.length > 0 ? prev.campus_ids : fallbackIds,
+        }));
+        if (editCampusesTarget) {
+          setEditCampusIds((prev) => (prev.length > 0 ? prev : fallbackIds));
+        }
+      }
+      toast.success(
+        seedRes.campuses_created > 0
+          ? `Đã khởi tạo ${seedRes.campuses_created} cơ sở LHU mặc định (tổng ${seedRes.total_campuses} cơ sở).`
+          : `Đã đồng bộ đủ ${seedRes.total_campuses} cơ sở LHU.`
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Không thể khởi tạo 9 cơ sở LHU mặc định.");
+    } finally {
+      setSeedingCampuses(false);
+    }
+  }
 
   useEffect(() => {
     void loadData();
@@ -938,13 +974,19 @@ export function VendorsManagePage() {
                   </label>
                   <select
                     value={formState.vendor_type}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const nextType = e.target.value as VendorType;
                       setFormState((s) => ({
                         ...s,
-                        vendor_type: e.target.value as VendorType,
-                        commission_percent: e.target.value === "LHU_INTERNAL" ? 0 : s.commission_percent,
-                      }))
-                    }
+                        vendor_type: nextType,
+                        commission_percent:
+                          nextType === "LHU_INTERNAL"
+                            ? 0
+                            : s.commission_percent === 0
+                              ? 5
+                              : s.commission_percent,
+                      }));
+                    }}
                     className="mt-1 h-10 w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-sm text-[#111827] focus:border-[#0A4396] focus:bg-white focus:outline-none"
                   >
                     <option value="PARTNER">Quán đối tác quanh LHU (5%)</option>
@@ -955,62 +997,84 @@ export function VendorsManagePage() {
                 <div className="sm:col-span-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <label className="block text-xs font-bold text-[#111827]">
-                      Cơ sở phục vụ (`vendor_campuses`) * · Đã chọn {formState.campus_ids.length}
+                      Cơ sở phục vụ * · Đã chọn {formState.campus_ids.length}
                     </label>
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
+                        disabled={activeCampusIds.length === 0}
                         onClick={() =>
                           setFormState((s) => ({ ...s, campus_ids: [...activeCampusIds] }))
                         }
-                        className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#BBF7D0] bg-[#DCFCE7] px-2.5 text-[11px] font-extrabold text-[#15803D] transition hover:bg-[#16A34A] hover:text-white"
+                        className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#BBF7D0] bg-[#DCFCE7] px-2.5 text-[11px] font-extrabold text-[#15803D] transition hover:bg-[#16A34A] hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <CheckCheck className="h-3 w-3" />
                         Tất cả cơ sở đang mở
                       </button>
                       <button
                         type="button"
+                        disabled={formState.campus_ids.length === 0}
                         onClick={() => setFormState((s) => ({ ...s, campus_ids: [] }))}
-                        className="h-7 rounded-lg border border-[#E2E8F0] bg-white px-2 text-[11px] font-bold text-[#64748B] hover:text-[#111827]"
+                        className="h-7 rounded-lg border border-[#E2E8F0] bg-white px-2 text-[11px] font-bold text-[#64748B] hover:text-[#111827] disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         Xóa chọn
                       </button>
                     </div>
                   </div>
                   <div className="mt-2 flex flex-wrap gap-1.5 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-2.5">
-                    {campuses.map((c) => {
-                      const checked = formState.campus_ids.includes(c.id);
-                      return (
-                        <button
-                          key={c.id}
-                          type="button"
-                          aria-pressed={checked}
-                          onClick={() =>
-                            setFormState((s) => ({
-                              ...s,
-                              campus_ids: toggleCampusSelection(s.campus_ids, c.id),
-                            }))
-                          }
-                          className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-xs font-extrabold transition ${
-                            checked
-                              ? "border-[#0A4396] bg-[#0A4396] text-white"
-                              : "border-[#E2E8F0] bg-white text-[#111827] hover:border-[#0A4396]"
-                          }`}
-                        >
-                          <span
-                            className={`h-2 w-2 rounded-full ${
-                              c.status === "ACTIVE"
-                                ? "bg-[#16A34A]"
-                                : c.status === "COMING_SOON"
-                                  ? "bg-[#D97706]"
-                                  : "bg-[#94A3B8]"
+                    {campuses.length === 0 ? (
+                      <div className="flex w-full flex-col items-start justify-between gap-2 py-1 sm:flex-row sm:items-center">
+                        <p className="text-xs font-medium text-[#64748B]">
+                          Chưa có cơ sở LHU nào trên hệ thống. Bấm nút bên cạnh để khởi tạo đủ 9 cơ
+                          sở mặc định (CS 1–6, Dược, KTX, GDTC).
+                        </p>
+                        {isLive && (
+                          <button
+                            type="button"
+                            disabled={seedingCampuses}
+                            onClick={() => void handleSeedDefaultCampuses()}
+                            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-[#0A4396] px-3 text-xs font-extrabold text-white transition hover:bg-[#08357A] disabled:opacity-60"
+                          >
+                            <MapPin className="h-3.5 w-3.5" />
+                            {seedingCampuses ? "Đang khởi tạo..." : "Khởi tạo 9 cơ sở LHU"}
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      campuses.map((c) => {
+                        const checked = formState.campus_ids.includes(c.id);
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            aria-pressed={checked}
+                            onClick={() =>
+                              setFormState((s) => ({
+                                ...s,
+                                campus_ids: toggleCampusSelection(s.campus_ids, c.id),
+                              }))
+                            }
+                            className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-xs font-extrabold transition ${
+                              checked
+                                ? "border-[#0A4396] bg-[#0A4396] text-white"
+                                : "border-[#E2E8F0] bg-white text-[#111827] hover:border-[#0A4396]"
                             }`}
-                          />
-                          <span>{formatCampusCardCode(c.short_code)}</span>
-                          {checked && <Check className="h-3 w-3 text-[#93C5FD]" />}
-                        </button>
-                      );
-                    })}
+                          >
+                            <span
+                              className={`h-2 w-2 rounded-full ${
+                                c.status === "ACTIVE"
+                                  ? "bg-[#16A34A]"
+                                  : c.status === "COMING_SOON"
+                                    ? "bg-[#D97706]"
+                                    : "bg-[#94A3B8]"
+                              }`}
+                            />
+                            <span>{formatCampusCardCode(c.short_code)}</span>
+                            {checked && <Check className="h-3 w-3 text-[#93C5FD]" />}
+                          </button>
+                        );
+                      })
+                    )}
                   </div>
                   <div className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-[#B45309]">
                     <MapPinOff className="h-3.5 w-3.5" />
@@ -1191,56 +1255,78 @@ export function VendorsManagePage() {
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
+                    disabled={activeCampusIds.length === 0}
                     onClick={() => setEditCampusIds([...activeCampusIds])}
-                    className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#BBF7D0] bg-[#DCFCE7] px-2.5 text-[11px] font-extrabold text-[#15803D] transition hover:bg-[#16A34A] hover:text-white"
+                    className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#BBF7D0] bg-[#DCFCE7] px-2.5 text-[11px] font-extrabold text-[#15803D] transition hover:bg-[#16A34A] hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <CheckCheck className="h-3 w-3" />
                     Tất cả cơ sở đang mở
                   </button>
                   <button
                     type="button"
+                    disabled={editCampusIds.length === 0}
                     onClick={() => setEditCampusIds([])}
-                    className="h-7 rounded-lg border border-[#E2E8F0] bg-white px-2 text-[11px] font-bold text-[#64748B]"
+                    className="h-7 rounded-lg border border-[#E2E8F0] bg-white px-2 text-[11px] font-bold text-[#64748B] disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     Xóa chọn
                   </button>
                 </div>
               </div>
 
-              <div className="mt-2.5 grid grid-cols-3 gap-2">
-                {campuses.map((c) => {
-                  const checked = editCampusIds.includes(c.id);
-                  return (
+              {campuses.length === 0 ? (
+                <div className="mt-2.5 flex flex-col items-start justify-between gap-2 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 sm:flex-row sm:items-center">
+                  <p className="text-xs font-medium text-[#64748B]">
+                    Chưa có cơ sở LHU nào trên hệ thống. Khởi tạo 9 cơ sở mặc định để gán cho gian
+                    hàng.
+                  </p>
+                  {isLive && (
                     <button
-                      key={c.id}
                       type="button"
-                      aria-pressed={checked}
-                      onClick={() =>
-                        setEditCampusIds((prev) => toggleCampusSelection(prev, c.id))
-                      }
-                      className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-extrabold transition ${
-                        checked
-                          ? "border-[#0A4396] bg-[#0A4396] text-white"
-                          : "border-[#E2E8F0] bg-[#F8FAFC] text-[#111827] hover:border-[#0A4396]"
-                      }`}
+                      disabled={seedingCampuses}
+                      onClick={() => void handleSeedDefaultCampuses()}
+                      className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-[#0A4396] px-3 text-xs font-extrabold text-white transition hover:bg-[#08357A] disabled:opacity-60"
                     >
-                      <span className="inline-flex items-center gap-1.5">
-                        <span
-                          className={`h-2 w-2 rounded-full ${
-                            c.status === "ACTIVE"
-                              ? "bg-[#16A34A]"
-                              : c.status === "COMING_SOON"
-                                ? "bg-[#D97706]"
-                                : "bg-[#94A3B8]"
-                          }`}
-                        />
-                        {formatCampusCardCode(c.short_code)}
-                      </span>
-                      {checked && <Check className="h-3.5 w-3.5 text-[#93C5FD]" />}
+                      <MapPin className="h-3.5 w-3.5" />
+                      {seedingCampuses ? "Đang khởi tạo..." : "Khởi tạo 9 cơ sở LHU"}
                     </button>
-                  );
-                })}
-              </div>
+                  )}
+                </div>
+              ) : (
+                <div className="mt-2.5 grid grid-cols-3 gap-2">
+                  {campuses.map((c) => {
+                    const checked = editCampusIds.includes(c.id);
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        aria-pressed={checked}
+                        onClick={() =>
+                          setEditCampusIds((prev) => toggleCampusSelection(prev, c.id))
+                        }
+                        className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-extrabold transition ${
+                          checked
+                            ? "border-[#0A4396] bg-[#0A4396] text-white"
+                            : "border-[#E2E8F0] bg-[#F8FAFC] text-[#111827] hover:border-[#0A4396]"
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-1.5">
+                          <span
+                            className={`h-2 w-2 rounded-full ${
+                              c.status === "ACTIVE"
+                                ? "bg-[#16A34A]"
+                                : c.status === "COMING_SOON"
+                                  ? "bg-[#D97706]"
+                                  : "bg-[#94A3B8]"
+                            }`}
+                          />
+                          {formatCampusCardCode(c.short_code)}
+                        </span>
+                        {checked && <Check className="h-3.5 w-3.5 text-[#93C5FD]" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             <div className="mt-5 flex justify-end gap-2">

@@ -15,6 +15,7 @@ import { SANDBOX_CAMPUSES } from "./sandbox-data";
 interface AdminOpsContextValue {
   readonly campuses: Campus[];
   readonly setCampuses: React.Dispatch<React.SetStateAction<Campus[]>>;
+  readonly refreshCampuses: () => Promise<void>;
   readonly toggleCampusQuickStatus: (campus: Campus) => Promise<void>;
   readonly togglingCampusId: string | null;
   readonly searchQuery: string;
@@ -109,6 +110,7 @@ export function AdminOpsProvider({ children }: { readonly children: ReactNode })
     () => ({
       campuses,
       setCampuses,
+      refreshCampuses,
       toggleCampusQuickStatus,
       togglingCampusId,
       searchQuery,
@@ -120,6 +122,7 @@ export function AdminOpsProvider({ children }: { readonly children: ReactNode })
     }),
     [
       campuses,
+      refreshCampuses,
       toggleCampusQuickStatus,
       togglingCampusId,
       searchQuery,

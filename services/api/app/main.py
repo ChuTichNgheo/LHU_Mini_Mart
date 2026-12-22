@@ -83,6 +83,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     type(exc).__name__,
                     exc,
                 )
+        if cfg.APP_ENV != "test":
+            try:
+                from app.modules.campuses.service import ensure_default_campuses
+
+                campus_res = await ensure_default_campuses(cfg)
+                logger.info(
+                    "Default campuses check: created=%s total=%s",
+                    campus_res.campuses_created,
+                    campus_res.total_campuses,
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "Default campuses check skipped/failed (%s): %s",
+                    type(exc).__name__,
+                    exc,
+                )
         if cfg.ENABLE_BACKGROUND_SCHEDULER and cfg.APP_ENV != "test":
             ops_scheduler.start()
         try:

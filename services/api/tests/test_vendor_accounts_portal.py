@@ -189,3 +189,43 @@ async def test_admin_provision_lock_unlock_reset_and_vendor_kds_feed(
         json={"email": "comtamcoa@lhu-partner.vn", "password": new_password},
     )
     assert new_login.status_code == 200
+
+
+async def test_ensure_default_campuses_and_provision_validation(
+    client: AsyncClient, vendor_acct_settings: Settings
+) -> None:
+    from app.modules.campuses.service import ensure_default_campuses
+
+    admin_hdrs = _admin_headers(vendor_acct_settings)
+
+    # 1. ensure_default_campuses chạy idempotent (lần 1 tạo 9, lần 2 tạo 0)
+    first = await ensure_default_campuses(vendor_acct_settings)
+    assert first.campuses_created == 9
+    assert first.total_campuses == 9
+
+    second = await ensure_default_campuses(vendor_acct_settings)
+    assert second.campuses_created == 0
+    assert second.total_campuses == 9
+
+    # 2. Danh sách vendors & admin/accounts có header chống cache HTTP
+    v_res = await client.get("/api/v1/vendors")
+    assert v_res.status_code == 200
+    assert "no-store" in v_res.headers.get("cache-control", "")
+
+    a_res = await client.get("/api/v1/vendors/admin/accounts", headers=admin_hdrs)
+    assert a_res.status_code == 200
+    assert "no-store" in a_res.headers.get("cache-control", "")
+
+    # 3. Provision không chọn cơ sở nào -> 422
+    empty_campus_res = await client.post(
+        "/api/v1/vendors/admin/provision",
+        headers=admin_hdrs,
+        json={
+            "owner_full_name": "Quán Không Cơ Sở",
+            "owner_email": "nocampus@lhu-partner.vn",
+            "name": "Quán Không Cơ Sở",
+            "short_name": "NoCS",
+            "campus_ids": [],
+        },
+    )
+    assert empty_campus_res.status_code == 422

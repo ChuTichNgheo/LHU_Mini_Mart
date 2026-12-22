@@ -102,6 +102,12 @@ export const CampusBulkStatusUpdateSchema = z.object({
 });
 export type CampusBulkStatusUpdate = z.infer<typeof CampusBulkStatusUpdateSchema>;
 
+export const SeedCampusesResultSchema = z.object({
+  campuses_created: z.number().int().min(0),
+  total_campuses: z.number().int().min(0),
+});
+export type SeedCampusesResult = z.infer<typeof SeedCampusesResultSchema>;
+
 export const CampusSchema = z.object({
   id: UuidSchema,
   short_code: CampusShortCodeSchema,

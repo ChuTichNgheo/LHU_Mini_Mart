@@ -9,6 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_audit_log
 from app.core.cache_sync import invalidate_campuses_cache, trigger_customer_revalidate
+from app.core.config import Settings, get_settings
+from app.core.database import db_manager
 from app.core.errors import BadRequestError, ConflictError, NotFoundError
 from app.core.events import OPS_LIVE_CHANNEL, event_bus
 from app.core.geo import MapPinUpdate, validate_wgs84_pair
@@ -271,8 +273,7 @@ async def update_campus_pin(
     return CampusOut.model_validate(campus)
 
 
-async def seed_default_lhu_campuses(db: AsyncSession, admin: CurrentUser) -> SeedCampusesResult:
-    """Seed idempotent đủ 9 điểm LHU (1-6, D, K, T) theo kiến trúc Campus-First (không còn Zone)."""
+async def _insert_missing_default_campuses(db: AsyncSession) -> int:
     campuses_created = 0
     for short_code, name, status_val in _DEFAULT_LHU_CAMPUSES:
         existing_campus = (
@@ -289,6 +290,35 @@ async def seed_default_lhu_campuses(db: AsyncSession, admin: CurrentUser) -> See
             )
             db.add(campus)
             campuses_created += 1
+    return campuses_created
+
+
+async def ensure_default_campuses(
+    settings: Settings | None = None,
+    *,
+    session: AsyncSession | None = None,
+) -> SeedCampusesResult:
+    """Đảm bảo 9 cơ sở LHU mặc định luôn tồn tại khi khởi động (idempotent, không ghi đè)."""
+    _ = settings or get_settings()
+
+    async def _run(db: AsyncSession) -> SeedCampusesResult:
+        campuses_created = await _insert_missing_default_campuses(db)
+        if campuses_created > 0:
+            await db.commit()
+            await invalidate_campuses_cache()
+        total = len((await db.execute(select(Campus.id))).all())
+        return SeedCampusesResult(campuses_created=campuses_created, total_campuses=total)
+
+    if session is not None:
+        return await _run(session)
+
+    async with db_manager.session_factory() as db:
+        return await _run(db)
+
+
+async def seed_default_lhu_campuses(db: AsyncSession, admin: CurrentUser) -> SeedCampusesResult:
+    """Seed idempotent đủ 9 điểm LHU (1-6, D, K, T) theo kiến trúc Campus-First (không còn Zone)."""
+    campuses_created = await _insert_missing_default_campuses(db)
 
     await record_audit_log(
         db,

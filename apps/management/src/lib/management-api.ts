@@ -32,6 +32,7 @@ import type {
   Promotion,
   RecordShipperCheckpointRequest,
   ReviewStatus,
+  SeedCampusesResult,
   Shipper,
   ShipperCheckpoint,
   SlotItemCap,
@@ -294,6 +295,10 @@ export class ManagementApiClient {
   // --- Campuses, Map & Allocation (T12) ---
   listCampuses(): Promise<Campus[]> {
     return this.core.listCampuses();
+  }
+
+  seedDefaultCampuses(): Promise<SeedCampusesResult> {
+    return this.core.seedDefaultCampuses();
   }
 
   updateCampusStatus(campusId: string, status: CampusStatus): Promise<Campus> {

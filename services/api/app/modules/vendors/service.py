@@ -11,7 +11,13 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_audit_log
+from app.core.cache_sync import (
+    invalidate_campuses_cache,
+    invalidate_products_cache,
+    trigger_customer_revalidate,
+)
 from app.core.errors import ConflictError, ForbiddenError, NotFoundError, UnauthorizedError
+from app.core.events import OPS_LIVE_CHANNEL, event_bus
 from app.core.geo import MapPinUpdate
 from app.core.rbac import CurrentUser, UserRole
 from app.core.security import hash_password
@@ -91,6 +97,26 @@ def _generate_strong_vendor_password(length: int = 12) -> str:
     ]
     secrets.SystemRandom().shuffle(chars)
     return "".join(chars)
+
+
+async def _notify_vendor_changed(vendor: Vendor, action: str) -> None:
+    """Đồng bộ cache Redis, SSE vận hành và ISR storefront sau khi thay đổi thông tin quán."""
+    await invalidate_campuses_cache()
+    await invalidate_products_cache()
+    await event_bus.publish(
+        OPS_LIVE_CHANNEL,
+        "VENDOR_UPDATED",
+        {
+            "vendor_id": str(vendor.id),
+            "vendor_status": vendor.vendor_status,
+            "is_pinned": vendor.is_pinned,
+            "action": action,
+        },
+    )
+    paths = ["/", "/map", "/checkout"]
+    if vendor.slug:
+        paths.append(f"/quan/{vendor.slug}")
+    await trigger_customer_revalidate(paths, tags=["campuses", "vendors", "catalog"])
 
 
 def _to_owner_account_out(user: User) -> VendorOwnerAccountOut:
@@ -320,6 +346,7 @@ async def provision_vendor_account(
     await db.commit()
     await db.refresh(owner)
     await db.refresh(vendor)
+    await _notify_vendor_changed(vendor, "VENDOR_ACCOUNT_PROVISIONED")
 
     return VendorAccountProvisionOut(
         vendor=await hydrate_vendor_out(db, vendor),
@@ -368,6 +395,10 @@ async def update_vendor_account_status(
     await db.commit()
     await db.refresh(owner)
     await db.refresh(vendor)
+    await _notify_vendor_changed(
+        vendor,
+        "VENDOR_ACCOUNT_UNLOCKED" if payload.is_active else "VENDOR_ACCOUNT_LOCKED",
+    )
 
     comp = await db.get(VendorCompliance, vendor.id)
     return AdminVendorAccountOut(
@@ -563,6 +594,7 @@ async def create_vendor(db: AsyncSession, payload: VendorCreate, admin: CurrentU
     )
     await db.commit()
     await db.refresh(vendor)
+    await _notify_vendor_changed(vendor, "VENDOR_CREATED")
     return await hydrate_vendor_out(db, vendor)
 
 
@@ -591,6 +623,7 @@ async def update_vendor_campuses(
     )
     await db.commit()
     await db.refresh(vendor)
+    await _notify_vendor_changed(vendor, "VENDOR_CAMPUSES_UPDATED")
     return await hydrate_vendor_out(db, vendor)
 
 
@@ -625,6 +658,7 @@ async def update_vendor_pin(
     )
     await db.commit()
     await db.refresh(vendor)
+    await _notify_vendor_changed(vendor, "VENDOR_PIN_UPDATED")
     return await hydrate_vendor_out(db, vendor)
 
 
@@ -659,6 +693,7 @@ async def update_vendor_status(
     )
     await db.commit()
     await db.refresh(vendor)
+    await _notify_vendor_changed(vendor, "VENDOR_STATUS_UPDATED")
     return await hydrate_vendor_out(db, vendor)
 
 

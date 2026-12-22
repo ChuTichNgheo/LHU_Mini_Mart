@@ -40,6 +40,7 @@ import type {
   Promotion,
   RecordShipperCheckpointRequest,
   RegisterRequest,
+  SeedCampusesResult,
   Shipper,
   ShipperCheckpoint,
   SiteSetting,
@@ -218,6 +219,12 @@ export class LhuMiniMartApiClient {
   // --- Campuses & Vendors (Campus-First) ---
   listCampuses(params?: { status?: CampusStatus; is_pinned?: boolean }): Promise<Campus[]> {
     return this.request<Campus[]>("/api/v1/campuses", { method: "GET", query: params });
+  }
+
+  seedDefaultCampuses(): Promise<SeedCampusesResult> {
+    return this.request<SeedCampusesResult>("/api/v1/campuses/seed-default", {
+      method: "POST",
+    });
   }
 
   bulkUpdateCampusStatus(payload: CampusBulkStatusUpdate): Promise<Campus[]> {
