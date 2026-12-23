@@ -1562,6 +1562,7 @@ export function LhuCampusMap({
                 </label>
                 <select
                   value={activePinItem ? makePinOverrideKey(activePinItem.kind, activePinItem.id) : ""}
+                  disabled={filteredPinItems.length === 0}
                   onChange={(e) => {
                     const nextKey = e.target.value;
                     setPinTargetKey(nextKey);
@@ -1576,12 +1577,15 @@ export function LhuCampusMap({
                       });
                     }
                   }}
-                  className={`h-9 w-full rounded-xl border px-2.5 text-xs font-bold focus:border-[#0A4396] focus:outline-none ${
+                  className={`h-9 w-full rounded-xl border px-2.5 text-xs font-bold focus:border-[#0A4396] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 ${
                     isDark
                       ? "border-[#334155] bg-[#1E293B] text-white"
                       : "border-[#E2E8F0] bg-white text-[#111827]"
                   }`}
                 >
+                  {filteredPinItems.length === 0 && (
+                    <option value="">Chưa có điểm nào trong nhóm này</option>
+                  )}
                   {filteredPinItems.some((i) => !i.is_pinned) && (
                     <optgroup label="Chưa cắm ghim (Ưu tiên)">
                       {filteredPinItems

@@ -100,6 +100,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     exc,
                 )
             try:
+                from app.modules.allocation.service import ensure_default_allocation
+
+                alloc_res = await ensure_default_allocation(cfg)
+                logger.info(
+                    "Default allocation check: stations_created=%s slots_created=%s "
+                    "total_stations=%s total_slots=%s",
+                    alloc_res.stations_created,
+                    alloc_res.slots_created,
+                    alloc_res.total_stations,
+                    alloc_res.total_slots,
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "Default allocation check skipped/failed (%s): %s",
+                    type(exc).__name__,
+                    exc,
+                )
+            try:
                 from app.modules.catalog.service import ensure_default_categories
 
                 cat_res = await ensure_default_categories(cfg)

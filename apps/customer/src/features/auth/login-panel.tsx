@@ -693,12 +693,18 @@ export function LoginPanel() {
                   className="mt-1 h-11 w-full rounded-xl border border-[#E5E7EB] bg-[#F5F7FA] px-3 text-sm text-[#111827] focus:border-[#0A4396] focus:bg-white focus:outline-none"
                 >
                   <option value="">Chọn sau</option>
-                  {sortedCampuses.map((c) => (
-                    <option key={c.id} value={c.id} disabled={c.status !== "ACTIVE"}>
-                      {formatCampusShortLabel(c)}
-                      {c.status !== "ACTIVE" ? " (Sắp mở)" : ""}
+                  {sortedCampuses.length === 0 ? (
+                    <option value="" disabled>
+                      Chưa tải được danh sách cơ sở
                     </option>
-                  ))}
+                  ) : (
+                    sortedCampuses.map((c) => (
+                      <option key={c.id} value={c.id} disabled={c.status !== "ACTIVE"}>
+                        {formatCampusShortLabel(c)}
+                        {c.status !== "ACTIVE" ? " (Sắp mở)" : ""}
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
             </div>

@@ -40,6 +40,7 @@ import type {
   Promotion,
   RecordShipperCheckpointRequest,
   RegisterRequest,
+  SeedAllocationResult,
   SeedCampusesResult,
   SeedCategoriesResult,
   Shipper,
@@ -318,6 +319,12 @@ export class LhuMiniMartApiClient {
 
   listSlots(): Promise<DeliverySlot[]> {
     return this.request<DeliverySlot[]>("/api/v1/allocation/slots", { method: "GET" });
+  }
+
+  seedDefaultAllocation(): Promise<SeedAllocationResult> {
+    return this.request<SeedAllocationResult>("/api/v1/allocation/seed-default", {
+      method: "POST",
+    });
   }
 
   listShippers(params?: { campus_id?: string }): Promise<Shipper[]> {

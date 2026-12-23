@@ -163,6 +163,13 @@ class CampusPresetsUpdate(BaseModel):
     presets: list[CampusPreset] = Field(default_factory=list, max_length=30)
 
 
+class SeedAllocationResult(BaseModel):
+    stations_created: int = Field(..., ge=0)
+    slots_created: int = Field(..., ge=0)
+    total_stations: int = Field(..., ge=0)
+    total_slots: int = Field(..., ge=0)
+
+
 __all__ = [
     "AllocationSnapshotOut",
     "CampusPreset",
@@ -176,6 +183,7 @@ __all__ = [
     "MapPinUpdate",
     "PickupStationCreate",
     "PickupStationOut",
+    "SeedAllocationResult",
     "ShipperCampusesUpdate",
     "ShipperCreate",
     "ShipperOut",

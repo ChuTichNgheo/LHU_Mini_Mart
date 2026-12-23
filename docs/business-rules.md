@@ -80,6 +80,7 @@ Tài liệu quy định toàn bộ luật nghiệp vụ chính thức của hệ
 
 1. **Giao theo đợt — Nhận tại Trạm (`STATION_BATCH`):**
    - Phí ship: **`3.000đ`** đơn đầu; **`+2.000đ`** mỗi đơn bổ sung cùng nguồn; **`+3.000đ`** mỗi đơn bổ sung khác nguồn trong cùng lượt nhận.
+   - **Khởi tạo mặc định idempotent:** Khi API khởi động (trừ môi trường test) hoặc Admin gọi `POST /api/v1/allocation/seed-default`, hệ thống tự đảm bảo đủ **3 đợt giao** (`MORNING_0730`, `LUNCH_1200`, `AFTERNOON_1530`) và **1 Trạm Ngăn A–F mặc định (`is_pinned = false`)** cho mọi cơ sở chưa có trạm (không nhân đôi/ghi đè trạm đã có).
    - Cấp **Mã nhận hàng 4 ký tự** `<Ngăn A-F><3 số>` (VD `B482` → **Ngăn B**) + QR/mã phụ đối chiếu khi trao hàng.
    - Gửi nhắc trước giờ đóng trạm (VD `12:50` cho khung `12:30–13:00`). Quá giờ nhận mới giao **Phòng dự phòng hợp lệ** đã đồng ý + chụp ảnh gói hàng (ẩn mặt/MSSV, không dùng điều khoản miễn trừ trái Điều 25 Luật BVQLNTD 2023).
 2. **Tự giao sân trường (`CAMPUS_MEETUP` — áp dụng Shop Sinh viên):**

@@ -10,6 +10,8 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_audit_log
+from app.core.config import Settings, get_settings
+from app.core.database import db_manager
 from app.core.errors import ConflictError, NotFoundError
 from app.core.geo import MapPinUpdate
 from app.core.rbac import CurrentUser, UserRole
@@ -19,6 +21,7 @@ from app.modules.allocation.models import (
     PickupStation,
     Shipper,
     ShipperCampus,
+    StationStatus,
 )
 from app.modules.allocation.schemas import (
     AllocationSnapshotOut,
@@ -31,6 +34,7 @@ from app.modules.allocation.schemas import (
     MapBoundsConfig,
     PickupStationCreate,
     PickupStationOut,
+    SeedAllocationResult,
     ShipperCampusesUpdate,
     ShipperCreate,
     ShipperOut,
@@ -42,6 +46,131 @@ from app.modules.vendors.service import validate_campus_ids
 
 MAP_BOUNDS_SETTING_KEY = "map_bounds"
 CAMPUS_PRESETS_SETTING_KEY = "campus_presets"
+
+# 3 khung giờ đợt giao chuẩn hóa theo nhịp học tập LHU (Sáng / Trưa / Chiều)
+_DEFAULT_DELIVERY_SLOTS: tuple[tuple[str, str, str, str, str, str, str], ...] = (
+    ("MORNING_0730", "Đợt Sáng 07:30", "07:00", "07:10", "07:30", "08:15", "08:05"),
+    ("LUNCH_1200", "Đợt Trưa 12:00 (Cao điểm)", "11:15", "11:30", "12:00", "12:50", "12:40"),
+    ("AFTERNOON_1530", "Đợt Chiều 15:30", "14:45", "15:00", "15:30", "16:15", "16:05"),
+)
+
+# Tên trạm nhận hàng ngăn A-F mặc định theo mã ngắn cơ sở LHU
+_DEFAULT_STATION_NAME_BY_CAMPUS: dict[str, str] = {
+    "1": "Trạm Sân Cổng Cơ sở 1 (Ngăn A–F)",
+    "2": "Trạm Sảnh Cơ sở 2 (Ngăn A–F)",
+    "3": "Trạm Sảnh Chính Cơ sở 3 (Ngăn A–F)",
+    "4": "Trạm Sảnh Cơ sở 4 (Ngăn A–F)",
+    "5": "Trạm Sảnh Cơ sở 5 (Ngăn A–F)",
+    "6": "Trạm Sảnh Cơ sở 6 (Ngăn A–F)",
+    "D": "Trạm Sảnh Cơ sở Dược (Ngăn A–F)",
+    "K": "Trạm Sảnh KTX LHU (Ngăn A–F)",
+    "T": "Trạm Sảnh TT GDTC (Ngăn A–F)",
+}
+
+
+async def _insert_missing_default_allocation(db: AsyncSession) -> tuple[int, int]:
+    """Khởi tạo idempotent 3 đợt giao & 1 trạm Ngăn A–F mặc định cho mỗi cơ sở chưa có trạm."""
+    slots_created = 0
+    for code, label, cutoff, collect, start, end, reminder in _DEFAULT_DELIVERY_SLOTS:
+        existing_slot = (
+            await db.execute(select(DeliverySlot).where(DeliverySlot.code == code))
+        ).scalar_one_or_none()
+        if existing_slot is None:
+            db.add(
+                DeliverySlot(
+                    code=code,
+                    label=label,
+                    order_cutoff_at=cutoff,
+                    collect_start_at=collect,
+                    pickup_start_at=start,
+                    pickup_end_at=end,
+                    reminder_at=reminder,
+                    is_active=True,
+                )
+            )
+            slots_created += 1
+
+    campuses = (await db.execute(select(Campus).order_by(Campus.short_code))).scalars().all()
+    existing_campus_ids = set(
+        (await db.execute(select(PickupStation.campus_id).distinct())).scalars().all()
+    )
+    stations_created = 0
+    for campus in campuses:
+        if campus.id in existing_campus_ids:
+            continue
+        station_name = _DEFAULT_STATION_NAME_BY_CAMPUS.get(
+            campus.short_code, f"Trạm Sảnh CS {campus.short_code} (Ngăn A–F)"
+        )
+        db.add(
+            PickupStation(
+                campus_id=campus.id,
+                name=station_name,
+                compartments=["A", "B", "C", "D", "E", "F"],
+                status=StationStatus.OPEN.value,
+                map_x=None,
+                map_y=None,
+                is_pinned=False,
+            )
+        )
+        stations_created += 1
+
+    return stations_created, slots_created
+
+
+async def ensure_default_allocation(
+    settings: Settings | None = None,
+    *,
+    session: AsyncSession | None = None,
+) -> SeedAllocationResult:
+    """Đảm bảo DB luôn có đợt giao và trạm nhận hàng mặc định khi khởi động (idempotent)."""
+    _ = settings or get_settings()
+
+    async def _run(db: AsyncSession) -> SeedAllocationResult:
+        stations_created, slots_created = await _insert_missing_default_allocation(db)
+        if stations_created > 0 or slots_created > 0:
+            await db.commit()
+        total_stations = len((await db.execute(select(PickupStation.id))).all())
+        total_slots = len((await db.execute(select(DeliverySlot.id))).all())
+        return SeedAllocationResult(
+            stations_created=stations_created,
+            slots_created=slots_created,
+            total_stations=total_stations,
+            total_slots=total_slots,
+        )
+
+    if session is not None:
+        return await _run(session)
+
+    async with db_manager.session_factory() as db:
+        return await _run(db)
+
+
+async def seed_default_allocation(
+    db: AsyncSession, admin: CurrentUser
+) -> SeedAllocationResult:
+    """Admin chủ động khởi tạo idempotent đợt giao & trạm Ngăn A–F còn thiếu."""
+    stations_created, slots_created = await _insert_missing_default_allocation(db)
+    await record_audit_log(
+        db,
+        actor_id=admin.id,
+        actor_role=admin.role.value,
+        action="ALLOCATION_DEFAULTS_SEEDED",
+        target_table="pickup_stations",
+        target_id="seed_default",
+        payload_json={
+            "stations_created": stations_created,
+            "slots_created": slots_created,
+        },
+    )
+    await db.commit()
+    total_stations = len((await db.execute(select(PickupStation.id))).all())
+    total_slots = len((await db.execute(select(DeliverySlot.id))).all())
+    return SeedAllocationResult(
+        stations_created=stations_created,
+        slots_created=slots_created,
+        total_stations=total_stations,
+        total_slots=total_slots,
+    )
 
 
 async def _hydrate_shippers_out(db: AsyncSession, shippers: list[Shipper]) -> list[ShipperOut]:

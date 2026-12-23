@@ -73,6 +73,7 @@ export function AllocationConfigPage({ onOpenDeliveries }: AllocationConfigPageP
   const [savingShipperId, setSavingShipperId] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(isLive);
   const [seedingCampuses, setSeedingCampuses] = useState(false);
+  const [seedingAllocation, setSeedingAllocation] = useState(false);
 
   const [feeRules, setFeeRules] = useState<DeliveryFeeRules>({ ...DEFAULT_DELIVERY_FEE_RULES });
   const [selectedSlotId, setSelectedSlotId] = useState(() =>
@@ -145,6 +146,31 @@ export function AllocationConfigPage({ onOpenDeliveries }: AllocationConfigPageP
       );
     } finally {
       setSeedingCampuses(false);
+    }
+  }
+
+  async function handleSeedDefaultAllocation() {
+    if (!isLive) return;
+    setSeedingAllocation(true);
+    try {
+      const seedRes = await api.seedDefaultAllocation();
+      const [stationsRes, slotsRes] = await Promise.all([api.listStations(), api.listSlots()]);
+      setStations(stationsRes);
+      setSlots(slotsRes);
+      if (slotsRes.length > 0) {
+        setSelectedSlotId((prev) =>
+          slotsRes.some((s) => s.id === prev) ? prev : slotsRes[0]!.id
+        );
+      }
+      sonnerToast.success(
+        `Đã đồng bộ ${seedRes.total_stations} trạm Ngăn A–F & ${seedRes.total_slots} đợt giao (tạo mới ${seedRes.stations_created} trạm, ${seedRes.slots_created} đợt).`
+      );
+    } catch (err) {
+      sonnerToast.error(
+        err instanceof Error ? err.message : "Không thể khởi tạo Trạm & Đợt giao mặc định."
+      );
+    } finally {
+      setSeedingAllocation(false);
     }
   }
 
@@ -221,6 +247,10 @@ export function AllocationConfigPage({ onOpenDeliveries }: AllocationConfigPageP
   async function handleLockSnapshot(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    if (!selectedSlotId) {
+      setError("Chưa có đợt giao áp dụng. Vui lòng khởi tạo Trạm & Đợt giao mặc định trước.");
+      return;
+    }
     const parsed = DeliveryFeeRulesSchema.safeParse(feeRules);
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message ?? "Thông số biểu phí chưa hợp lệ.");
@@ -362,6 +392,29 @@ export function AllocationConfigPage({ onOpenDeliveries }: AllocationConfigPageP
         </div>
       )}
 
+      {isLive && !loading && campuses.length > 0 && (stations.length === 0 || slots.length === 0) && (
+        <div className="flex flex-col items-start justify-between gap-3 rounded-2xl border border-[#F6D599] bg-[#FEF3C7]/60 p-4 sm:flex-row sm:items-center">
+          <div>
+            <div className="text-sm font-extrabold text-[#7C2D12]">
+              Thiếu dữ liệu Trạm Ngăn A–F hoặc Đợt giao hàng mặc định
+            </div>
+            <p className="mt-0.5 text-xs text-[#B45309]">
+              Hiện có {stations.length} trạm &amp; {slots.length} đợt giao. Bấm khởi tạo để tự tạo
+              3 đợt giao (Sáng/Trưa/Chiều) và 1 trạm Ngăn A–F cho từng cơ sở chưa có trạm.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={seedingAllocation}
+            onClick={() => void handleSeedDefaultAllocation()}
+            className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-[#0A4396] px-4 text-xs font-extrabold text-white transition hover:bg-[#08357A] disabled:opacity-60"
+          >
+            <Clock className="h-4 w-4" />
+            {seedingAllocation ? "Đang khởi tạo..." : "Khởi tạo Trạm & Đợt giao"}
+          </button>
+        </div>
+      )}
+
       {/* PHẦN 1: GÁN SHIPPER ↔ DANH SÁCH CƠ SỞ (CAMPUS-FIRST MULTI-SELECT CHIPS) */}
       <section className="rounded-3xl border border-[#E2E8F0] bg-white p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -381,7 +434,14 @@ export function AllocationConfigPage({ onOpenDeliveries }: AllocationConfigPageP
         </div>
 
         <div className="mt-4 grid grid-cols-1 gap-3.5 lg:grid-cols-2">
-          {shippers.map((sh) => {
+          {shippers.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-[#CBD5E1] bg-[#F8FAFC] p-6 text-center text-xs text-[#64748B] lg:col-span-2">
+              {loading
+                ? "Đang tải danh sách Shipper..."
+                : "Chưa có nhân sự Shipper nào được tạo trên hệ thống. Khi thêm tài khoản Shipper, bạn có thể gán cơ sở phụ trách ngay tại đây."}
+            </div>
+          ) : (
+          shippers.map((sh) => {
             const draftIds = draftCampusesByShipper[sh.id] ?? sh.campus_ids;
             const hasChanges =
               draftIds.length !== sh.campus_ids.length ||
@@ -493,7 +553,8 @@ export function AllocationConfigPage({ onOpenDeliveries }: AllocationConfigPageP
                 </div>
               </div>
             );
-          })}
+          })
+          )}
         </div>
       </section>
 
@@ -512,14 +573,21 @@ export function AllocationConfigPage({ onOpenDeliveries }: AllocationConfigPageP
               <label className="block text-xs font-bold text-[#64748B]">Đợt giao áp dụng</label>
               <select
                 value={selectedSlotId}
+                disabled={loading || slots.length === 0}
                 onChange={(e) => setSelectedSlotId(e.target.value)}
-                className="mt-1 h-10 w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-xs font-bold text-[#111827] focus:border-[#0A4396] focus:bg-white focus:outline-none"
+                className="mt-1 h-10 w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-xs font-bold text-[#111827] focus:border-[#0A4396] focus:bg-white focus:outline-none disabled:cursor-not-allowed disabled:text-[#64748B]"
               >
-                {slots.map((slot) => (
-                  <option key={slot.id} value={slot.id}>
-                    {slot.label} ({slot.order_cutoff_at})
-                  </option>
-                ))}
+                {loading ? (
+                  <option value="">Đang tải đợt giao...</option>
+                ) : slots.length === 0 ? (
+                  <option value="">Chưa có đợt giao đang mở</option>
+                ) : (
+                  slots.map((slot) => (
+                    <option key={slot.id} value={slot.id}>
+                      {slot.label} ({slot.order_cutoff_at})
+                    </option>
+                  ))
+                )}
               </select>
             </div>
             <div>
@@ -601,7 +669,8 @@ export function AllocationConfigPage({ onOpenDeliveries }: AllocationConfigPageP
 
           <button
             type="submit"
-            className="touch-ops flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#0A4396] px-4 text-xs font-extrabold text-white transition hover:bg-[#08357A] sm:text-sm"
+            disabled={loading || !selectedSlotId}
+            className="touch-ops flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#0A4396] px-4 text-xs font-extrabold text-white transition hover:bg-[#08357A] disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
           >
             <Lock className="h-4 w-4" aria-hidden="true" />
             KHÓA BẢN CHỤP ĐỢT (LOCK SNAPSHOT)
@@ -616,7 +685,14 @@ export function AllocationConfigPage({ onOpenDeliveries }: AllocationConfigPageP
               3. Trạm nhận hàng &amp; Ngăn A–F theo Cơ sở
             </h2>
             <div className="mt-3 space-y-2">
-              {stations.map((st) => {
+              {stations.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-[#CBD5E1] bg-[#F8FAFC] p-5 text-center text-xs text-[#64748B]">
+                  {loading
+                    ? "Đang tải danh sách trạm nhận hàng..."
+                    : "Chưa có trạm Ngăn A–F nào. Bấm “Khởi tạo Trạm & Đợt giao” phía trên để tạo mặc định cho các cơ sở."}
+                </div>
+              ) : (
+                stations.map((st) => {
                 const campus = campusById.get(st.campus_id);
                 return (
                   <div
@@ -643,7 +719,8 @@ export function AllocationConfigPage({ onOpenDeliveries }: AllocationConfigPageP
                     </span>
                   </div>
                 );
-              })}
+              })
+              )}
             </div>
           </section>
 

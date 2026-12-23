@@ -696,7 +696,7 @@ export function ShipperPortalPage() {
               })}
 
               {/* Mốc chuyển sang Trạm phát hàng */}
-              {selectedStation && (
+              {selectedStation ? (
                 <div className="rounded-xl border border-[#BFDBFE] bg-[#EBF3FF] p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-bold text-[#0A4396]">
@@ -730,6 +730,11 @@ export function ShipperPortalPage() {
                     <Bike className="h-4.5 w-4.5" aria-hidden="true" />
                     Đang về Trạm CS {selectedStationCampusCode}
                   </button>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-dashed border-[#CBD5E1] bg-[#F8FAFC] p-4 text-xs text-[#64748B]">
+                  Chưa có Trạm Ngăn A–F nào trên hệ thống. Vui lòng báo Quản trị viên khởi tạo
+                  Trạm &amp; Đợt giao tại mục Phân bổ.
                 </div>
               )}
             </section>

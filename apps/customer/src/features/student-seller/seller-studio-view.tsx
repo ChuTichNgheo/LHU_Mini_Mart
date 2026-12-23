@@ -106,9 +106,21 @@ export function SellerStudioView() {
       setCampuses(campusList);
       setCategories(catList);
 
-      if (campusList[0] && !campusId) setCampusId(campusList[0].id);
+      if (campusList.length > 0) {
+        setCampusId((prev) =>
+          campusList.some((c) => c.id === prev) ? prev : campusList[0].id
+        );
+      } else {
+        setCampusId("");
+      }
       const studentCat = catList.find((c) => c.slug === "student-market") ?? catList[0];
-      if (studentCat && !prodCategoryId) setProdCategoryId(studentCat.id);
+      if (studentCat) {
+        setProdCategoryId((prev) =>
+          catList.some((c) => c.id === prev) ? prev : studentCat.id
+        );
+      } else {
+        setProdCategoryId("");
+      }
 
       if (myShop.shop?.approval_status === "APPROVED") {
         try {
@@ -123,7 +135,7 @@ export function SellerStudioView() {
     } finally {
       setLoading(false);
     }
-  }, [api, campusId, flags.enable_student_shop, prodCategoryId]);
+  }, [api, flags.enable_student_shop]);
 
   useEffect(() => {
     if (!flags.enable_student_shop) return;
@@ -406,14 +418,21 @@ export function SellerStudioView() {
               <select
                 id="shop-campus"
                 value={campusId}
+                disabled={loading || campuses.length === 0}
                 onChange={(e) => setCampusId(e.target.value)}
-                className="mt-1.5 h-11 w-full rounded-xl border border-[#E5E7EB] bg-[#F5F7FA] px-3 text-sm text-[#111827] focus:border-[#0A4396] focus:bg-white focus:outline-none"
+                className="mt-1.5 h-11 w-full rounded-xl border border-[#E5E7EB] bg-[#F5F7FA] px-3 text-sm text-[#111827] focus:border-[#0A4396] focus:bg-white focus:outline-none disabled:cursor-not-allowed disabled:text-[#64748B]"
               >
-                {campuses.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    CS {c.short_code} — {c.name}
-                  </option>
-                ))}
+                {loading ? (
+                  <option value="">Đang tải danh sách cơ sở...</option>
+                ) : campuses.length === 0 ? (
+                  <option value="">Chưa có cơ sở LHU</option>
+                ) : (
+                  campuses.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      CS {c.short_code} — {c.name}
+                    </option>
+                  ))
+                )}
               </select>
             </div>
           </div>
@@ -706,14 +725,21 @@ export function SellerStudioView() {
               </div>
               <select
                 value={prodCategoryId}
+                disabled={loading || categories.length === 0}
                 onChange={(e) => setProdCategoryId(e.target.value)}
-                className="h-11 w-full rounded-xl border border-[#E5E7EB] bg-[#F5F7FA] px-3 text-sm"
+                className="h-11 w-full rounded-xl border border-[#E5E7EB] bg-[#F5F7FA] px-3 text-sm disabled:cursor-not-allowed disabled:text-[#64748B]"
               >
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
+                {loading ? (
+                  <option value="">Đang tải danh mục...</option>
+                ) : categories.length === 0 ? (
+                  <option value="">Chưa có danh mục sản phẩm</option>
+                ) : (
+                  categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))
+                )}
               </select>
               <div className="grid grid-cols-2 gap-2">
                 {ORIGIN_OPTIONS.map((opt) => (

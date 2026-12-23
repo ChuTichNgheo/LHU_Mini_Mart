@@ -108,6 +108,14 @@ export const SeedCampusesResultSchema = z.object({
 });
 export type SeedCampusesResult = z.infer<typeof SeedCampusesResultSchema>;
 
+export const SeedAllocationResultSchema = z.object({
+  stations_created: z.number().int().min(0),
+  slots_created: z.number().int().min(0),
+  total_stations: z.number().int().min(0),
+  total_slots: z.number().int().min(0),
+});
+export type SeedAllocationResult = z.infer<typeof SeedAllocationResultSchema>;
+
 export const CampusSchema = z.object({
   id: UuidSchema,
   short_code: CampusShortCodeSchema,

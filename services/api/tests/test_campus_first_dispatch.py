@@ -674,3 +674,56 @@ async def test_shipper_checkpoint_sse_broadcast_and_ownership(
     assert len(listed) == 1
     assert listed[0]["checkpoint_type"] == "AT_STATION"
     assert listed[0]["target_id"] == station["id"]
+
+
+@pytest.mark.asyncio
+async def test_seed_default_allocation_idempotent_and_rbac(
+    client: AsyncClient, cf_settings: Settings
+) -> None:
+    admin = _admin_headers(cf_settings)
+
+    # Customer / unauthenticated bị chặn gọi seed-default
+    unauth = await client.post("/api/v1/allocation/seed-default")
+    assert unauth.status_code in (401, 403)
+
+    # Seed 9 cơ sở trước
+    seed_campuses = await client.post("/api/v1/campuses/seed-default", headers=admin)
+    assert seed_campuses.status_code == 200
+
+    # Tạo sẵn 1 trạm tùy chỉnh ở CS 3 -> đảm bảo seed không nhân đôi trạm ở CS 3
+    campuses = (await client.get("/api/v1/campuses")).json()["data"]
+    cs3_id = next(c["id"] for c in campuses if c["short_code"] == "3")
+    custom_st = await client.post(
+        "/api/v1/allocation/stations",
+        headers=admin,
+        json={"campus_id": cs3_id, "name": "Trạm Riêng CS 3", "compartments": ["A", "B"]},
+    )
+    assert custom_st.status_code == 201
+
+    first = await client.post("/api/v1/allocation/seed-default", headers=admin)
+    assert first.status_code == 200
+    d1 = first.json()["data"]
+    assert d1["stations_created"] == 8
+    assert d1["slots_created"] == 3
+    assert d1["total_stations"] == 9
+    assert d1["total_slots"] == 3
+
+    # Gọi lần 2 phải idempotent (0 tạo mới)
+    second = await client.post("/api/v1/allocation/seed-default", headers=admin)
+    assert second.status_code == 200
+    d2 = second.json()["data"]
+    assert d2["stations_created"] == 0
+    assert d2["slots_created"] == 0
+    assert d2["total_stations"] == 9
+    assert d2["total_slots"] == 3
+
+    stations = (await client.get("/api/v1/allocation/stations")).json()["data"]
+    cs3_stations = [s for s in stations if s["campus_id"] == cs3_id]
+    assert len(cs3_stations) == 1
+    assert cs3_stations[0]["name"] == "Trạm Riêng CS 3"
+    assert all(not s["is_pinned"] for s in stations)
+
+    slots = (await client.get("/api/v1/allocation/slots")).json()["data"]
+    assert [s["code"] for s in slots] == ["MORNING_0730", "LUNCH_1200", "AFTERNOON_1530"]
+    assert all(s["is_active"] for s in slots)
+

@@ -15,12 +15,13 @@ import {
   CheckCircle2,
   Handshake,
   QrCode,
+  RefreshCw,
   ShieldCheck,
   Truck,
   Zap,
 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { useApiClient } from "@/components/api-provider";
 import { useAuth } from "@/features/auth/auth-context";
@@ -50,6 +51,8 @@ export function CheckoutView() {
   const [stations, setStations] = useState<PickupStation[]>([]);
   const [slots, setSlots] = useState<DeliverySlot[]>([]);
   const [optionsLoaded, setOptionsLoaded] = useState(false);
+  const [optionsLoading, setOptionsLoading] = useState(true);
+  const [optionsError, setOptionsError] = useState<string | null>(null);
 
   const [deliveryMode, setDeliveryMode] = useState<DeliveryMode>("BATCH");
   const [stationId, setStationId] = useState<string>("");
@@ -80,46 +83,60 @@ export function CheckoutView() {
     }
   }, [canUseMeetup, flags.enable_express_delivery, deliveryMode]);
 
-  useEffect(() => {
-    let active = true;
-    async function loadOptions() {
-      try {
-        const [campusList, stationList, slotList] = await Promise.all([
-          api.listCampuses(),
-          api.listStations(),
-          api.listSlots(),
-        ]);
-        if (!active) return;
-        setCampuses(campusList);
-        setStations(stationList);
-        setSlots(slotList);
-
-        // Chỉ tự chọn khi chưa có cơ sở hoặc cơ sở đã lưu không còn tồn tại trong DB
-        const hasValidId = Boolean(
-          selectedCampusId && campusList.some((c) => c.id === selectedCampusId)
-        );
-        if (!hasValidId) {
-          const firstActive = campusList.find((c) => c.status === "ACTIVE");
-          if (firstActive) setSelectedCampusId(firstActive.id);
-        }
-
-        const activeSlot = slotList.find((s) => s.is_active) ?? slotList[0];
-        if (activeSlot) setSlotId((prev) => (slotList.some((s) => s.id === prev) ? prev : activeSlot.id));
-      } catch {
-        if (!active) return;
-        setErrorMsg("Không thể tải dữ liệu cơ sở và đợt giao từ máy chủ. Vui lòng thử lại.");
-      } finally {
-        if (active) setOptionsLoaded(true);
-      }
+  const loadOptions = useCallback(async () => {
+    setOptionsLoading(true);
+    setOptionsError(null);
+    try {
+      const [campusList, stationList, slotList] = await Promise.all([
+        api.listCampuses(),
+        api.listStations(),
+        api.listSlots(),
+      ]);
+      setCampuses(campusList);
+      setStations(stationList);
+      setSlots(slotList);
+    } catch {
+      const msg = "Không thể tải dữ liệu cơ sở, trạm và đợt giao từ máy chủ. Vui lòng thử lại.";
+      setOptionsError(msg);
+      setErrorMsg(msg);
+    } finally {
+      setOptionsLoading(false);
+      setOptionsLoaded(true);
     }
+  }, [api]);
+
+  useEffect(() => {
     void loadOptions();
     const onFocus = () => void loadOptions();
     window.addEventListener("focus", onFocus);
     return () => {
-      active = false;
       window.removeEventListener("focus", onFocus);
     };
-  }, [api, selectedCampusId, setSelectedCampusId]);
+  }, [loadOptions]);
+
+  // Chỉ tự chọn khi chưa có cơ sở hoặc cơ sở đã lưu không còn tồn tại trong DB
+  useEffect(() => {
+    if (!optionsLoaded || campuses.length === 0) return;
+    const hasValidId = Boolean(
+      selectedCampusId && campuses.some((c) => c.id === selectedCampusId)
+    );
+    if (!hasValidId) {
+      const firstActive = campuses.find((c) => c.status === "ACTIVE");
+      if (firstActive) setSelectedCampusId(firstActive.id);
+    }
+  }, [optionsLoaded, campuses, selectedCampusId, setSelectedCampusId]);
+
+  const activeSlots = useMemo(() => slots.filter((s) => s.is_active), [slots]);
+
+  useEffect(() => {
+    if (activeSlots.length > 0) {
+      setSlotId((prev) =>
+        activeSlots.some((s) => s.id === prev) ? prev : activeSlots[0].id
+      );
+    } else if (optionsLoaded) {
+      setSlotId("");
+    }
+  }, [activeSlots, optionsLoaded]);
 
   const selectedCampusObj = useMemo(
     () => (selectedCampusId ? campuses.find((c) => c.id === selectedCampusId) ?? null : null),
@@ -128,15 +145,24 @@ export function CheckoutView() {
   const isSelectedCampusLocked = Boolean(selectedCampusObj && selectedCampusObj.status !== "ACTIVE");
 
   const campusStations = useMemo(
-    () => stations.filter((s) => !selectedCampusId || s.campus_id === selectedCampusId),
+    () =>
+      stations.filter(
+        (s) =>
+          (!selectedCampusId || s.campus_id === selectedCampusId) &&
+          s.status === "OPEN"
+      ),
     [stations, selectedCampusId]
   );
 
   useEffect(() => {
-    if (campusStations.length > 0 && !campusStations.some((s) => s.id === stationId)) {
-      setStationId(campusStations[0].id);
+    if (campusStations.length > 0) {
+      setStationId((prev) =>
+        campusStations.some((s) => s.id === prev) ? prev : campusStations[0].id
+      );
+    } else if (optionsLoaded) {
+      setStationId("");
     }
-  }, [campusStations, stationId]);
+  }, [campusStations, optionsLoaded]);
 
   const effectiveShippingFee = deliveryMode === "CAMPUS_MEETUP" ? 0 : totals.shippingFeeVnd;
   const effectiveDiscount = flags.enable_promotions ? totals.discountVnd : 0;
@@ -155,6 +181,10 @@ export function CheckoutView() {
     }
     if (!selectedCampusId || !slotId) {
       setErrorMsg("Vui lòng chọn Cơ sở và Đợt giao hàng.");
+      return;
+    }
+    if (deliveryMode !== "CAMPUS_MEETUP" && !stationId) {
+      setErrorMsg("Cơ sở này chưa có Trạm Ngăn A–F đang mở. Vui lòng tải lại hoặc chọn cơ sở khác.");
       return;
     }
     if (isSelectedCampusLocked) {
@@ -401,15 +431,22 @@ export function CheckoutView() {
               <select
                 id="checkout-campus"
                 value={selectedCampusId ?? ""}
+                disabled={!optionsLoaded || campuses.length === 0}
                 onChange={(e) => setSelectedCampusId(e.target.value)}
-                className="mt-1.5 h-11 w-full rounded-xl border border-[#E5E7EB] bg-[#F5F7FA] px-3 text-sm font-medium text-[#111827] focus:border-[#0A4396] focus:bg-white focus:outline-none"
+                className="mt-1.5 h-11 w-full rounded-xl border border-[#E5E7EB] bg-[#F5F7FA] px-3 text-sm font-medium text-[#111827] focus:border-[#0A4396] focus:bg-white focus:outline-none disabled:cursor-not-allowed disabled:text-[#64748B]"
               >
-                {campuses.map((c) => (
-                  <option key={c.id} value={c.id} disabled={c.status !== "ACTIVE"}>
-                    CS {c.short_code} — {c.name}{" "}
-                    {c.status !== "ACTIVE" ? `(${getCampusStatusLabel(c.status)})` : ""}
-                  </option>
-                ))}
+                {!optionsLoaded ? (
+                  <option value="">Đang tải danh sách cơ sở...</option>
+                ) : campuses.length === 0 ? (
+                  <option value="">Chưa có cơ sở mở nhận đơn</option>
+                ) : (
+                  campuses.map((c) => (
+                    <option key={c.id} value={c.id} disabled={c.status !== "ACTIVE"}>
+                      CS {c.short_code} — {c.name}{" "}
+                      {c.status !== "ACTIVE" ? `(${getCampusStatusLabel(c.status)})` : ""}
+                    </option>
+                  ))
+                )}
               </select>
               {isSelectedCampusLocked && selectedCampusObj && (
                 <p role="alert" className="mt-1.5 text-xs font-semibold text-amber-700">
@@ -429,14 +466,21 @@ export function CheckoutView() {
                 <select
                   id="checkout-station"
                   value={stationId}
+                  disabled={!optionsLoaded || campusStations.length === 0}
                   onChange={(e) => setStationId(e.target.value)}
-                  className="mt-1.5 h-11 w-full rounded-xl border border-[#E5E7EB] bg-[#F5F7FA] px-3 text-sm font-medium text-[#111827] focus:border-[#0A4396] focus:bg-white focus:outline-none"
+                  className="mt-1.5 h-11 w-full rounded-xl border border-[#E5E7EB] bg-[#F5F7FA] px-3 text-sm font-medium text-[#111827] focus:border-[#0A4396] focus:bg-white focus:outline-none disabled:cursor-not-allowed disabled:text-[#64748B]"
                 >
-                  {campusStations.map((st) => (
-                    <option key={st.id} value={st.id}>
-                      {st.name}
-                    </option>
-                  ))}
+                  {!optionsLoaded ? (
+                    <option value="">Đang tải trạm nhận hàng...</option>
+                  ) : campusStations.length === 0 ? (
+                    <option value="">Chưa có trạm đang mở tại cơ sở này</option>
+                  ) : (
+                    campusStations.map((st) => (
+                      <option key={st.id} value={st.id}>
+                        {st.name}
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
             )}
@@ -449,17 +493,52 @@ export function CheckoutView() {
             <select
               id="checkout-slot"
               value={slotId}
+              disabled={!optionsLoaded || activeSlots.length === 0}
               onChange={(e) => setSlotId(e.target.value)}
-              className="mt-1.5 h-11 w-full rounded-xl border border-[#E5E7EB] bg-[#F5F7FA] px-3 text-sm font-medium text-[#111827] focus:border-[#0A4396] focus:bg-white focus:outline-none"
+              className="mt-1.5 h-11 w-full rounded-xl border border-[#E5E7EB] bg-[#F5F7FA] px-3 text-sm font-medium text-[#111827] focus:border-[#0A4396] focus:bg-white focus:outline-none disabled:cursor-not-allowed disabled:text-[#64748B]"
             >
-              {slots.map((sl) => (
-                <option key={sl.id} value={sl.id}>
-                  {sl.label} (Khóa {sl.order_cutoff_at} · Nhận {sl.pickup_start_at}–
-                  {sl.pickup_end_at})
-                </option>
-              ))}
+              {!optionsLoaded ? (
+                <option value="">Đang tải đợt giao hàng...</option>
+              ) : activeSlots.length === 0 ? (
+                <option value="">Chưa có đợt giao đang mở</option>
+              ) : (
+                activeSlots.map((sl) => (
+                  <option key={sl.id} value={sl.id}>
+                    {sl.label} (Khóa {sl.order_cutoff_at} · Nhận {sl.pickup_start_at}–
+                    {sl.pickup_end_at})
+                  </option>
+                ))
+              )}
             </select>
           </div>
+
+          {optionsLoaded &&
+            (Boolean(optionsError) ||
+              campuses.length === 0 ||
+              activeSlots.length === 0 ||
+              (deliveryMode !== "CAMPUS_MEETUP" && campusStations.length === 0)) && (
+              <div
+                role="status"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800"
+              >
+                <span className="font-medium">
+                  {optionsError ??
+                    "Một số danh sách giao nhận chưa có dữ liệu đang mở. Bạn có thể tải lại hoặc chọn cơ sở khác."}
+                </span>
+                <button
+                  type="button"
+                  disabled={optionsLoading}
+                  onClick={() => void loadOptions()}
+                  className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 font-semibold text-amber-800 transition hover:bg-amber-100 disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${optionsLoading ? "animate-spin" : ""}`}
+                    aria-hidden="true"
+                  />
+                  Tải lại
+                </button>
+              </div>
+            )}
 
           {deliveryMode !== "CAMPUS_MEETUP" && (
             <label className="touch-target flex cursor-pointer items-start gap-3 rounded-xl border border-[#E5E7EB] bg-[#F5F7FA] p-3 text-xs leading-relaxed text-[#64748B]">
@@ -581,7 +660,8 @@ export function CheckoutView() {
             !optionsLoaded ||
             isSelectedCampusLocked ||
             !selectedCampusId ||
-            !slotId
+            !slotId ||
+            (deliveryMode !== "CAMPUS_MEETUP" && !stationId)
           }
           className="touch-target mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#0A4396] px-4 text-sm font-semibold text-white transition hover:bg-[#08357A] active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-[#94A3B8]"
         >

@@ -24,12 +24,25 @@ from app.modules.allocation.schemas import (
     MapBoundsConfig,
     PickupStationCreate,
     PickupStationOut,
+    SeedAllocationResult,
     ShipperCampusesUpdate,
     ShipperCreate,
     ShipperOut,
 )
 
 router = APIRouter(prefix="/api/v1/allocation", tags=["Allocation"])
+
+
+@router.post("/seed-default", response_model=ApiResponse[SeedAllocationResult])
+async def seed_default_allocation(
+    request: Request,
+    admin: CurrentUser = Depends(require_roles(UserRole.ADMIN)),
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[SeedAllocationResult]:
+    return ApiResponse(
+        data=await service.seed_default_allocation(db, admin),
+        request_id=getattr(request.state, "request_id", None),
+    )
 
 
 @router.get("/stations", response_model=ApiResponse[list[PickupStationOut]])

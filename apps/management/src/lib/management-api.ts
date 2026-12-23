@@ -32,6 +32,7 @@ import type {
   Promotion,
   RecordShipperCheckpointRequest,
   ReviewStatus,
+  SeedAllocationResult,
   SeedCampusesResult,
   SeedCategoriesResult,
   Shipper,
@@ -366,6 +367,10 @@ export class ManagementApiClient {
 
   listSlots(): Promise<DeliverySlot[]> {
     return this.core.listSlots();
+  }
+
+  seedDefaultAllocation(): Promise<SeedAllocationResult> {
+    return this.core.seedDefaultAllocation();
   }
 
   listShippers(): Promise<Shipper[]> {
