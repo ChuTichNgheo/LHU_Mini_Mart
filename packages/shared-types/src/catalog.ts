@@ -75,6 +75,12 @@ export const CategorySchema = z.object({
 });
 export type Category = z.infer<typeof CategorySchema>;
 
+export const SeedCategoriesResultSchema = z.object({
+  created: z.number().int().min(0),
+  total: z.number().int().min(0),
+});
+export type SeedCategoriesResult = z.infer<typeof SeedCategoriesResultSchema>;
+
 export const ProductSchema = z.object({
   id: UuidSchema,
   vendor_id: UuidSchema,

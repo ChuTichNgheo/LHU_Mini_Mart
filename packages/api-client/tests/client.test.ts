@@ -78,6 +78,7 @@ describe("@lhu-mini-mart/api-client", () => {
       status: "ACTIVE",
     });
     await client.seedDefaultCampuses();
+    await client.seedCoreCategories();
     await client.pinCampus("11111111-1111-4111-8111-111111111111", {
       map_x: 106.7988,
       map_y: 10.9612,
@@ -93,6 +94,7 @@ describe("@lhu-mini-mart/api-client", () => {
     expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
       "PATCH http://localhost:8000/api/v1/campuses/bulk-status",
       "POST http://localhost:8000/api/v1/campuses/seed-default",
+      "POST http://localhost:8000/api/v1/catalog/categories/seed-core",
       "PATCH http://localhost:8000/api/v1/campuses/11111111-1111-4111-8111-111111111111/pin",
       "GET http://localhost:8000/api/v1/vendors?campus_id=11111111-1111-4111-8111-111111111111",
       "GET http://localhost:8000/api/v1/catalog/products?campus_id=11111111-1111-4111-8111-111111111111",

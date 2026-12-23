@@ -10,6 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_audit_log
 from app.core.cache_sync import invalidate_products_cache, trigger_customer_revalidate
+from app.core.config import Settings, get_settings
+from app.core.database import db_manager
 from app.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from app.core.rbac import CurrentUser, UserRole
 from app.core.slug import slugify_vi
@@ -217,7 +219,8 @@ async def create_category(
     return CategoryOut.model_validate(cat)
 
 
-async def seed_core_categories(db: AsyncSession, admin: CurrentUser) -> SeedCategoriesResult:
+async def _insert_missing_core_categories(db: AsyncSession) -> int:
+    """Chèn idempotent các danh mục mặc định còn thiếu (không ghi đè danh mục đã sửa)."""
     created = 0
     for slug, name, color_token, icon_name, sort_order, is_core in _DEFAULT_CATEGORIES:
         existing = (
@@ -235,6 +238,34 @@ async def seed_core_categories(db: AsyncSession, admin: CurrentUser) -> SeedCate
                 )
             )
             created += 1
+    return created
+
+
+async def ensure_default_categories(
+    settings: Settings | None = None,
+    *,
+    session: AsyncSession | None = None,
+) -> SeedCategoriesResult:
+    """Đảm bảo 6 danh mục mặc định luôn tồn tại khi API khởi động (idempotent)."""
+    _ = settings or get_settings()
+
+    async def _run(db: AsyncSession) -> SeedCategoriesResult:
+        created = await _insert_missing_core_categories(db)
+        if created > 0:
+            await db.commit()
+            await invalidate_products_cache()
+        total = len((await db.execute(select(Category.id))).all())
+        return SeedCategoriesResult(created=created, total=total)
+
+    if session is not None:
+        return await _run(session)
+
+    async with db_manager.session_factory() as db:
+        return await _run(db)
+
+
+async def seed_core_categories(db: AsyncSession, admin: CurrentUser) -> SeedCategoriesResult:
+    created = await _insert_missing_core_categories(db)
 
     await record_audit_log(
         db,

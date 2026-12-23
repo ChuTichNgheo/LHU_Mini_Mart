@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
-import { Boxes, CheckCircle2, Minus, Plus, RefreshCw, UtensilsCrossed } from "lucide-react";
+import {
+  Boxes,
+  CheckCircle2,
+  Loader2,
+  Minus,
+  Plus,
+  RefreshCw,
+  Sparkles,
+  UtensilsCrossed,
+} from "lucide-react";
 import { toast as sonnerToast } from "sonner";
 import { IS_SANDBOX_ALLOWED, useAuth } from "../../lib/auth-context";
 import { formatVnd } from "../../lib/format";
@@ -34,6 +43,8 @@ export function InventoryPage() {
 
   const [tab, setTab] = useState<"RETAIL" | "SLOT_CAPS">("RETAIL");
   const [loading, setLoading] = useState<boolean>(isLive);
+  const [categoriesCount, setCategoriesCount] = useState<number | null>(isLive ? null : 6);
+  const [seedingCategories, setSeedingCategories] = useState(false);
   const [skus, setSkus] = useState<SandboxRetailSku[]>(() =>
     useSandboxData ? SANDBOX_RETAIL_SKUS : []
   );
@@ -59,11 +70,13 @@ export function InventoryPage() {
     }
     setLoading(true);
     try {
-      const [productsRes, vendorsRes, slotCapsRes] = await Promise.all([
+      const [productsRes, vendorsRes, slotCapsRes, categoriesRes] = await Promise.all([
         api.listProductsAdmin(true),
         api.listVendors(),
         api.listSlotCaps(),
+        api.listCategories(),
       ]);
+      setCategoriesCount(categoriesRes.length);
 
       const vendorNameById = new Map(vendorsRes.map((v) => [v.id, v.short_name || v.name]));
       const productById = new Map(productsRes.map((p) => [p.id, p]));
@@ -89,6 +102,7 @@ export function InventoryPage() {
           stock_qty: inv?.stock_qty ?? 0,
           held_qty: inv?.held_qty ?? 0,
           expiry_date: inv?.expiry_date ?? null,
+          cost_price: inv?.cost_price ?? 0,
         };
       });
       setSkus(nextSkus);
@@ -104,6 +118,8 @@ export function InventoryPage() {
           id: cap.id,
           vendor_id: cap.vendor_id,
           product_id: cap.product_id,
+          slot_id: cap.slot_id,
+          service_date: cap.service_date,
           vendor_name: vendorNameById.get(cap.vendor_id) ?? "Đối tác LHU",
           product_name: prod?.name ?? `Món #${cap.product_id.slice(0, 6)}`,
           max_portions: cap.max_portions,
@@ -126,6 +142,27 @@ export function InventoryPage() {
   useEffect(() => {
     void loadLiveInventory();
   }, [loadLiveInventory]);
+
+  async function handleSeedCoreCategories() {
+    if (!isLive) return;
+    setSeedingCategories(true);
+    try {
+      const res = await api.seedCoreCategories();
+      setCategoriesCount(res.total);
+      sonnerToast.success(
+        res.created > 0
+          ? `Đã khởi tạo ${res.created} danh mục mặc định (tổng ${res.total}).`
+          : `Đã đồng bộ đủ ${res.total} danh mục mặc định.`
+      );
+      await loadLiveInventory();
+    } catch (err) {
+      sonnerToast.error(
+        err instanceof Error ? err.message : "Không thể khởi tạo 6 danh mục mặc định."
+      );
+    } finally {
+      setSeedingCategories(false);
+    }
+  }
 
   async function adjustSkuStock(productId: string, delta: number) {
     const current = skus.find((s) => s.product_id === productId);
@@ -248,6 +285,27 @@ export function InventoryPage() {
         >
           <CheckCircle2 className="h-4 w-4 shrink-0" />
           <span>{toast}</span>
+        </div>
+      )}
+
+      {isLive && !loading && categoriesCount === 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#FCD34D] bg-[#FFFBEB] px-4 py-3 text-xs text-[#92400E] sm:text-sm">
+          <span className="min-w-0 flex-1 font-medium">
+            Hệ thống chưa có danh mục sản phẩm nào nên Quán đối tác chưa thể đăng món mới.
+          </span>
+          <button
+            type="button"
+            disabled={seedingCategories}
+            onClick={() => void handleSeedCoreCategories()}
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[#0A4396] px-3.5 text-xs font-semibold text-white transition hover:bg-[#08357A] disabled:opacity-60"
+          >
+            {seedingCategories ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Sparkles className="h-3.5 w-3.5" />
+            )}
+            Khởi tạo 6 danh mục mặc định
+          </button>
         </div>
       )}
 

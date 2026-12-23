@@ -7,6 +7,7 @@ import {
   Loader2,
   Minus,
   Plus,
+  RefreshCw,
   ShieldAlert,
   Sparkles,
   Trash2,
@@ -17,11 +18,19 @@ import { toast } from "sonner";
 import { useAuth } from "../../lib/auth-context";
 import { formatVnd } from "../../lib/format";
 import { DEFAULT_API_BASE_URL } from "../../lib/management-api";
-import { validateDraftsReadyToPublish, type EditableMenuDraft } from "./vendor-logic";
+import {
+  getDraftConfidenceBadge,
+  validateDraftsReadyToPublish,
+  type EditableMenuDraft,
+} from "./vendor-logic";
 
 interface AiMenuCaptureModalProps {
   readonly vendorId: string;
   readonly categories?: readonly Category[];
+  readonly categoriesLoading?: boolean;
+  readonly categoriesError?: string | null;
+  readonly onReloadCategories?: () => Promise<void>;
+  readonly canSeedCategories?: boolean;
   readonly isLive?: boolean;
   readonly onClose: () => void;
   readonly onPublished: (publishedCount: number, dishNames: string[]) => void;
@@ -86,6 +95,10 @@ function DraftThumbnail({ src, alt }: { readonly src: string; readonly alt: stri
 export function AiMenuCaptureModal({
   vendorId,
   categories: initialCategories = [],
+  categoriesLoading: categoriesLoadingProp = false,
+  categoriesError: categoriesErrorProp = null,
+  onReloadCategories,
+  canSeedCategories = false,
   isLive: isLiveProp,
   onClose,
   onPublished,
@@ -94,31 +107,102 @@ export function AiMenuCaptureModal({
   const isLive = isLiveProp ?? Boolean(session && !session.isSandboxMode);
 
   const [categories, setCategories] = useState<Category[]>(() => [...initialCategories]);
+  const [localCatLoading, setLocalCatLoading] = useState(false);
+  const [localCatError, setLocalCatError] = useState<string | null>(null);
+  const [seedingCategories, setSeedingCategories] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<EditableMenuDraft[]>([]);
 
+  const categoriesLoading = categoriesLoadingProp || localCatLoading;
+  const categoriesError = localCatError ?? categoriesErrorProp;
+
   useEffect(() => {
     if (initialCategories.length > 0) {
       setCategories([...initialCategories]);
+      setLocalCatError(null);
       return;
     }
-    if (!isLive) return;
+    if (!isLive || onReloadCategories) return;
     let active = true;
+    setLocalCatLoading(true);
+    setLocalCatError(null);
     void api
       .listCategories()
       .then((list) => {
-        if (active && list.length > 0) setCategories(list);
+        if (!active) return;
+        setCategories(list);
+        if (list.length === 0) {
+          setLocalCatError("Hệ thống chưa có danh mục món ăn.");
+        }
       })
-      .catch(() => {});
+      .catch((err: unknown) => {
+        if (!active) return;
+        setLocalCatError(
+          err instanceof Error ? err.message : "Không thể tải danh mục món ăn."
+        );
+      })
+      .finally(() => {
+        if (active) setLocalCatLoading(false);
+      });
     return () => {
       active = false;
     };
-  }, [api, initialCategories, isLive]);
+  }, [api, initialCategories, isLive, onReloadCategories]);
 
   const defaultCategoryId = categories[0]?.id ?? "";
+
+  useEffect(() => {
+    if (!defaultCategoryId) return;
+    setDrafts((prev) =>
+      prev.some((d) => !d.category_id)
+        ? prev.map((d) => (d.category_id ? d : { ...d, category_id: defaultCategoryId }))
+        : prev
+    );
+  }, [defaultCategoryId]);
+
+  async function handleReloadCategories() {
+    setError(null);
+    if (onReloadCategories) {
+      await onReloadCategories();
+      return;
+    }
+    if (!isLive) return;
+    setLocalCatLoading(true);
+    setLocalCatError(null);
+    try {
+      const list = await api.listCategories();
+      setCategories(list);
+      if (list.length === 0) {
+        setLocalCatError("Hệ thống chưa có danh mục món ăn.");
+      }
+    } catch (err) {
+      setLocalCatError(err instanceof Error ? err.message : "Không thể tải danh mục món ăn.");
+    } finally {
+      setLocalCatLoading(false);
+    }
+  }
+
+  async function handleSeedCategories() {
+    if (!isLive || !canSeedCategories) return;
+    setSeedingCategories(true);
+    setError(null);
+    try {
+      const res = await api.seedCoreCategories();
+      toast.success(
+        res.created > 0
+          ? `Đã khởi tạo ${res.created} danh mục mặc định (tổng ${res.total}).`
+          : `Đã đồng bộ đủ ${res.total} danh mục.`
+      );
+      await handleReloadCategories();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Không thể khởi tạo danh mục mặc định.");
+    } finally {
+      setSeedingCategories(false);
+    }
+  }
 
   async function requestVisionDrafts(file: File, imageUrl: string): Promise<{
     items: AiMenuDraftItem[];
@@ -317,7 +401,8 @@ export function AiMenuCaptureModal({
     }));
 
     const check = validateDraftsReadyToPublish(normalizedDrafts, {
-      requireCategory: isLive && categories.length > 0,
+      requireCategory: isLive,
+      hasCategories: categories.length > 0,
     });
     if (!check.ok) {
       setError(check.reason);
@@ -455,6 +540,41 @@ export function AiMenuCaptureModal({
             sửa trực tiếp tên món, giá bán, danh mục và số suất trên thẻ bản nháp.
           </p>
 
+          {!categoriesLoading && categories.length === 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#FCD34D] bg-[#FFFBEB] p-3 text-xs text-[#92400E]">
+              <span className="min-w-0 flex-1 font-medium">
+                {categoriesError ?? "Hệ thống chưa có danh mục món ăn."}{" "}
+                {!canSeedCategories && "Hãy bấm Tải lại hoặc báo Admin khởi tạo 6 danh mục mặc định."}
+              </span>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={seedingCategories}
+                  onClick={() => void handleReloadCategories()}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#F59E0B] bg-white px-2.5 text-[11px] font-semibold text-[#92400E] hover:bg-[#FEF3C7] disabled:opacity-50"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Tải lại
+                </button>
+                {canSeedCategories && (
+                  <button
+                    type="button"
+                    disabled={seedingCategories}
+                    onClick={() => void handleSeedCategories()}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#0A4396] px-2.5 text-[11px] font-semibold text-white hover:bg-[#08357A] disabled:opacity-60"
+                  >
+                    {seedingCategories ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="h-3.5 w-3.5" />
+                    )}
+                    Khởi tạo 6 danh mục
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           {analyzing && (
             <div className="flex items-center justify-center gap-2 rounded-xl border border-[#BFDBFE] bg-[#EBF3FF] p-3.5 text-sm font-semibold text-[#0A4396]">
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -485,6 +605,7 @@ export function AiMenuCaptureModal({
 
               {drafts.map((item, idx) => {
                 const needsPrice = !item.confirmed_price_vnd || item.confirmed_price_vnd < 1_000;
+                const badge = getDraftConfidenceBadge(item);
                 const priceOptions =
                   item.quick_price_options_vnd.length > 0
                     ? item.quick_price_options_vnd
@@ -508,16 +629,14 @@ export function AiMenuCaptureModal({
                         <div className="flex items-center justify-between gap-2">
                           <span
                             className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                              item.confidence === "HIGH"
+                              badge.tone === "memory"
                                 ? "bg-[#DCFCE7] text-[#15803D]"
-                                : "bg-[#FEF3C7] text-[#92400E]"
+                                : badge.tone === "detected"
+                                  ? "bg-[#EBF3FF] text-[#0A4396]"
+                                  : "bg-[#FEF3C7] text-[#92400E]"
                             }`}
                           >
-                            {item.confidence === "HIGH"
-                              ? "AI khớp trí nhớ quán"
-                              : item.confidence === "MEDIUM"
-                                ? "AI gợi ý — kiểm tra lại"
-                                : "Nhập / sửa thông tin món"}
+                            {badge.label}
                           </span>
 
                           <button
@@ -633,13 +752,16 @@ export function AiMenuCaptureModal({
                         </label>
                         <select
                           value={item.category_id || defaultCategoryId}
+                          disabled={categoriesLoading || categories.length === 0}
                           onChange={(e) =>
                             updateDraftField(item.draft_id, "category_id", e.target.value)
                           }
-                          className="h-10 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 text-xs font-semibold text-[#111827] focus:border-[#0A4396] focus:outline-none"
+                          className="h-10 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 text-xs font-semibold text-[#111827] focus:border-[#0A4396] focus:outline-none disabled:bg-[#F8FAFC] disabled:text-[#64748B]"
                         >
-                          {categories.length === 0 ? (
+                          {categoriesLoading ? (
                             <option value="">Đang tải danh mục...</option>
+                          ) : categories.length === 0 ? (
+                            <option value="">Chưa có danh mục món ăn</option>
                           ) : (
                             categories.map((cat) => (
                               <option key={cat.id} value={cat.id}>
@@ -648,6 +770,34 @@ export function AiMenuCaptureModal({
                             ))
                           )}
                         </select>
+                        {!categoriesLoading && categories.length === 0 && (
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[#92400E]">
+                            <button
+                              type="button"
+                              disabled={seedingCategories}
+                              onClick={() => void handleReloadCategories()}
+                              className="inline-flex h-6 items-center gap-1 rounded-md border border-[#F59E0B] bg-white px-2 font-semibold text-[#92400E] hover:bg-[#FEF3C7] disabled:opacity-50"
+                            >
+                              <RefreshCw className="h-3 w-3" />
+                              Tải lại
+                            </button>
+                            {canSeedCategories && (
+                              <button
+                                type="button"
+                                disabled={seedingCategories}
+                                onClick={() => void handleSeedCategories()}
+                                className="inline-flex h-6 items-center gap-1 rounded-md bg-[#0A4396] px-2 font-semibold text-white hover:bg-[#08357A] disabled:opacity-60"
+                              >
+                                {seedingCategories ? (
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                ) : (
+                                  <Sparkles className="h-3 w-3" />
+                                )}
+                                Khởi tạo 6 danh mục
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </div>
 
                       <div>

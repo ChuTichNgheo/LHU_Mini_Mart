@@ -101,6 +101,30 @@ export interface EditableMenuDraft extends AiMenuDraftItem {
   readonly ai_note?: string | null;
 }
 
+export interface DraftConfidenceBadge {
+  readonly label: string;
+  readonly tone: "memory" | "detected" | "warn";
+}
+
+/**
+ * Phân biệt rõ món thật đã khớp trí nhớ quán vs món mới AI nhận diện từ ảnh:
+ * chỉ hiện "AI khớp trí nhớ quán" khi `matched_memory_id` thực sự tồn tại.
+ */
+export function getDraftConfidenceBadge(
+  item: Pick<EditableMenuDraft, "confidence" | "matched_memory_id">
+): DraftConfidenceBadge {
+  if (item.confidence === "HIGH" && item.matched_memory_id) {
+    return { label: "AI khớp trí nhớ quán", tone: "memory" };
+  }
+  if (item.confidence === "HIGH") {
+    return { label: "AI nhận diện món mới", tone: "detected" };
+  }
+  if (item.confidence === "MEDIUM") {
+    return { label: "AI gợi ý — kiểm tra lại", tone: "warn" };
+  }
+  return { label: "Nhập / sửa thông tin món", tone: "warn" };
+}
+
 /**
  * Guardrail 4 lớp cho bản nháp AI Chụp ảnh Menu:
  * - Luôn giữ trạng thái `DRAFT` trước khi chủ quán bấm `MỞ BÁN TẤT CẢ`.
@@ -108,7 +132,7 @@ export interface EditableMenuDraft extends AiMenuDraftItem {
  */
 export function validateDraftsReadyToPublish(
   drafts: readonly EditableMenuDraft[],
-  options?: { readonly requireCategory?: boolean }
+  options?: { readonly requireCategory?: boolean; readonly hasCategories?: boolean }
 ): { readonly ok: true } | { readonly ok: false; readonly reason: string } {
   if (drafts.length === 0) {
     return { ok: false, reason: "Chưa có món nào trong bản nháp để mở bán." };
@@ -148,7 +172,10 @@ export function validateDraftsReadyToPublish(
     if (options?.requireCategory && !item.category_id?.trim()) {
       return {
         ok: false,
-        reason: `Vui lòng chọn danh mục cho món "${label}".`,
+        reason:
+          options.hasCategories === false
+            ? "Hệ thống chưa có danh mục món ăn. Hãy bấm Tải lại danh mục hoặc báo Admin khởi tạo danh mục mặc định."
+            : `Vui lòng chọn danh mục cho món "${label}".`,
       };
     }
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import type { Category } from "@lhu-mini-mart/shared-types";
-import { ImagePlus, Loader2, Trash2, X } from "lucide-react";
+import { ImagePlus, Loader2, RefreshCw, Sparkles, Trash2, X } from "lucide-react";
 import { toast as sonnerToast } from "sonner";
 import type { ManagementApiClient } from "../../lib/management-api";
 
@@ -30,7 +30,11 @@ export interface VendorProductFormSubmit {
 interface VendorProductModalProps {
   readonly api: ManagementApiClient;
   readonly isLive: boolean;
+  readonly canSeedCategories?: boolean;
   readonly categories: readonly Category[];
+  readonly categoriesLoading?: boolean;
+  readonly categoriesError?: string | null;
+  readonly onReloadCategories?: () => Promise<void>;
   readonly editingItem: VendorMenuEditableItem | null;
   readonly onClose: () => void;
   readonly onSubmit: (payload: VendorProductFormSubmit) => Promise<void>;
@@ -42,7 +46,11 @@ const MAX_CLIENT_BYTES = 10 * 1024 * 1024;
 export function VendorProductModal({
   api,
   isLive,
+  canSeedCategories = false,
   categories,
+  categoriesLoading = false,
+  categoriesError = null,
+  onReloadCategories,
   editingItem,
   onClose,
   onSubmit,
@@ -66,6 +74,7 @@ export function VendorProductModal({
   const [uploadedImageUrl, setUploadedImageUrl] = useState<string | null>(initialImage);
   const [previewUrl, setPreviewUrl] = useState<string | null>(initialImage);
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [seedingCategories, setSeedingCategories] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -143,6 +152,25 @@ export function VendorProductModal({
     setUploadedImageUrl(null);
   }
 
+  async function handleSeedCategories() {
+    if (!isLive || !canSeedCategories) return;
+    setSeedingCategories(true);
+    setErrorMsg(null);
+    try {
+      const res = await api.seedCoreCategories();
+      sonnerToast.success(
+        res.created > 0
+          ? `Đã khởi tạo ${res.created} danh mục mặc định (tổng ${res.total}).`
+          : `Đã đồng bộ đủ ${res.total} danh mục.`
+      );
+      if (onReloadCategories) await onReloadCategories();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Không thể khởi tạo danh mục mặc định.");
+    } finally {
+      setSeedingCategories(false);
+    }
+  }
+
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setErrorMsg(null);
@@ -160,7 +188,11 @@ export function VendorProductModal({
     }
 
     if (!categoryId) {
-      setErrorMsg("Vui lòng chọn danh mục món ăn.");
+      setErrorMsg(
+        categories.length === 0
+          ? "Hệ thống chưa có danh mục món ăn. Hãy bấm Tải lại danh mục hoặc báo Admin khởi tạo danh mục mặc định."
+          : "Vui lòng chọn danh mục món ăn."
+      );
       return;
     }
 
@@ -233,7 +265,11 @@ export function VendorProductModal({
           </button>
         </div>
 
-        <form onSubmit={(e) => void handleSubmit(e)} className="flex flex-1 flex-col overflow-hidden">
+        <form
+          noValidate
+          onSubmit={(e) => void handleSubmit(e)}
+          className="flex flex-1 flex-col overflow-hidden"
+        >
           <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
             {/* Image Upload & Live Preview */}
             <div>
@@ -371,12 +407,14 @@ export function VendorProductModal({
               <select
                 id="vendor-product-category"
                 value={categoryId}
+                disabled={categoriesLoading || categories.length === 0}
                 onChange={(e) => setCategoryId(e.target.value)}
-                required
-                className="h-11 w-full rounded-xl border border-[#E2E8F0] bg-white px-3.5 text-sm text-[#111827] focus:border-[#0A4396] focus:outline-none"
+                className="h-11 w-full rounded-xl border border-[#E2E8F0] bg-white px-3.5 text-sm text-[#111827] focus:border-[#0A4396] focus:outline-none disabled:bg-[#F8FAFC] disabled:text-[#64748B]"
               >
-                {categories.length === 0 ? (
+                {categoriesLoading ? (
                   <option value="">Đang tải danh mục...</option>
+                ) : categories.length === 0 ? (
+                  <option value="">Chưa có danh mục món ăn</option>
                 ) : (
                   categories.map((cat) => (
                     <option key={cat.id} value={cat.id}>
@@ -385,6 +423,42 @@ export function VendorProductModal({
                   ))
                 )}
               </select>
+              {!categoriesLoading && categories.length === 0 && (
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#FCD34D] bg-[#FFFBEB] px-3 py-2 text-[11px] text-[#92400E]">
+                  <span className="min-w-0 flex-1 font-medium">
+                    {categoriesError ?? "Hệ thống chưa có danh mục món ăn."}{" "}
+                    {!canSeedCategories && "Vui lòng tải lại hoặc báo Admin khởi tạo."}
+                  </span>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {onReloadCategories && (
+                      <button
+                        type="button"
+                        disabled={seedingCategories}
+                        onClick={() => void onReloadCategories()}
+                        className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#F59E0B] bg-white px-2.5 font-semibold text-[#92400E] hover:bg-[#FEF3C7] disabled:opacity-50"
+                      >
+                        <RefreshCw className="h-3 w-3" />
+                        Tải lại
+                      </button>
+                    )}
+                    {canSeedCategories && (
+                      <button
+                        type="button"
+                        disabled={seedingCategories}
+                        onClick={() => void handleSeedCategories()}
+                        className="inline-flex h-7 items-center gap-1 rounded-lg bg-[#0A4396] px-2.5 font-semibold text-white hover:bg-[#08357A] disabled:opacity-60"
+                      >
+                        {seedingCategories ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <Sparkles className="h-3 w-3" />
+                        )}
+                        Khởi tạo 6 danh mục
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Description */}

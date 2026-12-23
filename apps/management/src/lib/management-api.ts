@@ -33,6 +33,7 @@ import type {
   RecordShipperCheckpointRequest,
   ReviewStatus,
   SeedCampusesResult,
+  SeedCategoriesResult,
   Shipper,
   ShipperCheckpoint,
   SlotItemCap,
@@ -189,6 +190,10 @@ export class ManagementApiClient {
 
   listCategories(): Promise<Category[]> {
     return this.core.listCategories();
+  }
+
+  seedCoreCategories(): Promise<SeedCategoriesResult> {
+    return this.core.seedCoreCategories();
   }
 
   uploadMedia(

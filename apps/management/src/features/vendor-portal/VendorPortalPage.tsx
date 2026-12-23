@@ -167,6 +167,8 @@ export function VendorPortalPage() {
   const [categories, setCategories] = useState<Category[]>(() =>
     isLive ? [] : [...SANDBOX_FALLBACK_CATEGORIES]
   );
+  const [categoriesLoading, setCategoriesLoading] = useState<boolean>(isLive);
+  const [categoriesError, setCategoriesError] = useState<string | null>(null);
   const [loadingLive, setLoadingLive] = useState<boolean>(isLive);
   const [accountLockedMessage, setAccountLockedMessage] = useState<string | null>(null);
 
@@ -197,22 +199,62 @@ export function VendorPortalPage() {
     [menuItems]
   );
 
+  const reloadCategories = useCallback(async () => {
+    if (!isLive) {
+      setCategories([...SANDBOX_FALLBACK_CATEGORIES]);
+      setCategoriesError(null);
+      return;
+    }
+    setCategoriesLoading(true);
+    setCategoriesError(null);
+    try {
+      const cats = await api.listCategories();
+      setCategories(cats);
+      if (cats.length === 0) {
+        setCategoriesError("Hệ thống chưa có danh mục món ăn.");
+      }
+    } catch (err) {
+      setCategoriesError(
+        err instanceof Error ? err.message : "Không thể tải danh mục món ăn."
+      );
+    } finally {
+      setCategoriesLoading(false);
+    }
+  }, [api, isLive]);
+
   const loadLiveVendorData = useCallback(async () => {
     if (!isLive) return;
     setLoadingLive(true);
+    setCategoriesLoading(true);
+    setCategoriesError(null);
     try {
       const me = await api.getMyVendor();
       setVendorInfo(me);
       setVendorStatus(me.vendor_status);
       setAccountLockedMessage(null);
 
-      const [feed, prods, cats] = await Promise.all([
+      const [feed, prods, catsResult] = await Promise.all([
         api.listMyVendorOrders(me.id),
         api.listVendorProducts(me.id, true),
-        api.listCategories(),
+        api.listCategories().then(
+          (list) => ({ ok: true as const, list }),
+          (err: unknown) => ({ ok: false as const, err })
+        ),
       ]);
       setOrders(feed);
-      setCategories(cats);
+      if (catsResult.ok) {
+        setCategories(catsResult.list);
+        if (catsResult.list.length === 0) {
+          setCategoriesError("Hệ thống chưa có danh mục món ăn.");
+        }
+      } else {
+        setCategories([]);
+        setCategoriesError(
+          catsResult.err instanceof Error
+            ? catsResult.err.message
+            : "Không thể tải danh mục món ăn."
+        );
+      }
       setMenuItems(
         prods.map((p) => ({
           id: p.id,
@@ -234,6 +276,7 @@ export function VendorPortalPage() {
         sonnerToast.error(message);
       }
     } finally {
+      setCategoriesLoading(false);
       setLoadingLive(false);
     }
   }, [api, isLive]);
@@ -1198,7 +1241,11 @@ export function VendorPortalPage() {
         <VendorProductModal
           api={api}
           isLive={isLive}
+          canSeedCategories={session?.user.role === "ADMIN"}
           categories={categories}
+          categoriesLoading={categoriesLoading}
+          categoriesError={categoriesError}
+          onReloadCategories={reloadCategories}
           editingItem={editingMenuItem}
           onClose={() => {
             setProductModalOpen(false);
@@ -1255,6 +1302,10 @@ export function VendorPortalPage() {
         <AiMenuCaptureModal
           vendorId={vendorId}
           categories={categories}
+          categoriesLoading={categoriesLoading}
+          categoriesError={categoriesError}
+          onReloadCategories={reloadCategories}
+          canSeedCategories={session?.user.role === "ADMIN"}
           isLive={isLive}
           onClose={() => setShowCameraModal(false)}
           onPublished={(count, names) => {

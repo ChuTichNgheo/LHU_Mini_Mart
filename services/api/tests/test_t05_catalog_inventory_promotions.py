@@ -403,3 +403,33 @@ async def test_promotions_verify_lhu_cap_and_redemption_limit(
     )
     assert second_apply.status_code == 200
     assert second_apply.json()["data"]["applied"] is False
+
+
+async def test_ensure_default_categories_idempotent_preserves_custom_name(
+    t05_settings: Settings, client: AsyncClient
+) -> None:
+    from sqlalchemy import select
+
+    from app.modules.catalog.models import Category
+    from app.modules.catalog.service import ensure_default_categories
+
+    async with db_manager.session_factory() as session:
+        first = await ensure_default_categories(t05_settings, session=session)
+        assert first.created == 6
+        assert first.total == 6
+
+        # Chỉnh sửa tên 1 danh mục để đảm bảo lần chạy sau không ghi đè
+        food_cat = (
+            await session.execute(select(Category).where(Category.slug == "food"))
+        ).scalar_one()
+        food_cat.name = "Món ăn Quán LHU"
+        await session.commit()
+
+        second = await ensure_default_categories(t05_settings, session=session)
+        assert second.created == 0
+        assert second.total == 6
+
+    cats = (await client.get("/api/v1/catalog/categories")).json()["data"]
+    assert len(cats) == 6
+    food_out = next(c for c in cats if c["slug"] == "food")
+    assert food_out["name"] == "Món ăn Quán LHU"

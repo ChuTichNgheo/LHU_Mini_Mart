@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { SANDBOX_VENDOR_ORDERS } from "../../lib/sandbox-data";
 import {
   aggregatePendingDishes,
+  getDraftConfidenceBadge,
   isHybridAlertTriggered,
   summarizeVendorEarnings,
   validateDraftsReadyToPublish,
@@ -97,6 +98,48 @@ describe("T11 — Vendor Portal Logic & Guardrails", () => {
       },
     ]);
     expect(mediaDraftOk.ok).toBe(true);
+  });
+
+  it("chặn mở bán khi thiếu danh mục và phân biệt đúng nhãn AI nhận diện món mới", () => {
+    const newDishHighConfidence: EditableMenuDraft = {
+      draft_id: "77771111-0000-4000-8000-000000000002",
+      vendor_id: "22222222-2222-4222-8222-222222222201",
+      status: "DRAFT",
+      detected_name: "Bánh mì thịt",
+      matched_memory_id: null,
+      confidence: "HIGH",
+      suggested_price_vnd: null,
+      quick_price_options_vnd: [20_000, 25_000, 30_000, 35_000],
+      suggested_max_portions: 20,
+      cropped_image_url: "/media/products/banh-mi.webp",
+      bounding_box: null,
+      confirmed_price_vnd: 25_000,
+      max_portions: 10,
+      category_id: "",
+    };
+
+    const blockedEmptyCats = validateDraftsReadyToPublish([newDishHighConfidence], {
+      requireCategory: true,
+      hasCategories: false,
+    });
+    expect(blockedEmptyCats.ok).toBe(false);
+    if (!blockedEmptyCats.ok) {
+      expect(blockedEmptyCats.reason).toContain("chưa có danh mục");
+    }
+
+    expect(getDraftConfidenceBadge(newDishHighConfidence)).toEqual({
+      label: "AI nhận diện món mới",
+      tone: "detected",
+    });
+    expect(
+      getDraftConfidenceBadge({
+        confidence: "HIGH",
+        matched_memory_id: "99999999-9999-4999-8999-999999999999",
+      })
+    ).toEqual({
+      label: "AI khớp trí nhớ quán",
+      tone: "memory",
+    });
   });
 
   it("Privacy-by-Design: Tem giấy từ chối nghiêm ngặt nếu có lọt MSSV hoặc SĐT", () => {

@@ -41,6 +41,7 @@ import type {
   RecordShipperCheckpointRequest,
   RegisterRequest,
   SeedCampusesResult,
+  SeedCategoriesResult,
   Shipper,
   ShipperCheckpoint,
   SiteSetting,
@@ -267,6 +268,12 @@ export class LhuMiniMartApiClient {
   // --- Catalog & Promotions ---
   listCategories(): Promise<Category[]> {
     return this.request<Category[]>("/api/v1/catalog/categories", { method: "GET" });
+  }
+
+  seedCoreCategories(): Promise<SeedCategoriesResult> {
+    return this.request<SeedCategoriesResult>("/api/v1/catalog/categories/seed-core", {
+      method: "POST",
+    });
   }
 
   listProducts(params?: {

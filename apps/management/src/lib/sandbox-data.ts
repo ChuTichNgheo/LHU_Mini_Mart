@@ -519,7 +519,7 @@ export const SANDBOX_TICKETS: SandboxPickupTicketView[] = [
 
 export interface SandboxRetailSku extends InventoryItem {
   readonly product_name: string;
-  readonly category_label: "Đồ dùng học tập" | "Đồ ăn vặt" | "Nước uống";
+  readonly category_label: string;
   readonly unit_price: number;
 }
 

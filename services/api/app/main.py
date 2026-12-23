@@ -99,6 +99,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     type(exc).__name__,
                     exc,
                 )
+            try:
+                from app.modules.catalog.service import ensure_default_categories
+
+                cat_res = await ensure_default_categories(cfg)
+                logger.info(
+                    "Default categories check: created=%s total=%s",
+                    cat_res.created,
+                    cat_res.total,
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "Default categories check skipped/failed (%s): %s",
+                    type(exc).__name__,
+                    exc,
+                )
         if cfg.ENABLE_BACKGROUND_SCHEDULER and cfg.APP_ENV != "test":
             ops_scheduler.start()
         try:
